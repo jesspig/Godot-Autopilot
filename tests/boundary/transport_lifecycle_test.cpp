@@ -26,6 +26,7 @@ using godot_autopilot::port_recovery::RecoveryPlan;
 using godot_autopilot::port_recovery::ResidualInstance;
 using godot_autopilot::port_recovery::build_hint;
 using godot_autopilot::port_recovery::describe;
+using godot_autopilot::transport_lifecycle::FinalWorkerOutcome;
 using godot_autopilot::transport_lifecycle::ShutdownMode;
 using godot_autopilot::transport_lifecycle::StopOutcome;
 using godot_autopilot::transport_lifecycle::WorkerPhase;
@@ -34,8 +35,11 @@ using godot_autopilot::transport_lifecycle::remaining_after_reap;
 using godot_autopilot::transport_lifecycle::should_reap;
 using godot_autopilot::transport_lifecycle::worker_accepts_job;
 using godot_autopilot::transport_lifecycle::worker_budget_left;
+using godot_autopilot::transport_lifecycle::worker_final_outcome;
+using godot_autopilot::transport_lifecycle::worker_owns_inflight_release;
 using godot_autopilot::transport_lifecycle::worker_phase;
 using godot_autopilot::transport_lifecycle::worker_stop_outcome;
+using godot_autopilot::transport_lifecycle::worker_stop_requested;
 
 namespace {
 
@@ -102,6 +106,19 @@ InstanceRecord make_record(const std::string &instance_id, int port, int pid,
   record.pid = pid;
   record.project_path = project_path;
   return record;
+}
+
+template <typename Predicate>
+bool wait_until(const Predicate &done) {
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(3000);
+  while (std::chrono::steady_clock::now() < deadline) {
+    if (done()) {
+      return true;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  return done();
 }
 
 } // namespace
@@ -338,4 +355,151 @@ TEST(PortRecoveryTest, DescribesResidualInstanceWithoutToken) {
   EXPECT_NE(text.find("gda-x"), std::string::npos);
   EXPECT_NE(text.find("42"), std::string::npos);
   EXPECT_NE(text.find("9527"), std::string::npos);
+}
+
+TEST(TransportLifecycleTest, FinalOutcomeJoinsOnlyFinishedWorkers) {
+  EXPECT_EQ(worker_final_outcome(true), FinalWorkerOutcome::kJoin);
+  EXPECT_EQ(worker_final_outcome(false), FinalWorkerOutcome::kForceAbandon);
+}
+
+TEST(TransportLifecycleTest, StopRequestCombinesClosedAndForceFlags) {
+  EXPECT_FALSE(worker_stop_requested(false, false));
+  EXPECT_TRUE(worker_stop_requested(true, false));
+  EXPECT_TRUE(worker_stop_requested(false, true));
+  EXPECT_TRUE(worker_stop_requested(true, true));
+}
+
+TEST(TransportLifecycleTest, InflightReleaseIsExactlyOnce) {
+  EXPECT_TRUE(worker_owns_inflight_release(false));
+  EXPECT_FALSE(worker_owns_inflight_release(true));
+  bool released = false;
+  size_t releases = 0;
+  auto claim = [&]() {
+    if (!worker_owns_inflight_release(released)) {
+      return false;
+    }
+    released = true;
+    ++releases;
+    return true;
+  };
+  EXPECT_TRUE(claim());
+  EXPECT_FALSE(claim());
+  EXPECT_FALSE(claim());
+  EXPECT_EQ(releases, 1u);
+}
+
+TEST(TransportLifecycleTest, ForcedAbandonIsBoundedAndReleasesBudget) {
+  godot_autopilot::http_transport_instance().stop();
+  auto started = std::make_shared<std::promise<void>>();
+  auto started_future = started->get_future().share();
+  auto release = std::make_shared<std::promise<void>>();
+  auto release_future = release->get_future().share();
+  ASSERT_TRUE(godot_autopilot::http_transport_test_park_worker(
+      1, [started, release_future](const godot_autopilot::HttpRequest &,
+                                   godot_autopilot::HttpResponse &) {
+        started->set_value();
+        release_future.wait();
+      }));
+  ASSERT_TRUE(wait_until([&] {
+    return started_future.wait_for(std::chrono::milliseconds(0)) ==
+           std::future_status::ready;
+  }));
+  ASSERT_EQ(godot_autopilot::http_transport_global_pending_count(), 1u);
+  const size_t baseline =
+      godot_autopilot::http_transport_force_abandoned_count();
+  godot_autopilot::http_transport_instance().stop();
+  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 1u);
+  const auto reap_start = std::chrono::steady_clock::now();
+  const size_t joined = godot_autopilot::http_transport_reap_parked_workers();
+  const int64_t reap_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now() - reap_start)
+          .count();
+  EXPECT_LT(reap_ms, 2500);
+  EXPECT_EQ(joined, 0u);
+  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 0u);
+  EXPECT_EQ(godot_autopilot::http_transport_global_pending_bytes(), 0u);
+  EXPECT_EQ(godot_autopilot::http_transport_force_abandoned_count(),
+            baseline + 1);
+  const auto second_start = std::chrono::steady_clock::now();
+  EXPECT_EQ(godot_autopilot::http_transport_reap_parked_workers(), 0u);
+  const int64_t second_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now() - second_start)
+          .count();
+  EXPECT_LT(second_ms, 100);
+  release->set_value();
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 0u);
+  EXPECT_EQ(godot_autopilot::http_transport_global_pending_bytes(), 0u);
+  EXPECT_EQ(godot_autopilot::http_transport_force_abandoned_count(),
+            baseline + 1);
+}
+
+TEST(TransportLifecycleTest, ForcedAbandonDoesNotDoubleReleaseOtherJobs) {
+  godot_autopilot::http_transport_instance().stop();
+  auto started = std::make_shared<std::promise<void>>();
+  auto started_future = started->get_future().share();
+  auto release = std::make_shared<std::promise<void>>();
+  auto release_future = release->get_future().share();
+  ASSERT_TRUE(godot_autopilot::http_transport_test_park_worker(
+      3, [started, release_future](const godot_autopilot::HttpRequest &,
+                                   godot_autopilot::HttpResponse &) {
+        started->set_value();
+        release_future.wait();
+      }));
+  ASSERT_TRUE(wait_until([&] {
+    return started_future.wait_for(std::chrono::milliseconds(0)) ==
+               std::future_status::ready &&
+           godot_autopilot::http_transport_global_pending_count() == 3u;
+  }));
+  ASSERT_EQ(godot_autopilot::http_transport_global_pending_count(), 3u);
+  const size_t baseline =
+      godot_autopilot::http_transport_force_abandoned_count();
+  godot_autopilot::http_transport_instance().stop();
+  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 3u);
+  EXPECT_EQ(godot_autopilot::http_transport_reap_parked_workers(), 0u);
+  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 0u);
+  EXPECT_EQ(godot_autopilot::http_transport_global_pending_bytes(), 0u);
+  EXPECT_EQ(godot_autopilot::http_transport_force_abandoned_count(),
+            baseline + 1);
+  release->set_value();
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 0u);
+  EXPECT_EQ(godot_autopilot::http_transport_global_pending_bytes(), 0u);
+  EXPECT_EQ(godot_autopilot::http_transport_force_abandoned_count(),
+            baseline + 1);
+}
+
+TEST(TransportLifecycleTest, GracefulStopStillJoinsWithinBudget) {
+  godot_autopilot::http_transport_instance().stop();
+  std::atomic<bool> handled{false};
+  ASSERT_TRUE(godot_autopilot::http_transport_test_park_worker(
+      1, [&](const godot_autopilot::HttpRequest &,
+             godot_autopilot::HttpResponse &response) {
+        response.body = "ok";
+        handled.store(true, std::memory_order_release);
+      }));
+  ASSERT_TRUE(wait_until(
+      [&] { return handled.load(std::memory_order_acquire); }));
+  const size_t baseline =
+      godot_autopilot::http_transport_force_abandoned_count();
+  godot_autopilot::http_transport_test_close_parked_channels();
+  const auto stop_start = std::chrono::steady_clock::now();
+  godot_autopilot::http_transport_instance().stop();
+  const int64_t stop_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now() - stop_start)
+          .count();
+  EXPECT_LT(stop_ms, 2500);
+  EXPECT_EQ(godot_autopilot::http_transport_force_abandoned_count(), baseline);
+  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 0u);
+  EXPECT_EQ(godot_autopilot::http_transport_global_pending_bytes(), 0u);
+  const auto reap_start = std::chrono::steady_clock::now();
+  EXPECT_EQ(godot_autopilot::http_transport_reap_parked_workers(), 0u);
+  const int64_t reap_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now() - reap_start)
+          .count();
+  EXPECT_LT(reap_ms, 100);
 }

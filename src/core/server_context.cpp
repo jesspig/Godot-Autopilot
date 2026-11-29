@@ -71,6 +71,38 @@ bool is_sensitive_param_key(const std::string &key) {
          lowered.find("apikey") != std::string::npos;
 }
 
+void populate_gcp_catalog(const ToolCatalog &source,
+                          gda::control::CatalogService &destination) {
+  const std::shared_ptr<ToolRegistry> registry = get_active_registry();
+  const std::vector<std::string> aliases = source.alias_names();
+  for (const ToolInfo &info : source.get_all_tools()) {
+    SideEffect effect = SideEffect::None;
+    if (registry != nullptr) {
+      const std::shared_ptr<ToolBase> target = registry->find_any(info.name);
+      if (target != nullptr) {
+        effect = side_effect_of(*target);
+      }
+    }
+    gda::control::CatalogEntry entry;
+    entry.name = info.name;
+    entry.description = info.description;
+    entry.category = info.category;
+    entry.tags = info.tags;
+    for (const std::string &alias : aliases) {
+      std::optional<ToolAlias> resolved;
+      if (registry != nullptr) {
+        resolved = registry->resolve_alias(alias);
+      }
+      if (resolved.has_value() && resolved->canonical == info.name) {
+        entry.aliases.push_back(alias);
+      }
+    }
+    entry.mutating = info.mutating;
+    entry.high_risk = confirmation::required_for(effect);
+    destination.add(entry);
+  }
+}
+
 class GcpInvocationSink final : public gda::control::InvocationSink {
 public:
   GcpInvocationSink(IpcWaiterSet *waiters, CommandQueue *queue,
@@ -445,6 +477,7 @@ bool ServerContext::start() {
     gcp_instance_id_ =
         "gda-gcp-" + std::to_string(util::api_host_process_id());
     gcp_control_ = std::make_unique<gda::control::ControlService>();
+    populate_gcp_catalog(*catalog_, gcp_control_->catalog());
     gcp_sink_ = std::make_unique<GcpInvocationSink>(
         &ipc_waiters_, &queue_, &gcp_control_->jobs(),
         []() {
@@ -663,6 +696,7 @@ bool ServerContext::start() {
         });
 
     register_tools();
+    populate_gcp_catalog(*catalog_, gcp_control_->catalog());
 
     running_ = true;
     instance_started_ = true;

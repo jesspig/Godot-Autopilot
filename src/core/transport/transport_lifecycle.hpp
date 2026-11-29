@@ -26,6 +26,11 @@ enum class StopOutcome {
   kJoinBlocking,
 };
 
+enum class FinalWorkerOutcome {
+  kJoin,
+  kForceAbandon,
+};
+
 inline WorkerPhase worker_phase(bool finished, bool executing) {
   if (finished) {
     return WorkerPhase::kFinished;
@@ -56,6 +61,19 @@ inline StopOutcome worker_stop_outcome(ShutdownMode mode, WorkerPhase phase,
     return StopOutcome::kJoinBlocking;
   }
   return StopOutcome::kPark;
+}
+
+inline FinalWorkerOutcome worker_final_outcome(bool finished) {
+  return finished ? FinalWorkerOutcome::kJoin
+                  : FinalWorkerOutcome::kForceAbandon;
+}
+
+inline bool worker_stop_requested(bool closed, bool force_closed) {
+  return closed || force_closed;
+}
+
+inline bool worker_owns_inflight_release(bool already_released) {
+  return !already_released;
 }
 
 inline bool should_reap(bool worker_finished) {

@@ -6,6 +6,25 @@ import { findLiveByProject } from "./registry";
 
 export const MULTI_INSTANCE_ENV = "GODOT_AUTOPILOT_ALLOW_MULTI_INSTANCE";
 
+export const MULTI_INSTANCE_ENABLED_VALUES = ["1", "true", "on", "yes"] as const;
+
+function isAsciiFlagSpace(code: number): boolean {
+  return code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d || code === 0x0b || code === 0x0c;
+}
+
+export function normalizeFlagValue(raw: string): string {
+  let begin = 0;
+  let end = raw.length;
+  while (begin < end && isAsciiFlagSpace(raw.charCodeAt(begin))) begin += 1;
+  while (end > begin && isAsciiFlagSpace(raw.charCodeAt(end - 1))) end -= 1;
+  let value = "";
+  for (let index = begin; index < end; index += 1) {
+    const code = raw.charCodeAt(index);
+    value += String.fromCharCode(code >= 0x41 && code <= 0x5a ? code + 0x20 : code);
+  }
+  return value;
+}
+
 export type ActiveInstanceSource = "cli-registry" | "plugin-index";
 
 export interface ActiveInstance {
@@ -18,10 +37,7 @@ export interface ActiveInstance {
 export function multiInstanceAllowed(): boolean {
   const raw = process.env[MULTI_INSTANCE_ENV];
   if (raw === undefined) return false;
-  const value = raw.trim().toLowerCase();
-  if (value === "") return false;
-  if (value === "0" || value === "false" || value === "off" || value === "no") return false;
-  return true;
+  return (MULTI_INSTANCE_ENABLED_VALUES as readonly string[]).includes(normalizeFlagValue(raw));
 }
 
 export function resolveProbeLevel(probeText: string | undefined): ProbeLevel {

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { detectActiveInstance, multiInstanceAllowed, MULTI_INSTANCE_ENV } from "../src/preflight";
+import { detectActiveInstance, multiInstanceAllowed, MULTI_INSTANCE_ENABLED_VALUES, MULTI_INSTANCE_ENV } from "../src/preflight";
 import { saveRegistry, type InstanceEntry } from "../src/registry";
 import { removeDirWithRetry } from "./support/cleanup";
 
@@ -137,21 +137,31 @@ describe("detectActiveInstance", () => {
 });
 
 describe("multiInstanceAllowed", () => {
-  test("未设置时为关闭", () => {
-    expect(multiInstanceAllowed()).toBe(false);
+  test("环境变量名与开启值集合锚点", () => {
+    expect(MULTI_INSTANCE_ENV).toBe("GODOT_AUTOPILOT_ALLOW_MULTI_INSTANCE");
+    expect(MULTI_INSTANCE_ENABLED_VALUES).toEqual(["1", "true", "on", "yes"]);
   });
 
-  test("空串与关闭类取值视为关闭", () => {
-    for (const value of ["", "   ", "0", "false", "off", "no"]) {
-      process.env[MULTI_INSTANCE_ENV] = value;
-      expect(multiInstanceAllowed()).toBe(false);
-    }
-  });
-
-  test("其余取值视为开启", () => {
-    for (const value of ["1", "true", "on", "yes"]) {
+  test("开启值表按 ASCII 裁剪与小写归一后生效", () => {
+    for (const value of MULTI_INSTANCE_ENABLED_VALUES) {
       process.env[MULTI_INSTANCE_ENV] = value;
       expect(multiInstanceAllowed()).toBe(true);
+      process.env[MULTI_INSTANCE_ENV] = ` \t\n${value}\r\v\f `;
+      expect(multiInstanceAllowed()).toBe(true);
+    }
+    process.env[MULTI_INSTANCE_ENV] = " \tTrUe\r\n";
+    expect(multiInstanceAllowed()).toBe(true);
+  });
+
+  test("未知值一律 fail-closed", () => {
+    delete process.env[MULTI_INSTANCE_ENV];
+    expect(multiInstanceAllowed()).toBe(false);
+    for (const value of [
+      "", "   ", "0", "false", "off", "no", "2", "garbage", "true0", "yes0",
+      " \tFALSE\r\n", "TRUE!", "\u00ff\u00fe",
+    ]) {
+      process.env[MULTI_INSTANCE_ENV] = value;
+      expect(multiInstanceAllowed()).toBe(false);
     }
   });
 });

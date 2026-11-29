@@ -116,6 +116,16 @@ bool http_transport_is_listening();
 
 size_t http_transport_reap_parked_workers();
 
+size_t http_transport_global_pending_count();
+
+size_t http_transport_global_pending_bytes();
+
+size_t http_transport_force_abandoned_count();
+
+bool http_transport_test_park_worker(size_t jobs, HttpRouteHandler handler);
+
+void http_transport_test_close_parked_channels();
+
 bool http_transport_bind(uint16_t port, const std::string &host,
                          std::string &error);
 

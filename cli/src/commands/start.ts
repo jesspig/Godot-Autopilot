@@ -156,7 +156,7 @@ function assertStartAllowed(active: ActiveInstance, projectDir: string): void {
   throw new CliError(
     ExitCode.Transport,
     `refusing to start: this project already has a live Godot Autopilot instance on ${where}`,
-    `stop it first (gda stop --project ${projectDir}), or set ${MULTI_INSTANCE_ENV}=1 to allow a second instance`,
+    `stop it first (gda stop --project ${projectDir}), or set ${MULTI_INSTANCE_ENV}=1 (or true/on/yes) to allow a second instance`,
   );
 }
 

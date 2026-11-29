@@ -12,6 +12,10 @@
 #include "core/control/job_service.hpp"
 #include "core/protocol/gcp_envelope.hpp"
 
+namespace godot_autopilot {
+class ExportGuard;
+}
+
 namespace gda {
 namespace control {
 
@@ -59,6 +63,26 @@ public:
 
 private:
   std::vector<std::string> tools_;
+};
+
+class SystemClock : public Clock {
+public:
+  std::int64_t now_ms() const override;
+};
+
+class ExportGuardProbe : public ExportProbe {
+public:
+  bool exporting() const override;
+};
+
+class CatalogRiskProbe : public RiskProbe {
+public:
+  explicit CatalogRiskProbe(const CatalogService *catalog);
+
+  bool high_risk(const std::string &tool) const override;
+
+private:
+  const CatalogService *catalog_;
 };
 
 struct InvocationRequest {
