@@ -28,7 +28,7 @@
 
 ## 与 digest 的字段对齐
 
-条目由 `bun run gda-dev-tools harness digest --round <轮目录>` 的 `digest.json` 提供可溯源字段，写入时按下列对齐，不得编造：
+条目由项目提供的只读摘要回执提供可溯源字段，写入时按下列对齐，不得编造：
 
 - 教训（动作→条件→后果）对齐 `digest.json.causal_triples` 的 `action` / `condition` / `consequence`。
 - 证据对齐 `digest.json.q_items` / `digest.json.s_items` 与对照来源（轮目录、轨迹、测试）；无对照证据不得进「采纳」。
