@@ -10,6 +10,7 @@ import { run as runLogs } from "../src/commands/logs";
 import { run as runStart } from "../src/commands/start";
 import { run as runStop } from "../src/commands/stop";
 import { ExitCode } from "../src/errors";
+import { MULTI_INSTANCE_ENV } from "../src/preflight";
 import { isAlive, stopForce } from "../src/process";
 import { findById, findLiveByProject, loadRegistry, stateDir, type InstanceEntry } from "../src/registry";
 import { resolveTarget } from "../src/target";
@@ -571,6 +572,45 @@ describe.skip("start", () => {
     expect(second.stderr).toContain("--port");
     expect(second.stderr).toContain("GODOT_AUTOPILOT_ALLOW_MULTI_INSTANCE");
     expect((await waitForInstances(1))).toHaveLength(1);
+  }, TEST_TIMEOUT_MS);
+
+  test("未知多实例取值拒绝第二实例", async () => {
+    const projectDir = makeProjectDir();
+    const first = await startFake({ projectDir, headless: true });
+    expect(first.code).toBe(ExitCode.Success);
+    await waitForInstances(1);
+
+    const previousAllow = process.env[MULTI_INSTANCE_ENV];
+    process.env[MULTI_INSTANCE_ENV] = "garbage";
+    try {
+      const second = await startFake({ projectDir, headless: true, resetReport: false });
+      expect(second.code).toBe(ExitCode.Transport);
+      expect(second.stderr).toContain("refusing to start");
+      expect(second.stderr).toContain(MULTI_INSTANCE_ENV);
+      expect(await waitForInstances(1)).toHaveLength(1);
+    } finally {
+      if (previousAllow === undefined) delete process.env[MULTI_INSTANCE_ENV];
+      else process.env[MULTI_INSTANCE_ENV] = previousAllow;
+    }
+  }, TEST_TIMEOUT_MS);
+
+  test("带空白大写 TRUE 允许第二实例", async () => {
+    const projectDir = makeProjectDir();
+    const first = await startFake({ projectDir, headless: true });
+    expect(first.code).toBe(ExitCode.Success);
+    await waitForInstances(1);
+
+    const previousAllow = process.env[MULTI_INSTANCE_ENV];
+    process.env[MULTI_INSTANCE_ENV] = " \tTRUE\r\n";
+    try {
+      const second = await startFake({ projectDir, headless: true, resetReport: false });
+      expect(second.code).toBe(ExitCode.Success);
+      expect(second.stderr).toContain(`starting anyway because ${MULTI_INSTANCE_ENV} is set`);
+      expect(await waitForInstances(2)).toHaveLength(2);
+    } finally {
+      if (previousAllow === undefined) delete process.env[MULTI_INSTANCE_ENV];
+      else process.env[MULTI_INSTANCE_ENV] = previousAllow;
+    }
   }, TEST_TIMEOUT_MS);
 
   test("无活跃实例时正常启动且不给出冲突提示", async () => {

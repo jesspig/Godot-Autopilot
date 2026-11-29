@@ -1,12 +1,15 @@
 #include "core/control/invocation_service.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "core/control/control_types.hpp"
+#include "core/export_guard.hpp"
 #include "core/protocol/gcp_envelope.hpp"
 
 namespace gda {
@@ -31,6 +34,27 @@ bool StaticRiskProbe::high_risk(const std::string &tool) const {
     }
   }
   return false;
+}
+
+std::int64_t SystemClock::now_ms() const {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::system_clock::now().time_since_epoch())
+      .count();
+}
+
+bool ExportGuardProbe::exporting() const {
+  return godot_autopilot::ExportGuard::is_exporting();
+}
+
+CatalogRiskProbe::CatalogRiskProbe(const CatalogService *catalog)
+    : catalog_(catalog) {}
+
+bool CatalogRiskProbe::high_risk(const std::string &tool) const {
+  if (catalog_ == nullptr) {
+    return false;
+  }
+  const std::optional<CatalogEntry> entry = catalog_->describe(tool);
+  return entry.has_value() && entry->high_risk;
 }
 
 InvocationService::InvocationService(InvocationDeps deps) : deps_(deps) {}
@@ -123,6 +147,10 @@ InvocationResult InvocationService::dispatch_normalized(
     return reject(request.request_id, gcp::ErrorCode::result_unknown,
                   "no dispatch sink");
   }
+  if (deps_.export_probe != nullptr && deps_.export_probe->exporting()) {
+    return reject(request.request_id, gcp::ErrorCode::export_in_progress,
+                  "export in progress");
+  }
   InvocationResult result = deps_.sink->dispatch(request);
   if (request.deferred && result.status == gcp::Status::pending &&
       !result.task_id.empty() && deps_.jobs != nullptr) {
@@ -151,6 +179,9 @@ InvocationResult InvocationService::invoke(const InvocationRequest &request) {
     return reject(request.request_id, gcp::ErrorCode::export_in_progress,
                   "export in progress");
   }
+  if (deps_.confirmation != nullptr) {
+    deps_.confirmation->expire(now_ms());
+  }
 
   if (deps_.risk_probe != nullptr &&
       deps_.risk_probe->high_risk(normalized.tool) &&
@@ -177,6 +208,10 @@ InvocationResult InvocationService::invoke(const InvocationRequest &request) {
 InvocationResult InvocationService::confirm(const std::string &request_id,
                                             const InvocationRequest &original,
                                             const gcp::Params &params) {
+  if (deps_.export_probe != nullptr && deps_.export_probe->exporting()) {
+    return reject(request_id, gcp::ErrorCode::export_in_progress,
+                  "export in progress");
+  }
   if (deps_.confirmation == nullptr) {
     return reject(request_id, gcp::ErrorCode::confirmation_required,
                   "no confirmation service");
@@ -199,6 +234,16 @@ InvocationResult InvocationService::confirm(const std::string &request_id,
   }
   InvocationRequest accepted = original;
   accepted.params = normalized;
+  bool confirm_set = false;
+  for (gcp::Param &param : accepted.params) {
+    if (param.key == "confirm") {
+      param.value = "true";
+      confirm_set = true;
+    }
+  }
+  if (!confirm_set) {
+    accepted.params.push_back(gcp::Param{"confirm", "true"});
+  }
   accepted.tool = resolve_tool(original.tool);
   return dispatch_normalized(accepted);
 }

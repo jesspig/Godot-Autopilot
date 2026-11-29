@@ -26,6 +26,7 @@ namespace godot_autopilot {
 namespace {
 
 constexpr const char *kMultiInstanceEnvName = "GODOT_AUTOPILOT_ALLOW_MULTI_INSTANCE";
+constexpr const char *kMultiInstanceEnabledValues[] = {"1", "true", "on", "yes"};
 
 enum class PortProbe { kFree, kOccupied, kUnknown };
 
@@ -60,18 +61,45 @@ bool start_socket_library() { return true; }
 void stop_socket_library() {}
 #endif
 
-bool parse_env_flag(const char *raw) {
+bool is_ascii_flag_space(unsigned char ch) {
+  return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' ||
+         ch == '\v' || ch == '\f';
+}
+
+std::string normalize_flag_value(const char *raw) {
   if (raw == nullptr) {
-    return false;
+    return std::string();
   }
-  const std::string value(raw);
-  if (value.empty()) {
-    return false;
+  size_t begin = 0;
+  size_t end = std::strlen(raw);
+  while (begin < end &&
+         is_ascii_flag_space(static_cast<unsigned char>(raw[begin]))) {
+    ++begin;
   }
-  if (value == "0" || value == "false" || value == "off" || value == "no") {
-    return false;
+  while (end > begin &&
+         is_ascii_flag_space(static_cast<unsigned char>(raw[end - 1]))) {
+    --end;
   }
-  return true;
+  std::string value;
+  value.reserve(end - begin);
+  for (size_t index = begin; index < end; ++index) {
+    unsigned char ch = static_cast<unsigned char>(raw[index]);
+    if (ch >= 'A' && ch <= 'Z') {
+      ch = static_cast<unsigned char>(ch - 'A' + 'a');
+    }
+    value.push_back(static_cast<char>(ch));
+  }
+  return value;
+}
+
+bool parse_multi_instance_flag(const char *raw) {
+  const std::string value = normalize_flag_value(raw);
+  for (const char *enabled : kMultiInstanceEnabledValues) {
+    if (value == enabled) {
+      return true;
+    }
+  }
+  return false;
 }
 
 std::string normalize_project_path(const std::string &path) {
@@ -186,7 +214,7 @@ bool port_is_in_use(int port, const std::string &host) {
 }
 
 bool InstanceGuard::multi_instance_allowed() {
-  return parse_env_flag(std::getenv(kMultiInstanceEnvName));
+  return parse_multi_instance_flag(std::getenv(kMultiInstanceEnvName));
 }
 
 std::string InstanceGuard::multi_instance_env_name() {

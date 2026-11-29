@@ -1,5 +1,6 @@
 #include "core/control/confirmation_service.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -48,6 +49,34 @@ const gcp::Challenge *ConfirmationService::find(
   return found == pending_.end() ? nullptr : &found->second;
 }
 
+bool ConfirmationService::resolved_fresh(const ResolvedRecord &record,
+                                         std::int64_t now_ms) const {
+  return now_ms - record.resolved_at_ms < resolved_ttl_ms_;
+}
+
+void ConfirmationService::remember_resolved(const std::string &request_id,
+                                            ConfirmDecision decision,
+                                            std::int64_t now_ms,
+                                            std::int64_t issued_at_ms) {
+  const std::int64_t stamp = std::max(now_ms, issued_at_ms);
+  resolved_[request_id] = ResolvedRecord{decision, stamp};
+  while (resolved_.size() > resolved_capacity_) {
+    std::map<std::string, ResolvedRecord>::iterator victim = resolved_.end();
+    for (std::map<std::string, ResolvedRecord>::iterator it =
+             resolved_.begin();
+         it != resolved_.end(); ++it) {
+      if (victim == resolved_.end() ||
+          it->second.resolved_at_ms < victim->second.resolved_at_ms) {
+        victim = it;
+      }
+    }
+    if (victim == resolved_.end()) {
+      break;
+    }
+    resolved_.erase(victim);
+  }
+}
+
 ConfirmResult ConfirmationService::accept(const std::string &request_id,
                                           const gcp::Params &params,
                                           std::int64_t now_ms) {
@@ -55,15 +84,22 @@ ConfirmResult ConfirmationService::accept(const std::string &request_id,
   const std::map<std::string, gcp::Challenge>::iterator found =
       pending_.find(request_id);
   if (found == pending_.end()) {
-    if (resolved_.find(request_id) != resolved_.end()) {
-      result.decision = ConfirmDecision::already_resolved;
+    const std::map<std::string, ResolvedRecord>::iterator resolved =
+        resolved_.find(request_id);
+    if (resolved != resolved_.end()) {
+      if (resolved_fresh(resolved->second, now_ms)) {
+        result.decision = ConfirmDecision::already_resolved;
+      } else {
+        resolved_.erase(resolved);
+      }
     }
     return result;
   }
   result.challenge = found->second;
   if (!gcp::challenge_fresh(found->second, now_ms)) {
+    remember_resolved(request_id, ConfirmDecision::expired, now_ms,
+                      found->second.issued_at_ms);
     pending_.erase(found);
-    resolved_[request_id] = ConfirmDecision::expired;
     result.decision = ConfirmDecision::expired;
     return result;
   }
@@ -71,25 +107,34 @@ ConfirmResult ConfirmationService::accept(const std::string &request_id,
     result.decision = ConfirmDecision::digest_mismatch;
     return result;
   }
+  remember_resolved(request_id, ConfirmDecision::accepted, now_ms,
+                    found->second.issued_at_ms);
   pending_.erase(found);
-  resolved_[request_id] = ConfirmDecision::accepted;
   result.decision = ConfirmDecision::accepted;
   return result;
 }
 
-ConfirmResult ConfirmationService::decline(const std::string &request_id) {
+ConfirmResult ConfirmationService::decline(const std::string &request_id,
+                                           std::int64_t now_ms) {
   ConfirmResult result;
   const std::map<std::string, gcp::Challenge>::iterator found =
       pending_.find(request_id);
   if (found == pending_.end()) {
-    if (resolved_.find(request_id) != resolved_.end()) {
-      result.decision = ConfirmDecision::already_resolved;
+    const std::map<std::string, ResolvedRecord>::iterator resolved =
+        resolved_.find(request_id);
+    if (resolved != resolved_.end()) {
+      if (resolved_fresh(resolved->second, now_ms)) {
+        result.decision = ConfirmDecision::already_resolved;
+      } else {
+        resolved_.erase(resolved);
+      }
     }
     return result;
   }
   result.challenge = found->second;
+  remember_resolved(request_id, ConfirmDecision::declined, now_ms,
+                    found->second.issued_at_ms);
   pending_.erase(found);
-  resolved_[request_id] = ConfirmDecision::declined;
   result.decision = ConfirmDecision::declined;
   return result;
 }
@@ -99,14 +144,50 @@ std::size_t ConfirmationService::expire(std::int64_t now_ms) {
   for (std::map<std::string, gcp::Challenge>::iterator it = pending_.begin();
        it != pending_.end();) {
     if (!gcp::challenge_fresh(it->second, now_ms)) {
-      resolved_[it->first] = ConfirmDecision::expired;
+      remember_resolved(it->first, ConfirmDecision::expired, now_ms,
+                        it->second.issued_at_ms);
       it = pending_.erase(it);
       ++removed;
       continue;
     }
     ++it;
   }
+  prune_resolved(now_ms);
   return removed;
+}
+
+std::size_t ConfirmationService::prune_resolved(std::int64_t now_ms) {
+  std::size_t removed = 0;
+  for (std::map<std::string, ResolvedRecord>::iterator it = resolved_.begin();
+       it != resolved_.end();) {
+    if (!resolved_fresh(it->second, now_ms)) {
+      it = resolved_.erase(it);
+      ++removed;
+      continue;
+    }
+    ++it;
+  }
+  return removed;
+}
+
+std::size_t ConfirmationService::resolved_count() const {
+  return resolved_.size();
+}
+
+void ConfirmationService::set_resolved_ttl_ms(std::int64_t ttl_ms) {
+  resolved_ttl_ms_ = ttl_ms;
+}
+
+std::int64_t ConfirmationService::resolved_ttl_ms() const {
+  return resolved_ttl_ms_;
+}
+
+void ConfirmationService::set_resolved_capacity(std::size_t capacity) {
+  resolved_capacity_ = capacity;
+}
+
+std::size_t ConfirmationService::resolved_capacity() const {
+  return resolved_capacity_;
 }
 
 void ConfirmationService::clear() {

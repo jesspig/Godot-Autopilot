@@ -5,6 +5,8 @@ import path from "node:path";
 import {
   ROOT,
   decodeUtf8Strict,
+  escapeRegExp,
+  isDirectory,
   readBytes,
   toPosix,
   walkFiles,
@@ -27,13 +29,30 @@ const L1_MANIFESTS = [
   "api_unit_cli.cmake",
   "api_unit_docs.cmake",
   "api_unit_instance_guard.cmake",
-  "api_probe.cmake",
 ];
+const PROBE_MANIFESTS = ["api_probe.cmake"];
 const MANIFEST_BLOCK_PATTERN = /(?:set|add_executable)\s*\(([^)]*)\)/gs;
 const LIBRARY_BLOCK_PATTERN = /add_library\s*\(([^)]*)\)/gs;
 const VAR_REF_PATTERN = /\$\{[^}]+\}/;
 const COMMENT_PATTERN = /#[^\n]*/g;
 const CMAKE_SOURCE_PREFIX = "${CMAKE_SOURCE_DIR}/";
+const TEST_OPS_GLOBS = [
+  "src/tools/domains/*/*_ops.cpp",
+  "src/tools/base/*_ops.cpp",
+];
+const REVERSE_EXEMPT = new Set([
+  "src/core/mode_detector.cpp",
+  "src/core/observability/monitor_env.cpp",
+  "src/main.cpp",
+  "src/runtime/game_bridge.cpp",
+  "src/runtime/game_bridge_eval.cpp",
+  "src/runtime/game_bridge_input.cpp",
+  "src/runtime/game_bridge_verify.cpp",
+  "src/tools/base/autopilot_tools.cpp",
+  "src/ui/gda_log_dock.cpp",
+]);
+const OPS_GLOB_BLOCK_PATTERN = /file\s*\(\s*GLOB_RECURSE\s+GDA_TOOLS_OPS_SOURCES([^)]*)\)/s;
+const QUOTED_PATTERN = /"([^"]+)"/g;
 
 class ManifestReadError extends Error {}
 
@@ -41,7 +60,31 @@ type ScanResult = {
   productionEntries: Set<string>;
   srcActual: Set<string>;
   l1Entries: Set<string>;
+  globExemptOps: Set<string>;
+  reverseExempt: Set<string>;
   errors: string[];
+};
+
+type L1FixtureEntry = {
+  file: string;
+  variable: string;
+  sources: string[];
+};
+
+type FixtureSpec = {
+  production: string[];
+  l1?: L1FixtureEntry[];
+  files?: string[];
+  raw?: Record<string, string>;
+  omitManifest?: string;
+  omitSrc?: boolean;
+};
+
+type FixtureCase = {
+  name: string;
+  spec: FixtureSpec;
+  expectedErrors: string[];
+  expectedReadError?: string;
 };
 
 function parseBlockTokens(file: string, pattern: RegExp): string[] {
@@ -81,7 +124,29 @@ function relativeSource(root: string, file: string): string {
   return toPosix(path.relative(root, file));
 }
 
+function globMatches(value: string, pattern: string): boolean {
+  if (pattern.includes("**")) {
+    throw new Error(`source-manifest-guard: unsupported glob pattern: ${pattern}`);
+  }
+  const regex = new RegExp(
+    `^${pattern.split("*").map((part) => escapeRegExp(part)).join("[^/]+")}$`,
+  );
+  return regex.test(value);
+}
+
 function scanRoot(root: string): ScanResult {
+  const srcRoot = path.join(root, "src");
+  if (!isDirectory(srcRoot)) {
+    return {
+      productionEntries: new Set<string>(),
+      srcActual: new Set<string>(),
+      l1Entries: new Set<string>(),
+      globExemptOps: new Set<string>(),
+      reverseExempt: new Set<string>(),
+      errors: [`src directory is not a directory: ${toPosix(path.relative(root, srcRoot))}`],
+    };
+  }
+
   const productionEntries = new Set<string>();
   for (const token of parseBlockTokens(path.join(root, "CMakeLists.txt"), LIBRARY_BLOCK_PATTERN)) {
     if (token.startsWith("src/")) productionEntries.add(token);
@@ -93,9 +158,17 @@ function scanRoot(root: string): ScanResult {
   }
 
   const srcActual = new Set(
-    walkFiles(path.join(root, "src"))
+    walkFiles(srcRoot)
       .filter((file) => file.endsWith(".cpp"))
       .map((file) => relativeSource(root, file)),
+  );
+  const globExemptOps = new Set(
+    [...productionEntries].filter((item) =>
+      TEST_OPS_GLOBS.some((pattern) => globMatches(item, pattern)),
+    ),
+  );
+  const reverseExempt = new Set(
+    [...productionEntries].filter((item) => REVERSE_EXEMPT.has(item)),
   );
 
   const errors: string[] = [];
@@ -115,8 +188,23 @@ function scanRoot(root: string): ScanResult {
   for (const item of [...l1Entries].filter((item) => !productionEntries.has(item)).sort()) {
     errors.push(`L1 manifests reference source not in production manifests: ${item}`);
   }
+  for (const item of [...productionEntries]
+    .filter(
+      (item) =>
+        srcActual.has(item) &&
+        !l1Entries.has(item) &&
+        !globExemptOps.has(item) &&
+        !reverseExempt.has(item),
+    )
+    .sort()) {
+    errors.push(`production source missing from L1 manifests: ${item}`);
+  }
 
-  return { productionEntries, srcActual, l1Entries, errors };
+  return { productionEntries, srcActual, l1Entries, globExemptOps, reverseExempt, errors };
+}
+
+function summary(result: ScanResult): string {
+  return `source-manifest-guard src/*.cpp=${result.srcActual.size}, production=${result.productionEntries.size}, L1=${result.l1Entries.size}, glob-covered ops=${result.globExemptOps.size}, L1-exempt=${result.reverseExempt.size}; bidirectional closure clean`;
 }
 
 function report(result: ScanResult): number {
@@ -125,9 +213,7 @@ function report(result: ScanResult): number {
     return 1;
   }
 
-  console.log(
-    `source-manifest-guard production sources ${result.productionEntries.size} == src/ *.cpp ${result.srcActual.size}; L1 manifests reference ${result.l1Entries.size} production sources, all registered`,
-  );
+  console.log(summary(result));
   console.log("source-manifest-guard OK");
   return 0;
 }
@@ -138,10 +224,60 @@ function writeSample(root: string, relative: string, content: string): void {
   fs.writeFileSync(target, content, "utf8");
 }
 
+function writeSourceList(root: string, name: string, variable: string, sources: string[]): void {
+  const body = sources.map((source) => `    ${source}`).join("\n");
+  writeSample(root, path.join("cmake", "sources", name), `set(${variable}\n${body})\n`);
+}
+
 function writeFixtureManifests(root: string): void {
-  for (const name of [...PLUGIN_MANIFESTS, ...L1_MANIFESTS]) {
+  for (const name of [...PLUGIN_MANIFESTS, ...L1_MANIFESTS, ...PROBE_MANIFESTS]) {
     writeSample(root, path.join("cmake", "sources", name), "set(FIXTURE_SOURCES)\n");
   }
+}
+
+function writeFixture(root: string, spec: FixtureSpec): void {
+  writeSample(root, "CMakeLists.txt", "add_library(godot-autopilot SHARED)\n");
+  writeFixtureManifests(root);
+  writeSourceList(root, "gda_core.cmake", "GDA_CORE_SOURCES", spec.production);
+  const l1 = spec.l1 ?? [
+    {
+      file: "gda_unit_sources.cmake",
+      variable: "GDA_UNIT_BUSINESS_SOURCES",
+      sources: ["src/core.cpp"],
+    },
+  ];
+  for (const entry of l1) {
+    writeSourceList(root, entry.file, entry.variable, entry.sources);
+  }
+  for (const [name, content] of Object.entries(spec.raw ?? {})) {
+    writeSample(root, path.join("cmake", "sources", name), content);
+  }
+  for (const file of spec.files ?? spec.production) writeSample(root, file, "");
+  if (spec.omitManifest) fs.rmSync(path.join(root, "cmake", "sources", spec.omitManifest));
+  if (spec.omitSrc) fs.rmSync(path.join(root, "src"), { recursive: true, force: true });
+}
+
+function opsGlobDrift(): string | null {
+  const file = path.join(ROOT, "tests", "CMakeLists.txt");
+  let text: string;
+  try {
+    text = decodeUtf8Strict(readBytes(file));
+  } catch (error) {
+    return `tests/CMakeLists.txt read error: ${(error as Error).message}`;
+  }
+  const block = text.replace(COMMENT_PATTERN, "").match(OPS_GLOB_BLOCK_PATTERN);
+  if (!block) return "tests/CMakeLists.txt missing GDA_TOOLS_OPS_SOURCES glob block";
+  const actual = [...block[1].matchAll(QUOTED_PATTERN)]
+    .map((item) => item[1])
+    .map((item) =>
+      item.startsWith(CMAKE_SOURCE_PREFIX) ? item.slice(CMAKE_SOURCE_PREFIX.length) : item,
+    )
+    .sort();
+  const expected = [...TEST_OPS_GLOBS].sort();
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    return `GDA_TOOLS_OPS_SOURCES glob drift: ${JSON.stringify(actual)} != ${JSON.stringify(expected)}`;
+  }
+  return null;
 }
 
 function runSelfTests(): number {
@@ -151,56 +287,163 @@ function runSelfTests(): number {
     console.error("source-manifest-guard self-test FAIL: repository scan is not clean");
     return 1;
   }
+  console.log(summary(repository));
 
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gda-source-manifest-"));
-  try {
-    writeSample(
-      root,
-      "CMakeLists.txt",
-      "add_library(godot-autopilot SHARED\n    src/core.cpp\n    src/tools/domains/direct/direct_ops.cpp)\n",
-    );
-    writeFixtureManifests(root);
-    writeSample(
-      root,
-      path.join("cmake", "sources", "gda_core.cmake"),
-      "set(GDA_CORE_SOURCES\n    src/tools/domains/listed/listed_ops.cpp)\n",
-    );
-    writeSample(
-      root,
-      path.join("cmake", "sources", "gda_unit_sources.cmake"),
-      "set(GDA_UNIT_BUSINESS_SOURCES\n    src/core.cpp)\n",
-    );
-    for (const file of [
-      "src/core.cpp",
-      "src/tools/domains/direct/direct_ops.cpp",
-      "src/tools/domains/listed/listed_ops.cpp",
-    ]) {
-      writeSample(root, file, "");
-    }
-
-    const clean = scanRoot(root);
-    if (clean.errors.length > 0) {
-      for (const item of clean.errors) console.error(item);
-      console.error("source-manifest-guard self-test FAIL: explicitly registered fixture was rejected");
-      return 1;
-    }
-
-    const unlisted = "src/tools/domains/unlisted/unlisted_ops.cpp";
-    writeSample(root, unlisted, "");
-    const rejected = scanRoot(root);
-    const expected = `production manifests miss: ${unlisted}`;
-    if (!rejected.errors.includes(expected)) {
-      for (const item of rejected.errors) console.error(item);
-      console.error(`source-manifest-guard self-test FAIL: missing rejection: ${expected}`);
-      return 1;
-    }
-
-    console.log(`negative fixture rejected: ${expected}`);
-    console.log("source-manifest-guard self-test OK");
-    return 0;
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+  const drift = opsGlobDrift();
+  if (drift !== null) {
+    console.error(`source-manifest-guard self-test FAIL: ${drift}`);
+    return 1;
   }
+  console.log("source-manifest-guard glob drift OK");
+
+  const cases: FixtureCase[] = [
+    {
+      name: "clean",
+      spec: { production: ["src/core.cpp"] },
+      expectedErrors: [],
+    },
+    {
+      name: "domains glob 例外",
+      spec: { production: ["src/core.cpp", "src/tools/domains/unlisted/unlisted_ops.cpp"] },
+      expectedErrors: [],
+    },
+    {
+      name: "base glob 例外",
+      spec: { production: ["src/core.cpp", "src/tools/base/standalone_ops.cpp"] },
+      expectedErrors: [],
+    },
+    {
+      name: "显式豁免",
+      spec: { production: ["src/core.cpp", "src/main.cpp"] },
+      expectedErrors: [],
+    },
+    {
+      name: "L1 并集",
+      spec: {
+        production: ["src/core.cpp", "src/tools/base/tool_args.cpp"],
+        l1: [
+          {
+            file: "gda_unit_sources.cmake",
+            variable: "GDA_UNIT_BUSINESS_SOURCES",
+            sources: ["src/core.cpp"],
+          },
+          {
+            file: "api_unit_docs.cmake",
+            variable: "GDA_UNIT_DOCS_SOURCES",
+            sources: ["src/tools/base/tool_args.cpp"],
+          },
+        ],
+      },
+      expectedErrors: [],
+    },
+    {
+      name: "A∖P",
+      spec: { production: ["src/core.cpp"], files: ["src/core.cpp", "src/orphan.cpp"] },
+      expectedErrors: ["production manifests miss: src/orphan.cpp"],
+    },
+    {
+      name: "P∖A",
+      spec: { production: ["src/core.cpp", "src/ghost.cpp"], files: ["src/core.cpp"] },
+      expectedErrors: ["production manifests list non-existent source: src/ghost.cpp"],
+    },
+    {
+      name: "L∖P",
+      spec: {
+        production: ["src/core.cpp"],
+        l1: [
+          {
+            file: "gda_unit_sources.cmake",
+            variable: "GDA_UNIT_BUSINESS_SOURCES",
+            sources: ["src/core.cpp", "src/unlisted.cpp"],
+          },
+        ],
+      },
+      expectedErrors: ["L1 manifests reference source not in production manifests: src/unlisted.cpp"],
+    },
+    {
+      name: "反向缺 L1",
+      spec: { production: ["src/core.cpp", "src/plain.cpp"] },
+      expectedErrors: ["production source missing from L1 manifests: src/plain.cpp"],
+    },
+    {
+      name: "后缀陷阱",
+      spec: { production: ["src/core.cpp", "src/tools/domains/unlisted/unlisted_extra.cpp"] },
+      expectedErrors: [
+        "production source missing from L1 manifests: src/tools/domains/unlisted/unlisted_extra.cpp",
+      ],
+    },
+    {
+      name: "层级陷阱",
+      spec: { production: ["src/core.cpp", "src/tools/domains/a/b/deep_ops.cpp"] },
+      expectedErrors: [
+        "production source missing from L1 manifests: src/tools/domains/a/b/deep_ops.cpp",
+      ],
+    },
+    {
+      name: "变量引用忽略",
+      spec: {
+        production: ["src/core.cpp"],
+        raw: {
+          "gda_core.cmake": "set(GDA_CORE_SOURCES\n    src/core.cpp\n    ${EXTRA_SOURCES})\n",
+          "gda_unit_sources.cmake": "set(GDA_UNIT_BUSINESS_SOURCES\n    src/core.cpp\n    ${GDA_TOOLS_OPS_SOURCES})\n",
+        },
+      },
+      expectedErrors: [],
+    },
+    {
+      name: "可选清单读错误",
+      spec: { production: ["src/core.cpp"], omitManifest: "api_unit_docs.cmake" },
+      expectedErrors: [],
+      expectedReadError: "api_unit_docs.cmake",
+    },
+    {
+      name: "src 目录缺失",
+      spec: { production: ["src/core.cpp"], files: [], omitSrc: true },
+      expectedErrors: ["src directory is not a directory: src"],
+    },
+  ];
+
+  for (const testCase of cases) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "gda-source-manifest-"));
+    try {
+      writeFixture(root, testCase.spec);
+      let result: ScanResult | null = null;
+      let readError = "";
+      try {
+        result = scanRoot(root);
+      } catch (error) {
+        if (!(error instanceof ManifestReadError)) throw error;
+        readError = (error as Error).message;
+      }
+      if (testCase.expectedReadError !== undefined) {
+        if (!readError.includes(testCase.expectedReadError)) {
+          console.error(
+            `source-manifest-guard self-test FAIL: ${testCase.name}: ${readError || "no read error"}`,
+          );
+          return 1;
+        }
+      } else {
+        if (result === null) {
+          console.error(`source-manifest-guard self-test FAIL: ${testCase.name}: no scan result`);
+          return 1;
+        }
+        const actual = [...result.errors].sort();
+        const expected = [...testCase.expectedErrors].sort();
+        if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+          console.error(
+            `source-manifest-guard self-test FAIL: ${testCase.name}: ${JSON.stringify(actual)} != ${JSON.stringify(expected)}`,
+          );
+          return 1;
+        }
+      }
+      console.log(`source-manifest-guard self-test OK: ${testCase.name}`);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  console.log("source-manifest-guard self-test OK");
+  return 0;
 }
 
 function main(): number {

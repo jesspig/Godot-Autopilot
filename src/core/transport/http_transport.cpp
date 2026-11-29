@@ -1,6 +1,7 @@
 #include "core/transport/http_transport.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -40,6 +41,7 @@ constexpr const char *kTransportContentType = "application/json";
 constexpr const char *kTransportEventStreamType = "text/event-stream";
 
 HttpPendingBudget g_http_pending_budget;
+std::atomic<size_t> g_transport_force_abandoned{0};
 
 struct PendingJob {
   HttpRequest request;
@@ -65,8 +67,11 @@ struct ConnectionChannel {
   std::deque<CompletedReply> replies;
   HttpPendingBudget pending;
   bool closed{false};
+  bool force_closed{false};
   bool finished{false};
   bool executing{false};
+  bool inflight_released{false};
+  size_t inflight_bytes{0};
 };
 
 struct TransportConnection {
@@ -266,31 +271,68 @@ bool transport_channel_executing(
   return channel->executing;
 }
 
+void transport_force_close_channel(
+    const std::shared_ptr<ConnectionChannel> &channel) {
+  {
+    std::lock_guard<std::mutex> lock(channel->mutex);
+    channel->closed = true;
+    channel->force_closed = true;
+  }
+  channel->cv.notify_all();
+}
+
+void transport_release_budget_pair(
+    const std::shared_ptr<ConnectionChannel> &channel, size_t bytes) {
+  channel->pending.release(bytes);
+  g_http_pending_budget.release(bytes);
+}
+
+bool transport_claim_inflight_bytes(
+    const std::shared_ptr<ConnectionChannel> &channel, size_t &bytes) {
+  std::lock_guard<std::mutex> lock(channel->mutex);
+  if (!transport_lifecycle::worker_owns_inflight_release(
+          channel->inflight_released)) {
+    return false;
+  }
+  channel->inflight_released = true;
+  bytes = channel->inflight_bytes;
+  channel->inflight_bytes = 0;
+  return true;
+}
+
 void transport_worker_loop(const std::shared_ptr<ConnectionChannel> &channel) {
   while (true) {
     PendingJob job;
     {
       std::unique_lock<std::mutex> lock(channel->mutex);
       channel->cv.wait(lock, [&channel] {
-        return channel->closed || !channel->jobs.empty();
+        return transport_lifecycle::worker_stop_requested(channel->closed,
+                                                          channel->force_closed) ||
+               !channel->jobs.empty();
       });
-      if (channel->closed) {
+      if (transport_lifecycle::worker_stop_requested(channel->closed,
+                                                     channel->force_closed)) {
         return;
       }
       job = std::move(channel->jobs.front());
       channel->jobs.pop_front();
+      channel->inflight_bytes = job.pending_bytes;
+      channel->inflight_released = false;
     }
-    bool closed = false;
+    bool stop = false;
     {
       std::lock_guard<std::mutex> lock(channel->mutex);
-      closed = channel->closed;
-      if (!closed) {
+      stop = transport_lifecycle::worker_stop_requested(channel->closed,
+                                                        channel->force_closed);
+      if (!stop) {
         channel->executing = true;
       }
     }
-    if (closed) {
-      channel->pending.release(job.pending_bytes);
-      g_http_pending_budget.release(job.pending_bytes);
+    if (stop) {
+      size_t bytes = 0;
+      if (transport_claim_inflight_bytes(channel, bytes)) {
+        transport_release_budget_pair(channel, bytes);
+      }
       return;
     }
     HttpResponse response;
@@ -298,21 +340,27 @@ void transport_worker_loop(const std::shared_ptr<ConnectionChannel> &channel) {
     {
       std::lock_guard<std::mutex> lock(channel->mutex);
       channel->executing = false;
-      closed = channel->closed;
-      if (!closed) {
+      stop = transport_lifecycle::worker_stop_requested(channel->closed,
+                                                        channel->force_closed);
+      if (!stop) {
         CompletedReply reply;
         reply.response = std::move(response);
         reply.pending_bytes = job.pending_bytes;
         reply.keep_alive = job.keep_alive;
         reply.is_head = job.is_head;
         channel->replies.push_back(std::move(reply));
+        channel->inflight_bytes = 0;
+        channel->inflight_released = true;
       }
     }
-    if (closed) {
-      channel->pending.release(job.pending_bytes);
-      g_http_pending_budget.release(job.pending_bytes);
-      return;
+    if (!stop) {
+      continue;
     }
+    size_t bytes = 0;
+    if (transport_claim_inflight_bytes(channel, bytes)) {
+      transport_release_budget_pair(channel, bytes);
+    }
+    return;
   }
 }
 
@@ -353,21 +401,33 @@ bool transport_enqueue_job(TransportConnection &connection, PendingJob job) {
 }
 
 void transport_release_channel_pending(
-    const std::shared_ptr<ConnectionChannel> &channel) {
+    const std::shared_ptr<ConnectionChannel> &channel,
+    bool release_inflight = false) {
   std::deque<PendingJob> jobs;
   std::deque<CompletedReply> replies;
+  size_t inflight_bytes = 0;
+  bool claimed_inflight = false;
   {
     std::lock_guard<std::mutex> lock(channel->mutex);
     jobs.swap(channel->jobs);
     replies.swap(channel->replies);
+    if (release_inflight &&
+        transport_lifecycle::worker_owns_inflight_release(
+            channel->inflight_released)) {
+      claimed_inflight = true;
+      inflight_bytes = channel->inflight_bytes;
+      channel->inflight_bytes = 0;
+      channel->inflight_released = true;
+    }
   }
   for (const PendingJob &job : jobs) {
-    channel->pending.release(job.pending_bytes);
-    g_http_pending_budget.release(job.pending_bytes);
+    transport_release_budget_pair(channel, job.pending_bytes);
   }
   for (const CompletedReply &reply : replies) {
-    channel->pending.release(reply.pending_bytes);
-    g_http_pending_budget.release(reply.pending_bytes);
+    transport_release_budget_pair(channel, reply.pending_bytes);
+  }
+  if (claimed_inflight) {
+    transport_release_budget_pair(channel, inflight_bytes);
   }
 }
 
@@ -460,25 +520,38 @@ size_t transport_drain_parked_workers(
   size_t forced = 0;
   size_t executing = 0;
   for (ParkedWorker &entry : parked) {
-    if (!entry.thread.joinable()) {
+    const bool finished = transport_channel_finished(entry.channel);
+    if (transport_lifecycle::worker_final_outcome(finished) ==
+        transport_lifecycle::FinalWorkerOutcome::kJoin) {
+      if (entry.thread.joinable()) {
+        entry.thread.join();
+        ++joined;
+      }
+      transport_release_channel_pending(entry.channel);
       continue;
     }
-    if (!transport_channel_finished(entry.channel)) {
-      ++forced;
-      if (transport_channel_executing(entry.channel)) {
-        ++executing;
-      }
+    ++forced;
+    if (transport_channel_executing(entry.channel)) {
+      ++executing;
     }
-    entry.thread.join();
-    ++joined;
-    transport_release_channel_pending(entry.channel);
+    transport_force_close_channel(entry.channel);
+    transport_release_channel_pending(entry.channel, true);
+    if (transport_channel_finished(entry.channel)) {
+      if (entry.thread.joinable()) {
+        entry.thread.join();
+        ++joined;
+      }
+    } else if (entry.thread.joinable()) {
+      entry.thread.detach();
+    }
   }
   parked.clear();
   if (forced > 0) {
+    g_transport_force_abandoned.fetch_add(forced, std::memory_order_relaxed);
     LogSystem::instance().log(
         LogLevel::Warning, LogCategory::Transport,
-        "joined " + std::to_string(forced) +
-            " transport worker thread(s) that exceeded the shutdown budget (" +
+        "force-abandoned " + std::to_string(forced) +
+            " transport worker thread(s) after the shutdown budget (" +
             std::to_string(executing) + " still inside a route handler)");
   }
   return joined;
@@ -911,6 +984,52 @@ size_t http_transport_reap_parked_workers() {
   const std::chrono::steady_clock::time_point deadline =
       transport_worker_deadline();
   return transport_drain_parked_workers(deadline);
+}
+
+size_t http_transport_global_pending_count() {
+  return g_http_pending_budget.count();
+}
+
+size_t http_transport_global_pending_bytes() {
+  return g_http_pending_budget.bytes();
+}
+
+size_t http_transport_force_abandoned_count() {
+  return g_transport_force_abandoned.load(std::memory_order_relaxed);
+}
+
+bool http_transport_test_park_worker(size_t jobs, HttpRouteHandler handler) {
+  auto channel = std::make_shared<ConnectionChannel>();
+  const HttpPumpLimits &limits = http_pump_limits();
+  for (size_t index = 0; index < jobs; ++index) {
+    PendingJob job;
+    job.request.method = "GET";
+    job.request.path = "/test";
+    job.handler = handler;
+    job.pending_bytes = transport_pending_bytes(job);
+    if (!channel->pending.try_acquire(
+            limits.max_pending_jobs_per_connection,
+            limits.max_pending_job_bytes_per_connection, job.pending_bytes) ||
+        !g_http_pending_budget.try_acquire(
+            limits.max_pending_jobs_global,
+            limits.max_pending_job_bytes_global, job.pending_bytes)) {
+      return false;
+    }
+    channel->jobs.push_back(std::move(job));
+  }
+  std::thread worker = std::thread(transport_worker_main, channel);
+  transport_park_worker(std::move(worker), channel);
+  return true;
+}
+
+void http_transport_test_close_parked_channels() {
+  for (ParkedWorker &entry : parked_workers_never_destroyed()) {
+    {
+      std::lock_guard<std::mutex> lock(entry.channel->mutex);
+      entry.channel->closed = true;
+    }
+    entry.channel->cv.notify_all();
+  }
 }
 
 bool http_transport_bind(uint16_t port, const std::string &host,

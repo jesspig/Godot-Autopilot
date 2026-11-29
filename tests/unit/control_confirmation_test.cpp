@@ -68,4 +68,49 @@ TEST(ControlConfirmationTest, DeclineAndExpirePrunePending) {
   EXPECT_EQ(service.pending_count(), 0u);
 }
 
+TEST(ControlConfirmationTest, ResolvedEntriesReclaimedByTtl) {
+  ConfirmationService service(60000);
+  EXPECT_EQ(service.resolved_ttl_ms(), 60000);
+  EXPECT_EQ(service.resolved_capacity(), 4096u);
+  service.set_resolved_ttl_ms(40);
+  EXPECT_EQ(service.resolved_ttl_ms(), 40);
+  service.set_resolved_ttl_ms(60000);
+
+  const gcp::Params params = fixture::sample_params();
+  service.issue("r1", params, 1000);
+  EXPECT_EQ(service.accept("r1", params, 1010).decision,
+            ConfirmDecision::accepted);
+  EXPECT_EQ(service.resolved_count(), 1u);
+  EXPECT_EQ(service.accept("r1", params, 1011).decision,
+            ConfirmDecision::already_resolved);
+
+  EXPECT_EQ(service.prune_resolved(61009), 0u);
+  EXPECT_EQ(service.prune_resolved(61010), 1u);
+  EXPECT_EQ(service.resolved_count(), 0u);
+  EXPECT_EQ(service.accept("r1", params, 61012).decision,
+            ConfirmDecision::not_found);
+}
+
+TEST(ControlConfirmationTest, ResolvedEntriesRespectCapacityCap) {
+  ConfirmationService service(60000);
+  EXPECT_EQ(service.resolved_capacity(), 4096u);
+  service.set_resolved_capacity(2);
+  EXPECT_EQ(service.resolved_capacity(), 2u);
+
+  const gcp::Params params = fixture::sample_params();
+  for (int index = 0; index < 3; ++index) {
+    const std::string request_id = "r" + std::to_string(index);
+    service.issue(request_id, params, 1000 + index);
+    EXPECT_EQ(service.accept(request_id, params, 1001 + index).decision,
+              ConfirmDecision::accepted);
+  }
+  EXPECT_EQ(service.resolved_count(), 2u);
+  EXPECT_EQ(service.accept("r0", params, 1010).decision,
+            ConfirmDecision::not_found);
+  EXPECT_EQ(service.accept("r1", params, 1010).decision,
+            ConfirmDecision::already_resolved);
+  EXPECT_EQ(service.accept("r2", params, 1010).decision,
+            ConfirmDecision::already_resolved);
+}
+
 } // namespace
