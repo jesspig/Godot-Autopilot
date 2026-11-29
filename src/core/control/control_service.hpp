@@ -30,6 +30,9 @@ public:
 private:
   ConfirmationService confirmation_;
   CatalogService catalog_;
+  SystemClock clock_;
+  ExportGuardProbe export_probe_;
+  CatalogRiskProbe risk_probe_;
   JobService jobs_;
   EventService events_;
   TraceService trace_;

@@ -23,6 +23,9 @@ using godot_autopilot::util::JsonValue;
 
 const char *const kParamResult = "result";
 
+constexpr std::int64_t kOriginalTtlMs = 60000;
+constexpr std::size_t kOriginalCapacity = 1024;
+
 std::int64_t wall_clock_ms() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
              std::chrono::system_clock::now().time_since_epoch())
@@ -471,6 +474,30 @@ DispatchResult GcpDispatcher::fail(const gcp::GcpEnvelope &request,
 
 DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
                                                const gcp::GcpEnvelope &request) {
+  const std::int64_t prune_now = wall_clock_ms();
+  for (std::map<std::string, StoredOriginal>::iterator it = originals_.begin();
+       it != originals_.end();) {
+    if (prune_now - it->second.stored_at_ms >= kOriginalTtlMs) {
+      it = originals_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  while (originals_.size() > kOriginalCapacity) {
+    std::map<std::string, StoredOriginal>::iterator victim = originals_.end();
+    for (std::map<std::string, StoredOriginal>::iterator it =
+             originals_.begin();
+         it != originals_.end(); ++it) {
+      if (victim == originals_.end() ||
+          it->second.stored_at_ms < victim->second.stored_at_ms) {
+        victim = it;
+      }
+    }
+    if (victim == originals_.end()) {
+      break;
+    }
+    originals_.erase(victim);
+  }
   if (completed_.find(request.id) != completed_.end()) {
     return fail(request, gcp::ErrorCode::result_unknown,
                 "request already written; result unknown",
@@ -599,7 +626,7 @@ DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
     }
     const InvocationResult outcome = service_.invocation().invoke(invocation);
     if (outcome.status == gcp::Status::needs_confirmation) {
-      originals_[request.id] = invocation;
+      originals_[request.id] = StoredOriginal{invocation, wall_clock_ms()};
       return complete(request, gcp::Status::needs_confirmation, std::string(),
                       gcp::ErrorCode::confirmation_required,
                       outcome.error_message, outcome.confirmation);
@@ -651,16 +678,19 @@ DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
   if (method == "call.confirm") {
     const std::string request_id =
         string_param(request.params, "request_id", std::string());
-    std::map<std::string, InvocationRequest>::iterator found =
+    std::map<std::string, StoredOriginal>::iterator found =
         originals_.find(request_id);
     if (request_id.empty() || found == originals_.end()) {
       return fail(request, gcp::ErrorCode::confirmation_required,
                   "no pending confirmation", DispatchState::validation_failed);
     }
-    const InvocationRequest original = found->second;
-    originals_.erase(found);
+    const InvocationRequest original = found->second.request;
     const InvocationResult outcome =
         service_.invocation().confirm(request_id, original, original.params);
+    if (!(outcome.status == gcp::Status::error &&
+          outcome.error == gcp::ErrorCode::export_in_progress)) {
+      originals_.erase(found);
+    }
     if (outcome.status == gcp::Status::error) {
       return complete(request, gcp::Status::error, std::string(), outcome.error,
                       outcome.error_message);
