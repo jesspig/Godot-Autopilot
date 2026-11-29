@@ -14,5 +14,5 @@
 ## 验证
 
 - 执行 `ctest --preset debug -R "migration_guard|comment_guard"`，预期全过。
-- 用 `get_tool_detail` 核对 `side_effect` 可识别；空 query 枚举与遍历排除一致。
+- 用运行时工具描述核对 `side_effect` 可识别；空 query 枚举与遍历排除一致。
 - 注册统计以运行时为准，不复制旧数值。

@@ -10,8 +10,8 @@
 | 读题产物 | `intake_path/GAMEJAM.md` 与 `intake_path/jam.json`；提取主题、抽样关键词、概念灵感、创意约束、提交要求与评审维度。创意约束与模板建议冲突时以约束为准 |
 | 抽题记录字段 | `theme_id`、`theme`、`source`、`intake_path`、`draw_id` |
 | 创建工程 | `bun run gda-dev-tools jam create --theme <theme_id> --name "<项目名>" --slug "<slug>" --json`；返回的 `path` 为工程目录，只应含 `project.godot`、`GAMEJAM.md`、`jam.json` |
-| 环境准备 | `bun run gda-dev-tools harness setup --project <工程目录>`（按序完成构建、部署、启动引擎、列出工程、核对状态与连通性）；默认完整编辑器，无显示才 headless |
-| 只读探针 | `gda status --project <工程目录> --json`、`gda call --project <工程目录> get_engine_version`、`gda call --project <工程目录> system_status` |
+| 环境准备 | 用项目提供的环境准备命令按序完成构建、部署、启动引擎、实例发现、连接记录与探活；具体命令以运行时帮助为准；默认完整编辑器，无显示才 headless |
+| 只读探针 | 从运行时命令清单取连接记录、引擎版本与系统状态探针，工具名以当轮目录发现为准，不写旧名或弃用别名 |
 | 基线字段 | 开始时间、工具版本、引擎版本、`git rev-parse --short HEAD`、主题与 `draw_id` |
 | 登记索引 | `bun run gda-dev-tools jam index`；写入 `examples/INDEX.md` |
 
