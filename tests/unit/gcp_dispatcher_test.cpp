@@ -9,6 +9,7 @@
 #include "core/control/control_service.hpp"
 #include "core/control/gcp_dispatcher.hpp"
 #include "core/control/invocation_service.hpp"
+#include "core/export_guard.hpp"
 #include "core/protocol/gcp_envelope.hpp"
 #include "support/gcp_dispatcher_fixture.hpp"
 
@@ -340,4 +341,75 @@ TEST(GcpDispatcherTest, ValidationRejectsVersionInstanceAndMalformedFrames) {
   EXPECT_EQ(malformed.state, DispatchState::decode_failed);
   EXPECT_EQ(malformed_response.error, gcp::ErrorCode::result_unknown);
   EXPECT_FALSE(malformed_response.trace.traceparent.empty());
+}
+
+TEST(GcpDispatcherTest, CallConfirmRetryableAcrossExport) {
+  ControlService service;
+  RecordingSink sink;
+  GcpDispatcher dispatcher(service, "inst-1", &sink);
+  service.catalog().add(CatalogEntry{"danger", "Destructive tool", "scene",
+                                     {"remove"}, {"dangerous"}, false, true});
+
+  const gcp::Params params = {{"action", "drop"}, {"tool", "danger"}};
+  const DispatchResult started = dispatcher.handle_frame(
+      9, fixture::make_request_json("call.start", "call-1", "inst-1", params));
+  bool ok = false;
+  const gcp::GcpEnvelope challenge =
+      fixture::parse_response(started.response_text, ok);
+  ASSERT_TRUE(ok);
+  ASSERT_EQ(challenge.status, gcp::Status::needs_confirmation);
+  EXPECT_EQ(sink.call_count(), 0u);
+
+  godot_autopilot::ExportState export_state;
+  {
+    godot_autopilot::ExportState::Scope scope(export_state);
+    const DispatchResult blocked = dispatcher.handle_frame(
+        9, fixture::make_request_json("call.confirm", "confirm-1", "inst-1",
+                                      {{"request_id", "call-1"}}));
+    const gcp::GcpEnvelope blocked_response =
+        fixture::parse_response(blocked.response_text, ok);
+    ASSERT_TRUE(ok);
+    EXPECT_EQ(blocked_response.status, gcp::Status::error);
+    EXPECT_EQ(blocked_response.error, gcp::ErrorCode::export_in_progress);
+    EXPECT_TRUE(service.confirmation().has_pending("call-1"));
+    EXPECT_EQ(sink.call_count(), 0u);
+  }
+
+  const DispatchResult retried = dispatcher.handle_frame(
+      9, fixture::make_request_json("call.confirm", "confirm-2", "inst-1",
+                                    {{"request_id", "call-1"}}));
+  const gcp::GcpEnvelope accepted =
+      fixture::parse_response(retried.response_text, ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(accepted.status, gcp::Status::ok);
+  EXPECT_EQ(sink.call_count(), 1u);
+  ASSERT_FALSE(sink.requests().empty());
+  EXPECT_EQ(sink.requests().back().tool, "danger");
+  const std::string *confirm =
+      gcp::find_param(sink.requests().back().params, "confirm");
+  ASSERT_NE(confirm, nullptr);
+  EXPECT_EQ(*confirm, "true");
+}
+
+TEST(GcpDispatcherTest, ExportBlocksCallStartBeforeChallenge) {
+  ControlService service;
+  RecordingSink sink;
+  GcpDispatcher dispatcher(service, "inst-1", &sink);
+  service.catalog().add(CatalogEntry{"danger", "Destructive tool", "scene",
+                                     {"remove"}, {"dangerous"}, false, true});
+
+  godot_autopilot::ExportState export_state;
+  godot_autopilot::ExportState::Scope scope(export_state);
+  const DispatchResult result = dispatcher.handle_frame(
+      9, fixture::make_request_json("call.start", "call-1", "inst-1",
+                                    {{"tool", "danger"}}));
+  bool ok = false;
+  const gcp::GcpEnvelope response =
+      fixture::parse_response(result.response_text, ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(response.status, gcp::Status::error);
+  EXPECT_EQ(response.error, gcp::ErrorCode::export_in_progress);
+  EXPECT_TRUE(response.confirmation.param_digest.empty());
+  EXPECT_FALSE(service.confirmation().has_pending("call-1"));
+  EXPECT_EQ(sink.call_count(), 0u);
 }

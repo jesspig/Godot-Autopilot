@@ -84,6 +84,11 @@ public:
   const ControlService &service() const;
 
 private:
+  struct StoredOriginal {
+    InvocationRequest request;
+    std::int64_t stored_at_ms = 0;
+  };
+
   DispatchResult fail(const gcp::GcpEnvelope &request, gcp::ErrorCode code,
                       const std::string &message, DispatchState state);
   DispatchResult complete(const gcp::GcpEnvelope &request, gcp::Status status,
@@ -100,7 +105,7 @@ private:
   ControlService &service_;
   std::string instance_id_;
   InvocationSink *sink_;
-  std::map<std::string, InvocationRequest> originals_;
+  std::map<std::string, StoredOriginal> originals_;
   std::set<std::string> completed_;
   std::vector<OutboxEntry> outbox_;
   DispatchState state_ = DispatchState::idle;

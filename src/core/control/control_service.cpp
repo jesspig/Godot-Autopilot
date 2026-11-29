@@ -4,9 +4,10 @@ namespace gda {
 namespace control {
 
 ControlService::ControlService()
-    : invocation_(InvocationDeps{nullptr, nullptr, nullptr, nullptr, nullptr,
-                                 &confirmation_, &catalog_, &jobs_, true,
-                                 60000}) {}
+    : risk_probe_(&catalog_),
+      invocation_(InvocationDeps{&clock_, &export_probe_, &risk_probe_, nullptr,
+                                 nullptr, &confirmation_, &catalog_, &jobs_,
+                                 true, 60000}) {}
 
 ConfirmationService &ControlService::confirmation() { return confirmation_; }
 
