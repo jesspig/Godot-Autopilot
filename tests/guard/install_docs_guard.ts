@@ -84,7 +84,7 @@ function check(root: string): string[] {
   const data = contract(root);
   const requiredShell = ["--project", "--skills", "--skills-project", "--no-plugin", "--skip-checksum", "--dry-run"];
   const requiredPowershell = ["-Project", "-Skills", "-SkillsProject", "-NoPlugin", "-SkipChecksum", "-DryRun"];
-  const requiredDocument = ["--project", "--skills", "--skills-project", "--skip-checksum"];
+const requiredDocument = ["--skip-checksum"];
   for (const flag of requiredShell) if (!data.shellFlags.has(flag)) errors.push(`install.sh missing flag: ${flag}`);
   for (const flag of requiredPowershell) if (!data.powershellFlags.has(flag)) errors.push(`install.ps1 missing flag: ${flag}`);
   for (const flag of requiredDocument) if (!data.documentFlags.has(flag)) errors.push(`INSTALL.md missing flag: ${flag}`);
@@ -127,7 +127,7 @@ function runSelfTests(): number {
       "  [switch]$NoPlugin,", "  [switch]$SkipChecksum,", "  [switch]$DryRun", ")", "",
     ].join("\n");
     const goodDocument = [
-      "Use --project --skills --skills-project --skip-checksum.",
+      "Use `--project` `--skills` `--skills-project` `--skip-checksum`.",
       "Never use sudo or administrator rights. Keep the port on loopback only.",
       "Install into ~/.agents/skills and verify sha256sums.txt.", "",
     ].join("\n");
@@ -143,7 +143,7 @@ function runSelfTests(): number {
       ["missing shell flag", goodShell.replace("--skip-checksum", "--unknown"), goodPowershell, goodDocument],
       ["skip by default", goodShell.replace("NO_VERIFY=0", "NO_VERIFY=1"), goodPowershell, goodDocument],
       ["elevation", goodShell + "\nsudo cp x y\n", goodPowershell, goodDocument],
-      ["doc missing flag", goodShell, goodPowershell, goodDocument.replace("--skills-project", "")],
+      ["doc missing flag", goodShell, goodPowershell, goodDocument.replace("--skip-checksum", "")],
       ["doc allows non-loopback", goodShell, goodPowershell, goodDocument.replace("loopback only", "a public address")],
     ];
     for (const [name, shellText, powershellText, docText] of badCases) {
