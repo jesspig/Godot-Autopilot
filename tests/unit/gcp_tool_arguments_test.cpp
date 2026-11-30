@@ -129,7 +129,7 @@ TEST(GcpToolArgumentsTest, IntegerReachesDeclaredHandlerAsNativeInt) {
   EXPECT_EQ(depth->GetInt(), 2);
 }
 
-TEST(GcpToolArgumentsTest, ControlKeysFilteredAndUnknownParamsPassedThrough) {
+TEST(GcpToolArgumentsTest, ControlKeysFilteredAndSensitiveParamsPassedThrough) {
   const gda::gcp::Params params = {
       {"tool", "demo"},          {"generation", "3"},
       {"wait", "true"},          {"deferred", "false"},
@@ -143,10 +143,12 @@ TEST(GcpToolArgumentsTest, ControlKeysFilteredAndUnknownParamsPassedThrough) {
       godot_autopilot::control::build_gcp_tool_arguments(params, types);
   ASSERT_TRUE(built.ok) << built.error;
   const char *const filtered[] = {"tool",      "generation", "wait",
-                                  "deferred",  "await_async", "_meta",
-                                  "api_token", "password"};
+                                   "deferred",  "await_async", "_meta"};
   for (const char *key : filtered) {
     EXPECT_FALSE(built.arguments.Contains(key)) << key;
+  }
+  for (const char *key : {"api_token", "password"}) {
+    EXPECT_TRUE(built.arguments.Contains(key)) << key;
   }
   const JsonValue *confirm = built.arguments.Find("confirm");
   ASSERT_NE(confirm, nullptr);
