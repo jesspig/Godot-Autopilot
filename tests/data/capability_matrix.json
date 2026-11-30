@@ -920,7 +920,7 @@
       "category": "Debug",
       "side_effect": "None",
       "new_tool": "get_debug_info",
-      "action": "custom",
+      "action": "",
       "alias": true,
       "status": "mapped",
       "arg_adapt": "alias",

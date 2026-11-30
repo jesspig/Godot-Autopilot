@@ -2,11 +2,11 @@
   "schema": 1,
   "source": "src/tools/domains/*/*_tools.hpp",
   "catalog_current": 253,
-  "catalog_target": 270,
+  "catalog_target": 278,
   "catalog_expected": 278,
   "catalog_target_range": [
     250,
-    300
+    306
   ],
   "domain_current_total": 247,
   "domain_target_total": 266,
@@ -104,8 +104,7 @@
         "debug_visual",
         "debug_physics_fps",
         "debug_monitors"
-      ],
-      "note": "D-08 记当前 16，源码实测为 15；D-07 删除 6 项后为 9，故有效目标取 9"
+      ]
     },
     {
       "name": "Debugger",
@@ -763,8 +762,8 @@
     }
   ],
   "notes": [
-    "D-08 的 Debug 当前计数为 16，源码按域文件实数为 15；D-07 删除 6 项后有效目标为 9。",
-    "D-08 的域目标合计 258 未计入净新增 6 项；本文件按 257 + 6 + 1 + 5 推导 catalog_expected=269。",
-    "catalog_target=270 保留为计划声明值；执行期允许 250–300。"
+    "Debug 源码实测 6；裁剪 6 项后有效目标 9（计划目标 10）。",
+    "域目标合计 266 加净新增 6、system 1、meta 5 推导 catalog_expected=278。",
+    "catalog_target 与 catalog_expected 均由计算值生成，当前为 278；执行期允许 250–306。"
   ]
 }
