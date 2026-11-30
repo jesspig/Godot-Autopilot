@@ -155,6 +155,7 @@ godot_autopilot::util::JsonValue build_cancel_request_body(int64_t request_id) {
   godot_autopilot::util::JsonValue cancel_body(godot_autopilot::util::JsonValue::object_tag);
   cancel_body[GDA_FIELD_REQUEST_ID] = godot_autopilot::util::JsonValue(request_id);
   cancel_body[GDA_FIELD_OP] = godot_autopilot::util::JsonValue(std::string(GDA_OP_CANCEL));
+  cancel_body[GDA_FIELD_IS_CANCEL] = godot_autopilot::util::JsonValue(true);
   godot_autopilot::util::JsonValue params(godot_autopilot::util::JsonValue::object_tag);
   params[GDA_FIELD_REQUEST_ID] = godot_autopilot::util::JsonValue(request_id);
   cancel_body[GDA_FIELD_PARAMS] = std::move(params);

@@ -20,6 +20,7 @@ namespace runtime_ops {
 
 struct LateResult {
   int64_t request_id = 0;
+  int64_t sort_key = 0;
   std::string op;
   int64_t age_ms = 0;
   std::string summary;
@@ -145,7 +146,18 @@ godot_autopilot::util::JsonValue finalize_capture_response(
     const godot_autopilot::util::JsonValue &pending_result,
     const godot_autopilot::util::JsonValue &options = godot_autopilot::util::JsonValue());
 
-void handle_game_response(const std::string &json_str);
+void handle_game_response(const std::string &json_str, int32_t session_id);
+
+struct GeneratedRequestId {
+  int64_t id = 0;
+  int64_t sort_key = 0;
+};
+
+GeneratedRequestId generate_request_id();
+
+int64_t request_sort_key(int64_t request_id);
+
+size_t late_results_count();
 
 } // namespace runtime_ops
 } // namespace godot_autopilot

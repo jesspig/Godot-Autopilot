@@ -696,7 +696,7 @@ bool DebugCapturePlugin::_capture(const godot::String &p_message,
     if (p_data.size() >= 1) {
       godot::String payload = p_data[0];
       godot_autopilot::runtime_ops::handle_game_response(
-          std::string(payload.utf8().ptr()));
+          std::string(payload.utf8().ptr()), p_session_id);
     }
     return true;
   }
