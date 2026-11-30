@@ -169,14 +169,17 @@ jobs:
           GDA_EXT: ${{ matrix.ext }}
         run: |
           version="$(tr -d ' \t\r\n' < VERSION)"
+          extract_version() {
+            grep -o '"version":"[^"]*"' | head -n 1 | cut -d '"' -f 4
+          }
           mkdir -p dist
           out="dist/gda${GDA_EXT}"
           bun build cli/bin/gda.ts --compile --minify --target="${GDA_TARGET}" --outfile "$out"
           chmod +x "$out" 2>/dev/null || true
           if [[ "${GDA_TARGET}" == *musl* ]]; then
-            built="$(docker run --rm -v "${GITHUB_WORKSPACE}/dist:/dist:ro" alpine:3.20 sh -c 'apk add --no-cache libstdc++ >/dev/null 2>&1 && /dist/gda --version' | awk '{print $2}')"
+            built="$(docker run --rm -v "${GITHUB_WORKSPACE}/dist:/dist:ro" alpine:3.20 sh -c 'apk add --no-cache libstdc++ >/dev/null 2>&1 && /dist/gda --version' | extract_version)"
           else
-            built="$("$out" --version | awk '{print $2}')"
+            built="$("$out" --version | extract_version)"
           fi
           if [ "${built}" != "${version}" ]; then
             echo "::error::Built gda reports version '${built}' but VERSION is '${version}'"
