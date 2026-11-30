@@ -95,6 +95,8 @@ if(GDA_UNIT_SOURCES)
         LINK_SEARCH_START_STATIC ON
         LINK_SEARCH_END_STATIC ON)
 
+    gda_apply_job_pools(gda_unit_tests)
+
     gtest_discover_tests(gda_unit_tests PROPERTIES LABELS "unit")
 endif()
 
@@ -132,6 +134,8 @@ if(GDA_BOUNDARY_TEST_SOURCES)
         LINK_SEARCH_START_STATIC ON
         LINK_SEARCH_END_STATIC ON)
 
+    gda_apply_job_pools(gda_boundary_tests)
+
     gtest_discover_tests(gda_boundary_tests PROPERTIES LABELS "boundary")
 endif()
 
@@ -168,6 +172,8 @@ if(GDA_INTEGRATION_TEST_SOURCES)
         CXX_STANDARD_REQUIRED ON
         LINK_SEARCH_START_STATIC ON
         LINK_SEARCH_END_STATIC ON)
+
+    gda_apply_job_pools(gda_integration_tests)
 
     gtest_discover_tests(gda_integration_tests PROPERTIES LABELS "integration")
 endif()

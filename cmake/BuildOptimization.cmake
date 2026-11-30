@@ -29,6 +29,8 @@ endif()
 message(STATUS "[gda] Hardware: ${_cpu} cores, ${_mem_mb} MB RAM")
 
 # ── 2. User overrides with defaults ──
+set(GDA_COMPILE_JOBS "0" CACHE STRING
+    "Max parallel compile jobs (0 = auto)")
 set(GDA_MAX_COMPILE_MEM_MB "1500" CACHE STRING
     "Estimated memory per compile job (MB)")
 set(GDA_MAX_LINK_MEM_MB "4000" CACHE STRING
@@ -38,31 +40,37 @@ set(GDA_UNITY_MEM_MB "500" CACHE STRING
 
 # ── 3. Compute compile pool (Ninja -j) ──
 #     bounds: [1, cpu-2]
-if(DEFINED CACHE{GDA_COMPILE_JOBS})
-    set(_compile_jobs "${GDA_COMPILE_JOBS}")
-elseif(DEFINED ENV{GDA_COMPILE_JOBS})
-    set(_compile_jobs "$ENV{GDA_COMPILE_JOBS}")
-else()
-    math(EXPR _from_mem "${_mem_mb} / ${GDA_MAX_COMPILE_MEM_MB}")
-    math(EXPR _from_cpu "${_cpu} - 2")
-    if(_from_cpu LESS 1)
-        set(_from_cpu 1)
-    endif()
-    if(_from_mem LESS _from_cpu)
-        set(_compile_jobs ${_from_mem})
+if(GDA_COMPILE_JOBS STREQUAL "0")
+    if(DEFINED ENV{GDA_COMPILE_JOBS})
+        set(_compile_jobs "$ENV{GDA_COMPILE_JOBS}")
     else()
-        set(_compile_jobs ${_from_cpu})
+        math(EXPR _from_mem "${_mem_mb} / ${GDA_MAX_COMPILE_MEM_MB}")
+        math(EXPR _from_cpu "${_cpu} - 2")
+        if(_from_cpu LESS 1)
+            set(_from_cpu 1)
+        endif()
+        if(_from_mem LESS _from_cpu)
+            set(_compile_jobs ${_from_mem})
+        else()
+            set(_compile_jobs ${_from_cpu})
+        endif()
+        if(_compile_jobs LESS 1)
+            set(_compile_jobs 1)
+        endif()
     endif()
-    if(_compile_jobs LESS 1)
-        set(_compile_jobs 1)
-    endif()
+else()
+    set(_compile_jobs "${GDA_COMPILE_JOBS}")
 endif()
+set(GDA_COMPILE_JOBS "${_compile_jobs}" CACHE STRING
+    "Max parallel compile jobs (auto)" FORCE)
 set(CMAKE_BUILD_PARALLEL_LEVEL "${_compile_jobs}" CACHE STRING
-    "Max parallel build jobs (auto)")
+    "Max parallel build jobs (auto)" FORCE)
 
 # ── 4. Compute link pool (Ninja pool, separate from compile) ──
 #     linking needs more memory and blocks the linker, keep tight
-if(DEFINED CACHE{GDA_LINK_JOBS})
+set(GDA_LINK_JOBS "0" CACHE STRING
+    "Max parallel link jobs (0 = auto)")
+if(NOT GDA_LINK_JOBS STREQUAL "0")
     set(_link_jobs "${GDA_LINK_JOBS}")
 elseif(DEFINED ENV{GDA_LINK_JOBS})
     set(_link_jobs "$ENV{GDA_LINK_JOBS}")
@@ -81,14 +89,27 @@ endif()
 
 # ── 5. Create Ninja job pools ──
 # 使用 gda_ 前缀避免与上游依赖的 compile_pool/link_pool 冲突
+set(GDA_JOB_POOL_COMPILE "")
+set(GDA_JOB_POOL_LINK "")
 if(CMAKE_GENERATOR MATCHES "Ninja")
     set_property(GLOBAL APPEND PROPERTY JOB_POOLS
         gda_compile_pool=${_compile_jobs}
         gda_link_pool=${_link_jobs})
+    set(GDA_JOB_POOL_COMPILE gda_compile_pool)
+    set(GDA_JOB_POOL_LINK gda_link_pool)
     message(STATUS "[gda] Ninja pools: compile=${_compile_jobs}, link=${_link_jobs}")
 else()
     message(STATUS "[gda] Ninja jobs: ${_compile_jobs} (non-Ninja generator)")
 endif()
+
+function(gda_apply_job_pools target)
+    if(GDA_JOB_POOL_COMPILE STREQUAL "")
+        return()
+    endif()
+    set_target_properties(${target} PROPERTIES
+        JOB_POOL_COMPILE "${GDA_JOB_POOL_COMPILE}"
+        JOB_POOL_LINK "${GDA_JOB_POOL_LINK}")
+endfunction()
 
 # ── 6. Unity batch size ──
 #     memory-aware:  each unity file should fit in GDA_UNITY_MEM_MB
