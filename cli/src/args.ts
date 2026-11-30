@@ -323,7 +323,6 @@ Global options:
   --no-import         Skip the asset import pre-step (start/restart)
   --wait <sec>        Readiness/stop wait in seconds, 0 = do not wait (start/stop/restart)
   --force-stop        Force-stop the process (stop/restart)
-  --force-any         Confirm stopping a process without verifiable identity (stop)
   --force-clear       Confirm an explicit clear (docs clear, cache clear)
   --force-install     Overwrite existing managed files (install)
   --all-projects      Include projects with no running instance (list)
