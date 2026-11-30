@@ -309,6 +309,12 @@ add_test(NAME main_thread_guard_self_test
 add_test(NAME tool_domain_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/tool_domain_guard.ts" --self-test)
 
+add_test(NAME test_inventory_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/test_inventory_guard.ts")
+set_tests_properties(test_inventory_guard PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+    LABELS "guard")
+
 # ====================================================================
 # ctest 层级标签：unit / boundary / integration 由 gtest_discover_tests 的
 # PROPERTIES LABELS 标注；此处补齐源码守卫（guard）与 CLI 脚本项（cli）。

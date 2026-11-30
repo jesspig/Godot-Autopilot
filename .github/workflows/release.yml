@@ -41,6 +41,37 @@ jobs:
             exit 1
           fi
 
+  test:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          submodules: true
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.x"
+
+      - name: Install CLI dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Configure (Debug)
+        run: cmake --preset debug
+
+      - name: Build test targets
+        run: cmake --build --preset debug --target gda_unit_tests gda_boundary_tests gda_integration_tests gda_gcp_contract_tests
+
+      - name: Full ctest
+        run: ctest --preset debug --output-on-failure
+
   build:
     needs: validate
     strategy:
@@ -233,7 +264,7 @@ jobs:
           if-no-files-found: error
 
   package:
-    needs: [build, cli]
+    needs: [build, cli, test]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
