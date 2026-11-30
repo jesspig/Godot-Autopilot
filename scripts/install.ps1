@@ -246,10 +246,14 @@ try {
 if (-not $NoPath) {
   $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
   $parts = @($userPath -split ";" | Where-Object { $_ -ne "" })
-  if ($parts -notcontains $Prefix) {
+  $prefixKey = $Prefix.TrimEnd([char[]]@("\", "/")).ToLowerInvariant()
+  $alreadyPresent = @($parts | Where-Object { $_.TrimEnd([char[]]@("\", "/")).ToLowerInvariant() -eq $prefixKey }).Count -gt 0
+  if (-not $alreadyPresent) {
     $newPath = (($parts + $Prefix) -join ";")
     [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
     Write-Output "updated user Path: $newPath"
+  } else {
+    Write-Output "user Path already contains $Prefix"
   }
 }
 

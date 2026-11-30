@@ -138,17 +138,21 @@ fi
 VERSION="${VERSION#v}"
 
 detect_platform() {
-  os="$(uname -s)"
-  arch="$(uname -m)"
+  os="${GDA_TEST_UNAME_S:-$(uname -s)}"
+  arch="${GDA_TEST_UNAME_M:-$(uname -m)}"
   case "$os" in
     Darwin)
       case "$arch" in
         arm64) echo "macos-arm64 tar.gz" ;;
         x86_64) echo "macos-x64 tar.gz" ;;
-        *) fail "unsupported macOS arch: $arch" ;;
+        *) fail "unsupported macOS arch: $arch; supported: arm64, x86_64" ;;
       esac
       ;;
     Linux)
+      case "$arch" in
+        x86_64) ;;
+        *) fail "unsupported Linux arch: $arch; this release currently supports only x86_64; ARM64 Linux assets are not published yet" ;;
+      esac
       if ldd --version 2>&1 | grep -qi musl; then
         echo "linux-x64-musl tar.gz"
       else
@@ -303,8 +307,12 @@ UNPACK="${CACHE_DIR}/unpacked"
 run rm -rf "$UNPACK"
 run mkdir -p "$UNPACK"
 if [ "$EXT" = "zip" ]; then
-  if ! run unzip -q -o "$CACHE_DIR/$ASSET" -d "$UNPACK"; then
-    run tar -xf "$CACHE_DIR/$ASSET" -C "$UNPACK"
+  if command -v unzip >/dev/null 2>&1; then
+    run unzip -q -o "$CACHE_DIR/$ASSET" -d "$UNPACK"
+  elif command -v bsdtar >/dev/null 2>&1; then
+    run bsdtar -xf "$CACHE_DIR/$ASSET" -C "$UNPACK"
+  else
+    fail "cannot extract $ASSET: unzip or bsdtar is required; install unzip and retry"
   fi
 else
   run tar -xzf "$CACHE_DIR/$ASSET" -C "$UNPACK"
@@ -340,21 +348,26 @@ if ! mv "$TMP" "$TARGET"; then
 fi
 
 if [ "$NO_PATH" -eq 0 ]; then
-  case ":$PATH:" in
-    *":$PREFIX:"*) ;;
-    *)
-      case "${SHELL:-}" in
-        *zsh*) PROFILE="$HOME/.zshrc" ;;
-        *bash*) PROFILE="$HOME/.bashrc" ;;
-        *) PROFILE="$HOME/.profile" ;;
-      esac
-      if [ "$DRY_RUN" -eq 1 ]; then
-        printf '[dry-run] append PATH to %s\n' "$PROFILE"
-      else
-        printf '\n# Godot Autopilot CLI\nexport PATH="%s:$PATH"\n' "$PREFIX" >> "$PROFILE"
-      fi
-      ;;
+  case "${SHELL:-}" in
+    *zsh*) PROFILE="$HOME/.zshrc" ;;
+    *bash*) PROFILE="$HOME/.bashrc" ;;
+    *) PROFILE="$HOME/.profile" ;;
   esac
+  PATH_MARKER="# >>> godot-autopilot cli >>>"
+  PATH_END_MARKER="# <<< godot-autopilot cli <<<"
+  PATH_LINE="export PATH=\"$PREFIX:\$PATH\""
+  if [ -f "$PROFILE" ] && grep -Fq "$PATH_MARKER" "$PROFILE" && grep -Fq "$PATH_LINE" "$PROFILE"; then
+    printf 'PATH entry already present in %s\n' "$PROFILE"
+  elif [ -f "$PROFILE" ] && grep -Fq "$PREFIX" "$PROFILE"; then
+    printf 'PATH entry already referenced in %s; leaving it unchanged\n' "$PROFILE"
+  elif [ "$DRY_RUN" -eq 1 ]; then
+    printf '[dry-run] append PATH block to %s\n' "$PROFILE"
+  else
+    {
+      printf '\n%s\n%s\n%s\n' "$PATH_MARKER" "$PATH_LINE" "$PATH_END_MARKER"
+    } >> "$PROFILE"
+    printf 'updated PATH in %s\n' "$PROFILE"
+  fi
 fi
 
 printf 'installed gda %s to %s\n' "$VERSION" "$TARGET"
