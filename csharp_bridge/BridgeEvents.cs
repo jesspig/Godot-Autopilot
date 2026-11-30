@@ -68,6 +68,13 @@ public partial class GdaCSharpBridge : RefCounted
         {
             try
             {
+                if (_target == null || !GodotObject.IsInstanceValid(_target))
+                {
+                    _lastError = "event target is freed";
+                    _failureCount++;
+                    GD.PushWarning("GDA event forward to '" + _method + "' skipped: event target is freed");
+                    return;
+                }
                 Variant[] callArgs = new Variant[eventArgs.Length];
                 for (int i = 0; i < eventArgs.Length; i++)
                 {
@@ -212,12 +219,22 @@ public partial class GdaCSharpBridge : RefCounted
             {
                 return Fail("unknown subscription token " + token);
             }
+            if (sub.Source == null || !GodotObject.IsInstanceValid(sub.Source))
+            {
+                GD.PushWarning("GDA unsubscribe " + token + ": source is freed, dropping subscription handle");
+                _subscriptions.Remove(token);
+                return Ok();
+            }
             sub.Event.RemoveEventHandler(sub.Source, sub.Handler);
-            _subscriptions.Remove(token);
+            if (!_subscriptions.Remove(token))
+            {
+                return Fail("cannot remove subscription token " + token);
+            }
             return Ok();
         }
         catch (Exception e)
         {
+            GD.PushWarning("GDA unsubscribe " + token + " failed: " + e.Message);
             return Fail(e.Message);
         }
     }
@@ -230,15 +247,28 @@ public partial class GdaCSharpBridge : RefCounted
         {
             Subscription sub;
             if (!_subscriptions.TryGetValue(token, out sub)) continue;
+            if (sub.Source == null || !GodotObject.IsInstanceValid(sub.Source))
+            {
+                GD.PushWarning("GDA unsubscribeAll " + token + ": source is freed, dropping subscription handle");
+                if (_subscriptions.Remove(token))
+                {
+                    removed++;
+                }
+                continue;
+            }
             try
             {
                 sub.Event.RemoveEventHandler(sub.Source, sub.Handler);
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning("GDA unsubscribeAll " + token + " failed: " + e.Message);
+                continue;
+            }
+            if (_subscriptions.Remove(token))
+            {
                 removed++;
             }
-            catch (Exception)
-            {
-            }
-            _subscriptions.Remove(token);
         }
         return removed;
     }
