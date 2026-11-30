@@ -351,8 +351,24 @@ export async function configure(preset: string): Promise<boolean> {
   return false;
 }
 
+function buildParallel(cache: string): string | null {
+  for (const key of ["GDA_COMPILE_JOBS", "CMAKE_BUILD_PARALLEL_LEVEL"]) {
+    const value = cacheEntry(cache, key);
+    if (value === null) continue;
+    if (!/^[1-9][0-9]*$/.test(value)) {
+      console.log(`[WARN] ${key}=${value} is not a positive integer; ignoring build parallelism`);
+      return null;
+    }
+    return value;
+  }
+  return null;
+}
+
 export async function buildPreset(preset: string): Promise<boolean> {
-  return run(["cmake", "--build", "--preset", resolvePreset(preset)], {
+  const command = ["cmake", "--build", "--preset", resolvePreset(preset)];
+  const jobs = buildParallel(path.join(BUILD_DIR, preset, "CMakeCache.txt"));
+  if (jobs !== null) command.push("--parallel", jobs);
+  return run(command, {
     logPath: path.join(BUILD_DIR, preset, "build.log"),
   });
 }
