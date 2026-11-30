@@ -159,4 +159,21 @@ TEST_F(ClickUiCoordsSuite, SequenceInputsCoordSpaceIllegal) {
   assert_exact_error(result, "coord_space must be window|viewport");
 }
 
+TEST_F(ClickUiCoordsSuite, SequenceInputsAtFrameOverflowInvalid) {
+  godot_autopilot::util::JsonValue args = make_args();
+  godot_autopilot::util::JsonValue inputs(godot_autopilot::util::JsonValue::array_tag);
+  godot_autopilot::util::JsonValue item(godot_autopilot::util::JsonValue::object_tag);
+  item["kind"] = godot_autopilot::util::JsonValue("key");
+  item["keycode"] = godot_autopilot::util::JsonValue("A");
+  item["at_frame"] = godot_autopilot::util::JsonValue(int64_t{1} << 62);
+  inputs.PushBack(std::move(item));
+  args["inputs"] = std::move(inputs);
+  godot_autopilot::util::JsonValue result = call("sequence_game_inputs", args);
+  ASSERT_TRUE(result.Find("error") != nullptr) << result.Dump();
+  ASSERT_TRUE(result.Find("error")->IsString()) << result.Dump();
+  EXPECT_EQ(result.Find("error")->GetString(),
+            "each inputs item requires at_frame between 0 and 909 "
+            "(physics frame offset)");
+}
+
 } // namespace
