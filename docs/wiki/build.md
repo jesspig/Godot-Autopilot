@@ -101,7 +101,7 @@ resource:
 
 ### 3. 构建 `buildPreset(preset)`
 
-`cmake --build --preset <解析后的预设名>`（`resolvePreset` 的返回值），输出 tee 到 `build/<preset>/build.log`（口径同 §2）。实际生成器由该预设决定：有 ninja 为 Ninja，否则为平台默认生成器（并行度计算对两者一致生效）。`-portable` 预设带 `configuration` 字段（见「预设」），CMake 自动翻译为 `--config Debug|Release`，多配置生成器（Visual Studio / Xcode / Ninja Multi-Config）据此把产物落进配置名子目录。
+`cmake --build --preset <解析后的预设名> [--parallel N]`（`resolvePreset` 的返回值），输出 tee 到 `build/<preset>/build.log`（口径同 §2）。`--parallel N` 由 `buildPreset()` 显式拼接：从 `build/<preset>/CMakeCache.txt` 读取 `GDA_COMPILE_JOBS`，缺失时回退读取 `CMAKE_BUILD_PARALLEL_LEVEL`；两者都由 configure 阶段写入，值必须是正整数（非法值打印 `[WARN] ... ignoring build parallelism` 并省略 `--parallel`）。缓存缺失时同样省略 `--parallel`，由 CMake/生成器自行决定。手动 `cmake --build --preset debug` 不经脚本，只有环境变量 `CMAKE_BUILD_PARALLEL_LEVEL` 生效（cache 变量不控制 `cmake --build`）。实际生成器由该预设决定：有 ninja 为 Ninja，否则为平台默认生成器（并行度计算对两者一致生效）。`-portable` 预设带 `configuration` 字段（见「预设」），CMake 自动翻译为 `--config Debug|Release`，多配置生成器（Visual Studio / Xcode / Ninja Multi-Config）据此把产物落进配置名子目录。
 
 ### 4. 部署 `runDeploy()` / `deployArtifacts()`（`devtools/commands/deploy.ts`）
 
@@ -200,7 +200,7 @@ macOS runner 为 ARM64，preset 设 `CMAKE_OSX_ARCHITECTURES=x86_64;arm64` 编�
 | 文件 | 职责 | 关键变量 |
 |---|---|---|
 | `Platform.cmake` | 架构与 CI 探测 | `GDA_ARCH`（`x86_64`/`x86`，按指针宽度）、`GDA_IS_CI`（进程环境存在 `CI` 即 ON） |
-| `BuildOptimization.cmake` | 硬件感知并行度（核心规则） | `GDA_COMPILE_JOBS`、`GDA_LINK_JOBS`（CACHE 优先、其次 ENV）、`GDA_UNITY_BUILD`（ON 且核数 >1 时启用）、`GDA_UNITY_BATCH_SIZE`（0=auto）、`GDA_MAX_COMPILE_MEM_MB`（默认 1500）、`GDA_MAX_LINK_MEM_MB`（默认 4000）、`GDA_UNITY_MEM_MB`（默认 500）；`CMAKE_BUILD_PARALLEL_LEVEL` 对**所有**生成器生效；`gda_compile_pool`/`gda_link_pool` 仅在 `if(CMAKE_GENERATOR MATCHES "Ninja")` 时注册（`:84-91`），非 Ninja 只打印 `[gda] Ninja jobs: N (non-Ninja generator)`，其余并行度与 Unity 计算照常 |
+| `BuildOptimization.cmake` | 硬件感知并行度（核心规则） | `GDA_COMPILE_JOBS`（`-D` 显式值优先；未显式指定时取进程环境变量；两者都没有则自动推算，默认 CACHE 哨兵 `0`）、`GDA_LINK_JOBS`（`-D` 显式值优先、其次 ENV、否则自动推算，默认 CACHE 哨兵 `0`）；推算后 `GDA_COMPILE_JOBS` 与 `CMAKE_BUILD_PARALLEL_LEVEL` 都被回写为 CACHE（`FORCE`），前者供 `buildPreset()` 拼接 `--parallel N`，后者仍通过环境变量对所有生成器生效；`GDA_UNITY_BUILD`（ON 且核数 >1 时启用）、`GDA_UNITY_BATCH_SIZE`（0=auto）、`GDA_MAX_COMPILE_MEM_MB`（默认 1500）、`GDA_MAX_LINK_MEM_MB`（默认 4000）、`GDA_UNITY_MEM_MB`（默认 500）；`gda_compile_pool`/`gda_link_pool` 仅在 `if(CMAKE_GENERATOR MATCHES "Ninja")` 时注册，并由 `gda_apply_job_pools()` 应用到 `godot-autopilot`、`gda_unit_tests`、`gda_boundary_tests`、`gda_integration_tests` 四个目标的 `JOB_POOL_COMPILE`/`JOB_POOL_LINK`（`:90-110`）；非 Ninja 只打印 `[gda] Ninja jobs: N (non-Ninja generator)`，目标不设池属性，其余并行度与 Unity 计算照常 |
 | `CompilerOptions.cmake` | 按编译器分发 flags | Clang/clang-cl 与 MSVC：`/utf-8 /bigobj /W4 /EHsc` + `_CRT_SECURE_NO_WARNINGS`、`_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS`、`_WIN32_WINNT=0x0A00`；**MSVC 分支（`elseif(MSVC)`，即真正的 cl.exe）额外 `/Zc:lambda`**，clang-cl 走的是第一个 `if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")` 分支、不加该开关（见下「MSVC lambda 捕获差异」小节）；**调试信息格式按配置**：MSVC 分支 `CMAKE_MSVC_DEBUG_INFORMATION_FORMAT` = Debug `ProgramDatabase`（`/Zi`+外部 PDB）/其余 `Embedded`（`/Z7`）；clang-cl（Windows）分支 Debug 设 `Embedded` CodeView，由链接器 `/debug /pdb:<TARGET_PDB>` 汇总为外部 `godot-autopilot.pdb`；两种情况下 Release 都不新增外部符号；GCC/Clang 非 Windows 非 CI 追加 `-march=native`；`find_package(Threads REQUIRED)`；`CMAKE_POSITION_INDEPENDENT_CODE ON` |
 | `Cache.cmake` | 编译缓存自动探测 | 优先 sccache（支持 MSVC），回退 ccache（仅 GCC/Clang）；命中则设 `CMAKE_C/CXX_COMPILER_LAUNCHER` |
 | `Dependencies.cmake` | `third_party/` 子模块依赖（纯 `add_subdirectory`，无 FetchContent） | `GDA_THIRD_PARTY_DIR`（`${CMAKE_SOURCE_DIR}/third_party`）、`GDA_SUBMODULE_BIN_DIR`（`${CMAKE_BINARY_DIR}/_sub`）、`gda_require_submodule(<name>)`（子模块缺失即 `FATAL_ERROR` 并提示 `git submodule update --init --recursive`，故意不做网络回退）、`MCP_WITH_OPENSSL "OFF"`（CACHE STRING ... FORCE，旧协议 SDK 已移除；当前无该开关，GDA 仅监听 127.0.0.1 明文 HTTP 无 TLS 需求，故显式 OFF）、`GODOTCPP_API_VERSION "4.7"`（CACHE/FORCE）；`godot-cpp` @ `10.0.0-stable`（commit `507ed9d`）；旧协议 SDK 已移除 |
@@ -226,9 +226,9 @@ macOS runner 为 ARM64，preset 设 `CMAKE_OSX_ARCHITECTURES=x86_64;arm64` 编�
 
 ### 并行度计算规则（`BuildOptimization.cmake`）
 
-- **编译作业数** = `min(总内存/1500MB, 核数-2)`，下限 1；同时写入 `CMAKE_BUILD_PARALLEL_LEVEL`；
+- **编译作业数** = `min(总内存/1500MB, 核数-2)`，下限 1；回写 `GDA_COMPILE_JOBS` 与 `CMAKE_BUILD_PARALLEL_LEVEL` 两个 CACHE 条目；`bun run gda-dev-tools build` 在 buildPreset 阶段读出它并显式给 `cmake --build` 传 `--parallel N`；
 - **链接作业数** = `min(总内存/4000MB, 2)`，下限 1（链接内存密集，刻意收紧）；
-- 作业池命名 `gda_compile_pool` / `gda_link_pool`，加 `gda_` 前缀是**刻意规避**与旧协议 SDK（已移除）自带 `compile_pool`/`link_pool` 的历史同名冲突（`BuildOptimization.cmake:83` 注释）；
+- 作业池命名 `gda_compile_pool` / `gda_link_pool`，加 `gda_` 前缀是**刻意规避**与旧协议 SDK（已移除）自带 `compile_pool`/`link_pool` 的历史同名冲突（`BuildOptimization.cmake:83` 注释）；Ninja 下四个目标（`godot-autopilot` 与三个 gtest 目标）的编译/链接分别绑定这两个池，configure 日志打印 `[gda] Ninja pools: compile=N, link=M`；
 - **Unity batch** = `min(总内存/500MB, (核数+1)/2)`，下限 2。
 
 ### 预设（`CMakePresets.json`）
@@ -304,7 +304,7 @@ version 8，**6 个 configure 预设**（2 个 hidden 基座 + 4 个可直接 `-
 | `GODOT_AUTOPILOT_API_TOKEN` | 覆写 REST 面的 Bearer 令牌（10-21 新增）。**待确认**：0.3.2 已移除 REST `/api` 与 API token（见 [release-notes/0.3.2.md](../release-notes/0.3.2.md)），本行是否仍适用未核实 | 插件侧：`ApiAuth::load_token()` / `issue_token()` 的第 1 级来源；设置后不再签发也不写令牌文件 |
 | `GODOT_AUTOPILOT_CLI_HOME` | 覆写 CLI 的 state dir（10-21 新增） | CLI 侧：`registry.ts` 的 `stateDir()` 第 1 级来源 |
 | `GODOT_AUTOPILOT_USERDATA` | 覆写 CLI 解析 Godot userdata 目录的位置 | CLI 侧：`platform.ts` 的 `userDataBase()` 第 1 级来源（仅影响 CLI 寻址链的旧路径回退） |
-| `GDA_COMPILE_JOBS` / `GDA_LINK_JOBS` | 强制编译/链接并行度 | CACHE（`-D`）优先，其次进程环境变量 |
+| `GDA_COMPILE_JOBS` / `GDA_LINK_JOBS` | 强制编译/链接并行度 | `GDA_COMPILE_JOBS`：显式 `-D` 值 > 进程环境变量 > 自动推算（默认 CACHE 哨兵 `0` 表示未指定）；`GDA_LINK_JOBS`：显式 `-D` 值 > 进程环境变量 > 自动推算（默认 CACHE 哨兵 `0`）。配置阶段把结果回写 CACHE，`GDA_COMPILE_JOBS` 供 devtools 拼接 `--parallel N`，`GDA_LINK_JOBS` 仅用于 Ninja 链接池容量；手动 `cmake --build` 不读 cache |
 | `CI` | 存在即 `GDA_IS_CI=ON` | 隐式；关闭 `-march=native` 以保证可复现 |
 | `GDA_UNITY_BUILD` / `GDA_UNITY_BATCH_SIZE` / `GDA_MAX_COMPILE_MEM_MB` / `GDA_MAX_LINK_MEM_MB` / `GDA_UNITY_MEM_MB` | Unity 与内存估算 | 仅 CMake 缓存参数（`-D`），**不支持环境变量** |
 
