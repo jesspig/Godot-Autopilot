@@ -16,8 +16,12 @@ flags and exit codes. Use it before writing any command you have not seen.
 gda tool call <tool> --args '<json>'
 gda tool call <tool> --args-file <path>
 gda tool call <tool> --args-file -
-gda shell run '<command>' --timeout <sec>
+gda shell --protocol ndjson --confirm --timeout <sec>
 ```
+
+`gda shell` reads NDJSON requests from stdin. Each `run` request carries an
+`argv` array; there is no shell string form. Metacharacters `;`, `|`, `&` and
+empty argv are rejected, and every request needs `--confirm`.
 
 Global options may appear before the command: target flags such as `--id`,
 `--project`, `--port` and `--socket`; output flags `--format json`, `--json`,
