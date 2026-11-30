@@ -96,7 +96,7 @@ function scanText(text: string): Hit[] {
       }
       continue;
     }
-    if (ch === "'") {
+    if (ch === "'" && !/[0-9]/.test(text[index - 1] ?? "")) {
       index += 1;
       while (index < n) {
         const current = text[index];
@@ -138,6 +138,7 @@ function runSelfTests(): number {
     ["int x = 1; // trailing", 1],
     ["/* block\nspan */", 1],
     ["// full line", 1],
+    ["long long n = 1'000'000; // trailing", 1],
   ];
   for (const [text, wantLine] of negativeCases) {
     const hits = scanText(text);
@@ -157,6 +158,8 @@ function runSelfTests(): number {
     'R"(// raw)"',
     'R"TAG(// x)TAG"',
     'std::string url = "http://x";',
+    "long long n = 1'000'000;",
+    "char digit = '1';",
   ];
   for (const text of positiveCases) {
     const hits = scanText(text);
