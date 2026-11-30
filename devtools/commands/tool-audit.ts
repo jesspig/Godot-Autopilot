@@ -120,7 +120,6 @@ const DOMAIN_TARGETS: Record<string, DomainTarget> = {
       "debug_physics_fps",
       "debug_monitors",
     ],
-    note: "D-08 记当前 16，源码实测为 15；D-07 删除 6 项后为 9，故有效目标取 9",
   },
   Debugger: {
     target: 4,
@@ -1134,14 +1133,21 @@ function buildTarget(audit: ReturnType<typeof buildAudit>) {
   const planTotal = domains.reduce((sum, entry) => sum + entry.plan_target, 0);
   const metaTarget = 5;
   const systemTarget = 1;
+  const debugCurrent = audit.by_domain["Debug"] ?? 0;
+  const debugDefinition = DOMAIN_TARGETS["Debug"];
+  const debugPruned = PRUNE_ROWS.filter(
+    (row) => row.new_tool === "get_debug_monitors",
+  ).length;
   const catalogExpected = effectiveTotal + NEW_TOOLS.length + systemTarget + metaTarget;
-  return {
+  const catalogRangeLow = Math.floor(catalogExpected * 0.9);
+  const catalogRangeHigh = Math.ceil(catalogExpected * 1.1);
+  const target = {
     schema: 1,
     source: "src/tools/domains/*/*_tools.hpp",
     catalog_current: audit.catalog_total,
-    catalog_target: 270,
+    catalog_target: catalogExpected,
     catalog_expected: catalogExpected,
-    catalog_target_range: [250, 300],
+    catalog_target_range: [catalogRangeLow, catalogRangeHigh],
     domain_current_total: audit.domain_total,
     domain_target_total: effectiveTotal,
     planned_domain_target_total: planTotal,
@@ -1163,11 +1169,15 @@ function buildTarget(audit: ReturnType<typeof buildAudit>) {
       status: "planned",
     })),
     notes: [
-      "D-08 的 Debug 当前计数为 16，源码按域文件实数为 15；D-07 删除 6 项后有效目标为 9。",
-      "D-08 的域目标合计 258 未计入净新增 6 项；本文件按 257 + 6 + 1 + 5 推导 catalog_expected=269。",
-      "catalog_target=270 保留为计划声明值；执行期允许 250–300。",
+      `Debug 源码实测 ${debugCurrent}；裁剪 ${debugPruned} 项后有效目标 ${debugDefinition.target}（计划目标 ${debugDefinition.plan_target}）。`,
+      `域目标合计 ${effectiveTotal} 加净新增 ${NEW_TOOLS.length}、system ${systemTarget}、meta ${metaTarget} 推导 catalog_expected=${catalogExpected}。`,
+      `catalog_target 与 catalog_expected 均由计算值生成，当前为 ${catalogExpected}；执行期允许 ${catalogRangeLow}–${catalogRangeHigh}。`,
     ],
   };
+  if (target.catalog_target !== target.catalog_expected) {
+    throw new Error("catalog_target and catalog_expected must agree");
+  }
+  return target;
 }
 
 type MatrixRow = {
