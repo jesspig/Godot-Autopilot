@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { run as batch } from "../src/commands/batch";
+import { parseLoopbackTcpEndpoint, run as batch } from "../src/commands/batch";
 import { CliError, ExitCode } from "../src/errors";
 
 function encodeFrame(value: unknown): Buffer {
@@ -276,6 +276,97 @@ describe("gda batch", () => {
     }
     expect(caught).toBeInstanceOf(CliError);
     expect((caught as CliError).code).toBe(ExitCode.Usage);
+  });
+
+  test("非环回 tcp endpoint：Usage 错误且不建立连接、不发送令牌", async () => {
+    const state: ServerState = { initializeCount: 0, calls: [] };
+    const { server } = await listenLoopback(batchServer(state));
+    servers.push(server);
+    const file = writeBatchFile([{ tool: "alpha" }]);
+    const originalToken = process.env.GODOT_AUTOPILOT_IPC_TOKEN;
+    process.env.GODOT_AUTOPILOT_IPC_TOKEN = "secret-token-must-not-leak";
+    const cap = captureOutput();
+    let caught: unknown;
+    try {
+      await batch([], { argsFile: file, socketText: "tcp:10.0.0.5:1", timeoutText: "2" });
+    } catch (error) {
+      caught = error;
+    } finally {
+      cap.restore();
+      if (originalToken === undefined) delete process.env.GODOT_AUTOPILOT_IPC_TOKEN;
+      else process.env.GODOT_AUTOPILOT_IPC_TOKEN = originalToken;
+    }
+    expect(caught).toBeInstanceOf(CliError);
+    expect((caught as CliError).code).toBe(ExitCode.Usage);
+    expect((caught as CliError).message).toContain("invalid tcp IPC endpoint");
+    expect((caught as CliError).suggestion).toContain("loopback-only");
+    expect((caught as CliError).suggestion).not.toContain("tcp:<host>:<port>");
+    expect(activeSockets).toHaveLength(0);
+    expect(state.initializeCount).toBe(0);
+    expect(state.calls).toEqual([]);
+    expect(cap.stdout()).toBe("");
+  });
+
+  test("环回 tcp endpoint 127.0.0.1 正常解析并携带令牌握手", async () => {
+    const state: ServerState = { initializeCount: 0, calls: [] };
+    const seenTokens: unknown[] = [];
+    const { server, port } = await listenLoopback(frameServer((message, socket) => {
+      if (message.method === "initialize") {
+        state.initializeCount += 1;
+        seenTokens.push(message.params?._meta?.gda_token);
+        socket.write(encodeFrame({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: "1", capabilities: {}, serverInfo: {} } }));
+        return;
+      }
+      if (message.id !== undefined && message.method === "tools/call") {
+        state.calls.push("alpha");
+        socket.write(encodeFrame({ jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: "{}" }] } }));
+      }
+    }));
+    servers.push(server);
+    const file = writeBatchFile([{ tool: "alpha" }]);
+    const originalToken = process.env.GODOT_AUTOPILOT_IPC_TOKEN;
+    process.env.GODOT_AUTOPILOT_IPC_TOKEN = "loopback-token";
+    const cap = captureOutput();
+    let code: number;
+    try {
+      code = await batch([], { argsFile: file, socketText: `tcp:127.0.0.1:${port}`, timeoutText: "2" });
+    } finally {
+      cap.restore();
+      if (originalToken === undefined) delete process.env.GODOT_AUTOPILOT_IPC_TOKEN;
+      else process.env.GODOT_AUTOPILOT_IPC_TOKEN = originalToken;
+    }
+    expect(code).toBe(ExitCode.Success);
+    expect(state.initializeCount).toBe(1);
+    expect(state.calls).toEqual(["alpha"]);
+    expect(seenTokens).toEqual(["loopback-token"]);
+  });
+
+  test("环回 host 正常解析：127.0.0.1、::1、[::1] 均解析为环回端点", () => {
+    for (const [socketText, expectedHost] of [
+      ["tcp:127.0.0.1:4242", "127.0.0.1"],
+      ["tcp:::1:4242", "::1"],
+      ["tcp:[::1]:4242", "::1"],
+    ]) {
+      expect(parseLoopbackTcpEndpoint(socketText, "token")).toEqual({
+        kind: "tcp",
+        host: expectedHost,
+        port: 4242,
+        token: "token",
+      });
+    }
+  });
+
+  test("解析层拒绝非环回 host 且不返回可用于连接的端点", () => {
+    for (const socketText of ["tcp:10.0.0.5:1", "tcp:localhost:1", "tcp:0.0.0.0:1", "tcp:127.0.0.1:0"]) {
+      let caught: unknown;
+      try {
+        parseLoopbackTcpEndpoint(socketText, "token");
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(CliError);
+      expect((caught as CliError).code).toBe(ExitCode.Usage);
+    }
   });
 
   test("无可用 IPC endpoint：exit 2 (Transport)", async () => {
