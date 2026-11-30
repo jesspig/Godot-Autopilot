@@ -1,3 +1,4 @@
+#include "tools/domains/resource/remove_result.hpp"
 #include "tools/domains/resource/resource_ops.hpp"
 #include "tools/domains/resource/sidecar_transaction.hpp"
 #include "tools/domains/resource/uid_validation.hpp"
@@ -1802,56 +1803,63 @@ godot_autopilot::util::JsonValue handle_remove(const godot_autopilot::util::Json
   if (it_force && it_force->IsBool())
     force = it_force->GetBool();
 
+  godot::String path_gs(path.c_str());
+  if (!godot::FileAccess::file_exists(path_gs) &&
+      !godot::DirAccess::dir_exists_absolute(path_gs)) {
+    godot_autopilot::util::JsonValue e(godot_autopilot::util::JsonValue::object_tag);
+    e["error"] = godot_autopilot::util::JsonValue("file does not exist: " + path);
+    return e;
+  }
+
+  std::string uid_str;
+  auto *ruid = godot::ResourceUID::get_singleton();
+  auto *loader = godot::ResourceLoader::get_singleton();
+  if (ruid && loader) {
+    const int64_t uid =
+        loader->get_resource_uid(godot::String(path.c_str()));
+    if (uid >= 0) {
+      uid_str = util::to_std(ruid->id_to_text(uid));
+    }
+  }
+
+  ResourceScanBudget dep_budget;
+  bool dep_truncated = false;
+  godot_autopilot::util::JsonValue dependents =
+      collect_reference_hits_budget(path, uid_str, std::string(), dep_budget, dep_truncated);
+  int64_t dep_count = 0;
+  for (const auto &entry : dependents.GetArray()) {
+    (void)entry;
+    dep_count++;
+  }
+
+  godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
+  resource_ops_detail::stamp_dependents(r, dependents, dep_count);
+
+  auto *editor_open = godot::EditorInterface::get_singleton();
+  if (editor_open) {
+    godot::PackedStringArray open_scenes = editor_open->get_open_scenes();
+    for (int i = 0; i < open_scenes.size(); i++) {
+      if (util::to_std(open_scenes[i]) == path) {
+        godot_autopilot::util::JsonValue open_tabs_arr(godot_autopilot::util::JsonValue::array_tag);
+        open_tabs_arr.PushBack(godot_autopilot::util::JsonValue(path));
+        r["open_tabs"] = std::move(open_tabs_arr);
+        break;
+      }
+    }
+  }
+
+  if (dep_truncated) {
+    r["scan_truncated"] = godot_autopilot::util::JsonValue(true);
+    godot_autopilot::util::JsonValue lim(godot_autopilot::util::JsonValue::object_tag);
+    lim["files_listed"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(dep_budget.files_listed));
+    lim["files_scanned"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(dep_budget.files_scanned));
+    lim["bytes_scanned"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(dep_budget.bytes_scanned));
+    if (!dep_budget.limit_reason.empty()) lim["reason"] = godot_autopilot::util::JsonValue(dep_budget.limit_reason);
+    r["scan_limit"] = std::move(lim);
+  }
+
   if (!force) {
-    if (!godot::FileAccess::file_exists(godot::String(path.c_str())) &&
-        !godot::DirAccess::dir_exists_absolute(godot::String(path.c_str()))) {
-      godot_autopilot::util::JsonValue e(godot_autopilot::util::JsonValue::object_tag);
-      e["error"] = godot_autopilot::util::JsonValue("file does not exist: " + path);
-      return e;
-    }
-    std::string uid_str;
-    auto *ruid = godot::ResourceUID::get_singleton();
-    auto *loader = godot::ResourceLoader::get_singleton();
-    if (ruid && loader) {
-      const int64_t uid =
-          loader->get_resource_uid(godot::String(path.c_str()));
-      if (uid >= 0) {
-        uid_str = util::to_std(ruid->id_to_text(uid));
-      }
-    }
-    ResourceScanBudget dep_budget;
-    bool dep_truncated = false;
-    godot_autopilot::util::JsonValue dependents =
-        collect_reference_hits_budget(path, uid_str, std::string(), dep_budget, dep_truncated);
-    int64_t dep_count = 0;
-    for (const auto &entry : dependents.GetArray()) {
-      (void)entry;
-      dep_count++;
-    }
-    godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
     r["would_delete"] = godot_autopilot::util::JsonValue(true);
-    r["dependents"] = std::move(dependents);
-    auto *editor_open = godot::EditorInterface::get_singleton();
-    if (editor_open) {
-      godot::PackedStringArray open_scenes = editor_open->get_open_scenes();
-      for (int i = 0; i < open_scenes.size(); i++) {
-        if (util::to_std(open_scenes[i]) == path) {
-          godot_autopilot::util::JsonValue open_tabs_arr(godot_autopilot::util::JsonValue::array_tag);
-          open_tabs_arr.PushBack(godot_autopilot::util::JsonValue(path));
-          r["open_tabs"] = std::move(open_tabs_arr);
-          break;
-        }
-      }
-    }
-    if (dep_truncated) {
-      r["scan_truncated"] = godot_autopilot::util::JsonValue(true);
-      godot_autopilot::util::JsonValue lim(godot_autopilot::util::JsonValue::object_tag);
-      lim["files_listed"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(dep_budget.files_listed));
-      lim["files_scanned"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(dep_budget.files_scanned));
-      lim["bytes_scanned"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(dep_budget.bytes_scanned));
-      if (!dep_budget.limit_reason.empty()) lim["reason"] = godot_autopilot::util::JsonValue(dep_budget.limit_reason);
-      r["scan_limit"] = std::move(lim);
-    }
     r["hint"] = godot_autopilot::util::JsonValue(
         "dry-run only: nothing was deleted (" + std::to_string(dep_count) +
         " referencing file(s) found); call again with force=true to move the "
@@ -1859,12 +1867,24 @@ godot_autopilot::util::JsonValue handle_remove(const godot_autopilot::util::Json
     return r;
   }
 
+  const std::string uid_sidecar = path + ".uid";
+  const bool has_sidecar =
+      godot::FileAccess::file_exists(godot::String(uid_sidecar.c_str()));
+
+  auto *os = godot::OS::get_singleton();
+  bool trash_ok = false;
+  if (os) {
+    trash_ok = os->move_to_trash(path_gs) == godot::OK;
+  }
+  const resource_ops_detail::RemoveDisposition disposition =
+      resource_ops_detail::classify_remove_disposition(os != nullptr, trash_ok);
+  if (!resource_ops_detail::disposition_deletes(disposition)) {
+    return resource_ops_detail::trash_unavailable_error(path, dep_count);
+  }
+
   TabCleanupResult tab_cleanup =
       close_open_scene_tabs(std::vector<std::string>{path});
 
-  godot::String path_gs(path.c_str());
-
-  auto *loader = godot::ResourceLoader::get_singleton();
   if (loader && loader->has_cached(path_gs)) {
     auto cached = loader->get_cached_ref(path_gs);
     if (cached.is_valid()) {
@@ -1872,34 +1892,17 @@ godot_autopilot::util::JsonValue handle_remove(const godot_autopilot::util::Json
     }
   }
 
-  const std::string uid_sidecar = path + ".uid";
-  const bool has_sidecar =
-      godot::FileAccess::file_exists(godot::String(uid_sidecar.c_str()));
-
-  auto *os = godot::OS::get_singleton();
-  bool trashed = false;
-  godot::Error err = godot::OK;
-  if (os) {
-    err = os->move_to_trash(path_gs);
-    trashed = err == godot::OK;
-  }
-  if (!trashed) {
-    err = godot::DirAccess::remove_absolute(path_gs);
-  }
-
   godot_autopilot::util::JsonValue sidecars_removed(godot_autopilot::util::JsonValue::array_tag);
-  if (err == godot::OK && has_sidecar) {
-    bool side_done = false;
-    if (os) {
-      side_done = os->move_to_trash(
-                        godot::String(uid_sidecar.c_str())) == godot::OK;
-    }
-    if (!side_done) {
-      side_done = godot::DirAccess::remove_absolute(
-                        godot::String(uid_sidecar.c_str())) == godot::OK;
-    }
+  godot_autopilot::util::JsonValue sidecars_failed(godot_autopilot::util::JsonValue::array_tag);
+  bool sidecar_failed = false;
+  if (has_sidecar) {
+    const bool side_done =
+        os && os->move_to_trash(godot::String(uid_sidecar.c_str())) == godot::OK;
     if (side_done) {
       sidecars_removed.PushBack(godot_autopilot::util::JsonValue(uid_sidecar));
+    } else {
+      sidecar_failed = true;
+      sidecars_failed.PushBack(godot_autopilot::util::JsonValue(uid_sidecar));
     }
   }
 
@@ -1910,12 +1913,20 @@ godot_autopilot::util::JsonValue handle_remove(const godot_autopilot::util::Json
       efs->update_file(path_gs);
     }
   }
-  godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
-  r["result"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(err));
-  if (err == godot::OK) {
-    r[trashed ? "trashed" : "permanent"] = godot_autopilot::util::JsonValue(true);
+
+  r["result"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(godot::OK));
+  resource_ops_detail::stamp_remove_result(r, disposition);
+  std::string hint = "file moved to the OS trash";
+  if (sidecar_failed) {
+    hint += "; .uid sidecar could not be trashed and was left in place";
+  } else if (has_sidecar) {
+    hint += "; .uid sidecar was moved to the OS trash";
   }
+  r["hint"] = godot_autopilot::util::JsonValue(hint);
   r["sidecars_removed"] = std::move(sidecars_removed);
+  if (!sidecars_failed.Empty()) {
+    r["sidecars_trash_failed"] = std::move(sidecars_failed);
+  }
   if (!tab_cleanup.open_tabs.empty()) {
     godot_autopilot::util::JsonValue open_tabs_arr(godot_autopilot::util::JsonValue::array_tag);
     for (const std::string &p : tab_cleanup.open_tabs) {
