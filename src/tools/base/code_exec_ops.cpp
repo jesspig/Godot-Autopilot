@@ -619,11 +619,20 @@ godot_autopilot::util::JsonValue handle_batch_execute(const godot_autopilot::uti
 
   godot::UndoRedo *history = nullptr;
   uint64_t version_before = 0;
-  if (stop_on_error && rollback_on_error && runtime_ops::has_editor_queue()) {
-    std::string snapshot_error;
-    batch_undo_snapshot(history, version_before, snapshot_error);
-    if (snapshot_error == dispatch::export_blocked_error_text()) {
-      return dispatch::export_blocked_json_result();
+  std::string rollback_skipped_reason;
+  if (stop_on_error && rollback_on_error) {
+    if (!runtime_ops::has_editor_queue()) {
+      rollback_skipped_reason = "editor command queue is unavailable";
+    } else {
+      std::string snapshot_error;
+      batch_undo_snapshot(history, version_before, snapshot_error);
+      if (snapshot_error == dispatch::export_blocked_error_text()) {
+        return dispatch::export_blocked_json_result();
+      }
+      if (!snapshot_error.empty())
+        rollback_skipped_reason = snapshot_error;
+      else if (history == nullptr)
+        rollback_skipped_reason = "undo history is unavailable";
     }
   }
 
@@ -1013,6 +1022,7 @@ godot_autopilot::util::JsonValue handle_batch_execute(const godot_autopilot::uti
                        " (stop_on_error=true); " + std::to_string(skipped) +
                        " remaining operations were not executed. Set "
                        "stop_on_error=false to run all operations.");
+    bool rollback_done = false;
     if (history && runtime_ops::has_editor_queue()) {
       BatchUndoRollback rollback;
       if (batch_rollback_undo(history, version_before, rollback)) {
@@ -1020,7 +1030,15 @@ godot_autopilot::util::JsonValue handle_batch_execute(const godot_autopilot::uti
             rollback.actions_created, undoable_successes, rollback.rolled_back);
         r["rolled_back"] = godot_autopilot::util::JsonValue(rollback.rolled_back);
         r["rollback_partial"] = godot_autopilot::util::JsonValue(report.partial);
+        rollback_done = true;
+      } else {
+        rollback_skipped_reason = "undo rollback did not complete";
       }
+    } else if (rollback_skipped_reason.empty()) {
+      rollback_skipped_reason = "undo history is unavailable";
+    }
+    if (!rollback_done) {
+      batch_detail::stamp_rollback_skipped(r, rollback_skipped_reason);
     }
   }
   LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,

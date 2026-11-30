@@ -699,10 +699,12 @@ JV handle_os_kill(const JV &args) {
   int32_t pid = static_cast<int32_t>(pid_p->GetInt());
   if (pid_p->GetInt() <= 0 || pid_p->GetInt() > INT32_MAX)
     return util::error_json("pid must be a positive 32-bit integer");
-  godot::Error err = os->kill(pid);
+  const godot::Error err = os->kill(pid);
+  if (err != godot::Error::OK)
+    return util::engine_error_json(static_cast<int64_t>(err), "kill_os_process");
 
   JV r(JV::object_tag);
-  r["result"] = JV(static_cast<int64_t>(err));
+  r["result"] = JV("ok");
   LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                             "kill_os_process completed");
   return r;
@@ -860,10 +862,13 @@ JV handle_os_move_to_trash(const JV &args) {
   if (auto *ps = godot::ProjectSettings::get_singleton()) {
     os_path = ps->globalize_path(os_path);
   }
-  godot::Error err = os->move_to_trash(os_path);
+  const godot::Error err = os->move_to_trash(os_path);
+  if (err != godot::Error::OK)
+    return util::engine_error_json(static_cast<int64_t>(err),
+                                     "move_os_file_to_trash");
 
   JV r(JV::object_tag);
-  r["result"] = JV(static_cast<int64_t>(err));
+  r["result"] = JV("ok");
   LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                             "move_os_file_to_trash completed");
   return r;
@@ -925,10 +930,12 @@ JV handle_os_shell_open(const JV &args) {
   }
 
   std::string uri = uri_p->GetString();
-  godot::Error err = os->shell_open(godot::String(uri.c_str()));
+  const godot::Error err = os->shell_open(godot::String(uri.c_str()));
+  if (err != godot::Error::OK)
+    return util::engine_error_json(static_cast<int64_t>(err), "open_os_path");
 
   JV r(JV::object_tag);
-  r["result"] = JV(static_cast<int64_t>(err));
+  r["result"] = JV("ok");
   LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                             "open_os_path completed");
   return r;
