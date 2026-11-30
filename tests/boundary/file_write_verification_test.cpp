@@ -4,9 +4,6 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -31,19 +28,6 @@ class FakeTextWriteFs final : public TextWriteFs {
     return appear_after_first_exists_check_ && exists_checks_ > 1
                ? true
                : exists_;
-  }
-
-  bool replace(const std::string &, const std::string &content,
-               godot::Error &error_out) override {
-    ++replace_calls_;
-    if (!replace_result_ || replace_fail_times_ > 0) {
-      if (replace_fail_times_ > 0) --replace_fail_times_;
-      error_out = godot::ERR_FILE_CANT_WRITE;
-      return false;
-    }
-    exists_ = true;
-    error_out = godot::OK;
-    return true;
   }
 
   bool open(const std::string &,
@@ -142,9 +126,6 @@ class FakeTextWriteFs final : public TextWriteFs {
     return open_modes_;
   }
 
-  bool replace_result_ = true;
-  int replace_fail_times_ = 0;
-  size_t replace_calls_ = 0;
   bool deny_read_write_ = false;
   bool deny_write_open_ = false;
   bool deny_read_open_ = false;
@@ -175,73 +156,6 @@ class FakeTextWriteFs final : public TextWriteFs {
 TextWriteResult write(FakeTextWriteFs &fs, const std::string &content,
                       TextWriteMode mode) {
   return write_text_verified("res://write-target.txt", content, mode, fs);
-}
-
-TEST(FileWriteVerificationTest, WriteReplaceFailureRestoresOriginalContent) {
-  FakeTextWriteFs fs("original content");
-  fs.replace_fail_times_ = 1;
-
-  const TextWriteResult result = write(fs, "replacement", TextWriteMode::kWrite);
-
-  EXPECT_FALSE(result.ok);
-  EXPECT_TRUE(result.rolled_back);
-  EXPECT_FALSE(result.restore_failed);
-  EXPECT_TRUE(result.original_cached);
-  EXPECT_EQ(result.failure, TextWriteFailure::kStoreFailed);
-  EXPECT_EQ(result.failure_stage, "store");
-  EXPECT_EQ(fs.data(), "original content");
-  EXPECT_EQ(fs.replace_calls_, 2u);
-  for (const auto mode : fs.open_modes()) {
-    EXPECT_NE(mode, godot::FileAccess::WRITE);
-    EXPECT_NE(mode, godot::FileAccess::READ_WRITE);
-  }
-}
-
-TEST(FileWriteVerificationTest, WriteReplaceFailureWithoutOriginalHasNoRollback) {
-  FakeTextWriteFs fs("", false);
-  fs.replace_result_ = false;
-
-  const TextWriteResult result = write(fs, "replacement", TextWriteMode::kWrite);
-
-  EXPECT_FALSE(result.ok);
-  EXPECT_FALSE(result.rolled_back);
-  EXPECT_FALSE(result.restore_failed);
-  EXPECT_EQ(result.failure, TextWriteFailure::kStoreFailed);
-  EXPECT_EQ(result.failure_stage, "store");
-  EXPECT_EQ(fs.replace_calls_, 1u);
-}
-
-TEST(FileWriteVerificationTest, GodotReplaceUsesTemporaryFileThenRenames) {
-  const std::string directory =
-      (std::filesystem::temp_directory_path() /
-       ("gda-write-" +
-        std::to_string(godot_autopilot::resource_fs::next_write_serial())))
-          .u8string();
-  ASSERT_TRUE(std::filesystem::create_directories(directory));
-  const std::string target = directory + "/target.txt";
-  {
-    std::ofstream stream(target, std::ios::binary);
-    stream << "original";
-  }
-
-  godot_autopilot::resource_fs::GodotTextWriteFs fs;
-  godot::Error error = godot::ERR_FILE_CANT_WRITE;
-  ASSERT_TRUE(fs.replace(target, "replacement", error));
-  EXPECT_EQ(error, godot::OK);
-  {
-    std::ifstream stream(target, std::ios::binary);
-    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(stream),
-                          std::istreambuf_iterator<char>()),
-              "replacement");
-  }
-  size_t leftovers = 0;
-  for (const auto &entry : std::filesystem::directory_iterator(directory)) {
-    if (entry.path().u8string().find(".gda-write-") != std::string::npos) {
-      ++leftovers;
-    }
-  }
-  EXPECT_EQ(leftovers, 0u);
-  std::filesystem::remove_all(directory);
 }
 
 TEST(FileWriteVerificationTest, AppendPreservesExistingContent) {
@@ -531,14 +445,6 @@ TEST(FileWriteVerificationTest, FailureJsonIsStructuredAndHasNoOkResult) {
   ASSERT_NE(code, nullptr);
   ASSERT_TRUE(code->IsString());
   EXPECT_EQ(code->GetString(), text_write_failure_code(result.failure));
-  const godot_autopilot::util::JsonValue *rolled_back =
-      structured->Find("rolled_back");
-  ASSERT_NE(rolled_back, nullptr);
-  EXPECT_FALSE(rolled_back->GetBool());
-  const godot_autopilot::util::JsonValue *stage =
-      structured->Find("failure_stage");
-  ASSERT_NE(stage, nullptr);
-  EXPECT_EQ(stage->GetString(), "append_open");
   const godot_autopilot::util::JsonValue *path = structured->Find("path");
   ASSERT_NE(path, nullptr);
   EXPECT_EQ(path->GetString(), "res://write-target.txt");
