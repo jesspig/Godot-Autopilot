@@ -4,8 +4,10 @@
 #include <cstddef>
 #include <cstdio>
 #include <ctime>
+#include <deque>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "core/observability/log_persist.hpp"
 #include "core/observability/monitor.hpp"
@@ -33,6 +35,9 @@ static const char *LEVEL_TOOLTIPS[4] = {"Toggle visibility of debug messages.",
                                         "Toggle visibility of info messages.",
                                         "Toggle visibility of warnings.",
                                         "Toggle visibility of errors."};
+
+static constexpr int POLL_INTERVAL_MS = 200;
+static constexpr size_t POLL_MAX_ENTRIES = 512;
 
 GdaLogDock::GdaLogDock() : log_system(&LogSystem::instance()) {
   set_title("GDA Log");
@@ -265,35 +270,41 @@ void GdaLogDock::_update_theme() {
   }
 }
 
-void GdaLogDock::refresh() { _rebuild_log(); }
+void GdaLogDock::refresh() {
+  _rebuild_log();
+}
 
 void GdaLogDock::poll_new_entries() {
   if (trace_mode_) {
     return;
   }
+  const auto now = std::chrono::steady_clock::now();
+  if (has_polled_ && now - last_poll_time_ <
+                         std::chrono::milliseconds(POLL_INTERVAL_MS)) {
+    return;
+  }
+  last_poll_time_ = now;
+  has_polled_ = true;
+
   size_t next = last_index_;
   auto entries = log_system->query_from(last_index_, &next);
-  if (entries.empty())
-    return;
-
-  last_index_ = next;
-  if (!collapse) {
-    for (const auto &e : entries) {
-      _add_log_line(e);
-    }
+  if (entries.empty()) {
     _update_filter_counts();
     return;
   }
 
-  _rebuild_log();
+  if (entries.size() > POLL_MAX_ENTRIES) {
+    entries.erase(entries.begin(),
+                  entries.end() - static_cast<std::ptrdiff_t>(POLL_MAX_ENTRIES));
+  }
+  last_index_ = entries.back().serial + 1;
+  _consume_new_entries(entries);
+  _update_filter_counts();
 }
 
 void GdaLogDock::_update_filter_counts() {
-  auto entries = log_system->query({});
-  int counts[4] = {0, 0, 0, 0};
-  for (const auto &e : entries) {
-    counts[static_cast<int>(e.level)]++;
-  }
+  size_t counts[4] = {0, 0, 0, 0};
+  log_system->level_counts(counts);
   for (int i = 0; i < 4; i++) {
     filter_buttons[i]->set_text(godot::String::num_int64(counts[i]));
   }
@@ -352,6 +363,15 @@ void GdaLogDock::_apply_entry_style(LogLevel level) {
   }
 }
 
+bool GdaLogDock::_matches_search(const LogEntry &entry) const {
+  if (search_box->get_text().is_empty()) {
+    return true;
+  }
+  const godot::String filter = search_box->get_text();
+  return entry.message.c_str().findn(filter) != -1 ||
+         entry.detail.c_str().findn(filter) != -1;
+}
+
 bool GdaLogDock::_check_display(const LogEntry &entry) const {
   int level_idx = static_cast<int>(entry.level);
   if (!filter_buttons[level_idx]->is_pressed())
@@ -364,15 +384,47 @@ bool GdaLogDock::_check_display(const LogEntry &entry) const {
       return false;
   }
 
-  if (!search_box->get_text().is_empty()) {
-    godot::String filter = search_box->get_text();
-    godot::String msg = entry.message.c_str();
-    godot::String detail = entry.detail.c_str();
-    if (msg.findn(filter) == -1 && detail.findn(filter) == -1)
-      return false;
+  return _matches_search(entry);
+}
+
+void GdaLogDock::_append_collapsed_slot(CollapsedSlot &slot) {
+  _add_log_line(slot.entry, slot.count);
+}
+
+void GdaLogDock::_consume_new_entries(const std::vector<LogEntry> &entries) {
+  if (!collapse) {
+    for (const auto &e : entries) {
+      _add_log_line(e);
+    }
+    return;
   }
 
-  return true;
+  for (const auto &e : entries) {
+    const bool search_hit = _matches_search(e);
+    auto mapped = collapsed_slot_by_message_.find(e.message);
+    if (mapped == collapsed_slot_by_message_.end()) {
+      if (!search_hit) {
+        continue;
+      }
+      CollapsedSlot slot;
+      slot.entry = e;
+      slot.count = 1;
+      collapsed_detail_by_message_[e.message] = e.detail;
+      _append_collapsed_slot(slot);
+      collapsed_slots_.push_back(std::move(slot));
+      collapsed_slot_by_message_[e.message] = collapsed_slots_.size() - 1;
+      continue;
+    }
+
+    CollapsedSlot &slot = collapsed_slots_[mapped->second];
+    ++slot.count;
+    slot.entry.timestamp = e.timestamp;
+    if (search_hit && slot.entry.detail.empty() && !e.detail.empty()) {
+      slot.entry.detail = e.detail;
+      collapsed_detail_by_message_[e.message] = e.detail;
+    }
+    _append_collapsed_slot(slot);
+  }
 }
 
 void GdaLogDock::_rebuild_log() {
@@ -382,10 +434,15 @@ void GdaLogDock::_rebuild_log() {
   }
 
   log_display->clear();
+  collapsed_slots_.clear();
+  collapsed_slot_by_message_.clear();
+  collapsed_detail_by_message_.clear();
 
   size_t next = 0;
   auto entries = log_system->query_from(0, &next);
   last_index_ = next;
+  last_poll_time_ = std::chrono::steady_clock::now();
+  has_polled_ = true;
 
   if (!collapse) {
     for (const auto &e : entries) {
@@ -395,58 +452,7 @@ void GdaLogDock::_rebuild_log() {
     return;
   }
 
-  std::unordered_map<std::string, LogLevel> msg_level;
-  std::unordered_map<std::string, LogCategory> msg_cat;
-  for (const auto &e : entries) {
-    if (!msg_level.count(e.message)) {
-      msg_level[e.message] = e.level;
-      msg_cat[e.message] = e.category;
-    }
-  }
-
-  {
-    std::unordered_map<std::string, int> freq;
-    for (const auto &e : entries) {
-      if (!_check_display(e))
-        continue;
-      freq[e.message]++;
-    }
-
-    struct SegInfo {
-      int count = 0;
-      std::chrono::system_clock::time_point last_ts{};
-    };
-    std::unordered_map<std::string, SegInfo> seg;
-    for (const auto &e : entries) {
-      if (!_check_display(e))
-        continue;
-
-      if (freq[e.message] == 1) {
-        for (auto &[msg, info] : seg) {
-          if (info.count == 0)
-            continue;
-          auto le = LogEntry{info.last_ts, msg_level[msg], msg_cat[msg], msg};
-          _add_log_line(le, info.count);
-          info.count = 0;
-        }
-        auto le = LogEntry{e.timestamp, msg_level[e.message],
-                           msg_cat[e.message], e.message};
-        _add_log_line(le, 1);
-        continue;
-      }
-
-      seg[e.message].count++;
-      seg[e.message].last_ts = e.timestamp;
-    }
-
-    for (auto &[msg, info] : seg) {
-      if (info.count == 0)
-        continue;
-      auto le = LogEntry{info.last_ts, msg_level[msg], msg_cat[msg], msg};
-      _add_log_line(le, info.count);
-    }
-  }
-
+  _consume_new_entries(entries);
   _update_filter_counts();
 }
 
@@ -470,7 +476,12 @@ void GdaLogDock::_on_category_changed(int index) {
 void GdaLogDock::_on_clear() {
   monitor::ui_action("log_clear", monitor::build_attrs({{"mode", trace_mode_ ? "trace" : "log"}}));
   log_display->clear();
+  collapsed_slots_.clear();
+  collapsed_slot_by_message_.clear();
+  collapsed_detail_by_message_.clear();
   last_index_ = log_system->next_index();
+  last_poll_time_ = std::chrono::steady_clock::now();
+  has_polled_ = true;
 }
 
 void GdaLogDock::_on_collapse_toggled(bool enabled) {
