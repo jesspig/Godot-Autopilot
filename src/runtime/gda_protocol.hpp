@@ -40,6 +40,7 @@ inline constexpr std::string_view GDA_FIELD_OK = "ok";
 inline constexpr std::string_view GDA_FIELD_ERROR = "error";
 inline constexpr std::string_view GDA_FIELD_RESULT = "result";
 inline constexpr std::string_view GDA_FIELD_CANCELLED = "cancelled";
+inline constexpr std::string_view GDA_FIELD_IS_CANCEL = "is_cancel";
 
 inline constexpr std::string_view GDA_FIELD_PARSED_PHYSICS_FRAME =
     "parsed_physics_frame";
