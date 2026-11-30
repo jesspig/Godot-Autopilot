@@ -58,7 +58,7 @@ describe("skills", () => {
   test("list 离线列出 1 张入口技能卡并带路径与文件数", async () => {
     const result = await runCaptured(["list"], {});
     expect(result.code).toBe(ExitCode.Success);
-    const books = JSON.parse(result.stdout) as Array<{ name: string; path: string; files: number }>;
+    const books = (JSON.parse(result.stdout) as { data: Array<{ name: string; path: string; files: number }> }).data;
     expect(Array.isArray(books)).toBe(true);
     expect(books.length).toBe(1);
     for (const book of books) {
@@ -67,14 +67,6 @@ describe("skills", () => {
       expect(typeof book.path).toBe("string");
       expect(book.files).toBeGreaterThan(0);
     }
-  });
-
-  test("--zh 列出中文入口卡", async () => {
-    const result = await runCaptured(["list"], { zh: true });
-    expect(result.code).toBe(ExitCode.Success);
-    const books = JSON.parse(result.stdout) as Array<{ name: string; path: string; files: number }>;
-    expect(books.length).toBe(1);
-    expect(books[0]?.name).toBe("godot-autopilot");
   });
 
   test("show 输出 SKILL.md 正文", async () => {
@@ -88,13 +80,7 @@ describe("skills", () => {
       file: "references/tools.md",
     });
     expect(result.code).toBe(ExitCode.Success);
-    expect(result.stdout).toContain("# Calling Protocol and Docs CLI");
-  });
-
-  test("--zh show 输出中文正文", async () => {
-    const result = await runCaptured(["show", "godot-autopilot"], { zh: true });
-    expect(result.code).toBe(ExitCode.Success);
-    expect(result.stdout).toContain("# Godot Autopilot");
+    expect(result.stdout).toContain("# Tools");
   });
 
   test("未知册名报用法错误", async () => {

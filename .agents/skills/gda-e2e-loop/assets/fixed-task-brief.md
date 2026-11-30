@@ -1,6 +1,6 @@
 # 固定覆盖任务书（不抽题）
 
-本任务书是 `gda-e2e-loop` 每轮的唯一开发依据，替代 Game Jam 随机抽题。它定义一个**贯穿所有工具域的真实小项目**与一组**组合场景**。每轮在固定沙盒 `examples/e2e` 中按本任务书完成真实开发操作，目标是覆盖全部 253 个 canonical 工具。任务书本身固定不变；工具清单以当轮 `harness coverage` 导出的 253 名单为准。
+本任务书是 `gda-e2e-loop` 每轮的唯一开发依据，替代 Game Jam 随机抽题。它定义一个**贯穿所有工具域的真实小项目**与一组**组合场景**。每轮在固定沙盒 `examples/e2e` 中按本任务书完成真实开发操作，目标是覆盖当轮工具目录的全部工具。任务书本身固定不变；工具清单以当轮发现与覆盖回执为准。
 
 ## 项目：信号回路（Signal Circuit）—— 2D 实时解谜小样
 
@@ -10,7 +10,7 @@
 
 ## 强制功能单元（按序完成，每单元产出可指认的真实功能 + 证据）
 
-每个单元列出「要做的真实事」与「应优先使用的工具类别」。工具名以 `gda search` / `gda describe` 实查为准，不凭记忆硬调。
+每个单元列出「要做的真实事」与「应优先使用的工具类别」。工具名以运行时目录发现与 schema 查询实查为准，不凭记忆硬调。
 
 | 单元 | 要做的真实事 | 优先工具类别 |
 | --- | --- | --- |
@@ -28,6 +28,7 @@
 | U12 批处理与脚本执行 | 用批量与脚本执行通道完成一组有依赖的编辑操作 | `batch_execute`、`code_execute`、`execute_script`、`call_script_node` |
 
 > 各单元内部按「单环只做一个增量 → 基线 → 改动 → 同条件复测 → 三问」推进；每环更新 GOAL 与覆盖累计。
+> 命令与工具一律按运行时清单发现；发现类、批处理类、执行类工具若仍在当轮目录中，仍须按正常调用计入覆盖。
 
 ## 强制组合场景（组合测试，必做且记入报告）
 
@@ -37,15 +38,15 @@
 - C2 写读一致性：`patch_script` → `reload_game_scripts` → `game_script`/`get_game_state` 读回；`update_project_settings` → `get_project_settings`；`property_set` → `property_get`。验证写入是否即时生效、读回是否一致。
 - C3 资源副作用传播：`resource_file` action=rename/move → 原场景引用是否失效 → `resource_query` action=references 核对 → 用 `property_set` 修复引用 → 截图复验。验证重命名/移动对引用的连锁破坏。
 - C4 节点删除/信号残留：`signal_connect` → `delete_scene_node` → `get_scene_tree`/`analyze_project` action=signal_flow 检查残留信号 → 读回确认。验证删除是否留下孤儿连接。
-- C5 批处理事务性：`batch_execute` 内前序工具故意失败 → 观察 `stop_on_error` / `rollback_on_error` 对后续与已完成操作的影响 → 读回核对部分提交状态。验证部分失败时的连锁一致性。
+- C5 批处理事务性：用当轮 CLI 的批处理通道让前序工具故意失败 → 观察 `stop_on_error` / `rollback_on_error` 对后续与已完成操作的影响 → 读回核对部分提交状态。高风险项按当前确认流程逐项处理，未发送的确认不记为工具失败。验证部分失败时的连锁一致性。
 - C6 资源重导入连锁：`image_save` 覆盖已有 png → `resource_import`/`resource_load` action=reload → 运行截图确认画面更新。验证重建资源后旧引用是否刷新。
 
 每条组合链记录：工具序列、意图、预期连锁、实际连锁、证据、是否发现连锁缺陷。发现异常登记 Q（类型=缺陷），根因标「待分析」交阶段 2。
 
 ## 覆盖收口（每轮结束前）
 
-1. 运行 `bun run gda-dev-tools harness coverage --round <轮目录>` 与 `harness digest --round <轮目录>`，按本轮起始时间过滤 CLI 轨迹。
-2. 对照 253 名单列出未覆盖工具；对每个未覆盖项判断是否可由任务书的某个真实功能单元自然覆盖。
+1. 运行项目当前提供的覆盖与摘要回执命令，按本轮起始时间过滤 CLI 轨迹；回执只读。
+2. 对照当轮 canonical 名单列出未覆盖工具；对每个未覆盖项判断是否可由任务书的某个真实功能单元自然覆盖。
 3. 可覆盖却未覆盖的，补做对应功能增量（不是裸调用）；确属模态/人工值守/无硬件/需特定场景的，逐项写明客观理由，reason 不充分记 `unmet`。
 4. 三要素不齐、失败调用、跨 run 拼凑一律剔除；`suspected_gaming=true` 时本轮覆盖不进经验库。
-5. 目标 `253/253`；未达标不得声称完成，GOAL `state=unmet` 并通知用户。
+5. 目标 `total/total`；未达标不得声称完成，GOAL `state=unmet` 并通知用户。

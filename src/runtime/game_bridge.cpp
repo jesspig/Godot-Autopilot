@@ -54,7 +54,7 @@
 #include <godot_cpp/variant/string_name.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
 #include <godot_cpp/variant/variant.hpp>
-#include <mcp/JsonValue.hpp>
+#include "util/json_value.hpp"
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -70,7 +70,7 @@ JV error_result(const std::string &message) {
   return r;
 }
 
-JV ok_result(JV result) {
+JV bridge_ok_result(JV result) {
   JV r(JV::object_tag);
   r["result"] = result;
   r["data"] = std::move(result);
@@ -306,7 +306,7 @@ JV op_status() {
       r["scene"] = JV("");
     }
   }
-  return ok_result(std::move(r));
+  return bridge_ok_result(std::move(r));
 }
 
 JV op_ping() {
@@ -1083,7 +1083,7 @@ JV capture_viewport_now(const CaptureRequest &request, int64_t request_id) {
     r["source_width"] = JV(static_cast<int64_t>(source_width));
     r["source_height"] = JV(static_cast<int64_t>(source_height));
   }
-  return ok_result(std::move(r));
+  return bridge_ok_result(std::move(r));
 }
 
 class GameBridgeCaptureAwaiter : public godot::Node {
@@ -1280,7 +1280,7 @@ JV build_ui_click_result(const std::string &target_path,
   }
   JV inner(JV::object_tag);
   inner["result"] = std::move(clicked);
-  return ok_result(std::move(inner));
+  return bridge_ok_result(std::move(inner));
 }
 
 class GameBridgeUiClickAwaiter : public godot::Node {
@@ -1368,7 +1368,7 @@ JV op_get_output(const JV &params) {
       arr.PushBack(std::move(item));
     }
   }
-  return ok_result(std::move(arr));
+  return bridge_ok_result(std::move(arr));
 }
 
 constexpr int64_t MAX_TREE_NODES = 2000;
@@ -1414,7 +1414,7 @@ JV op_get_tree() {
     state.out +=
         "(tree truncated at " + std::to_string(MAX_TREE_NODES) + " nodes)\n";
   }
-  return ok_result(JV(state.out));
+  return bridge_ok_result(JV(state.out));
 }
 
 JV run_ui_click(const JV &click, const std::vector<UiElement> &elements,
@@ -1722,7 +1722,7 @@ JV op_ui_elements_impl(const JV &params, int64_t request_id) {
   r["elements"] = std::move(arr);
   r["count"] = JV(static_cast<int64_t>(elements.size()));
   r["truncated"] = JV(truncated);
-  return ok_result(std::move(r));
+  return bridge_ok_result(std::move(r));
 }
 
 JV op_ui_elements(const JV &params) {
@@ -1808,10 +1808,45 @@ bool tween_number(const JV &params, const char *key, double &out) {
   return true;
 }
 
+bool tween_property_is_indexed(const std::string &property) {
+  return property.find(':') != std::string::npos;
+}
+
+bool tween_property_path_valid(const std::string &property, std::string &error) {
+  if (property.empty() || property.front() == ':' || property.back() == ':' ||
+      property.find("::") != std::string::npos ||
+      property.find('/') != std::string::npos) {
+    error = "invalid property path: " + property;
+    return false;
+  }
+  return true;
+}
+
+bool tween_property_type_hint(godot::Node *node, const std::string &property,
+                              std::string &hint, std::string &error) {
+  if (!tween_property_path_valid(property, error))
+    return false;
+  godot::Variant current;
+  if (tween_property_is_indexed(property)) {
+    current = node->get_indexed(godot::NodePath(godot::String(property.c_str())));
+  } else {
+    current = node->get(godot::StringName(property.c_str()));
+  }
+  if (current.get_type() == godot::Variant::NIL) {
+    error = "cannot infer property type from '" + property + "' on node";
+    return false;
+  }
+  hint = util::to_std(godot::Variant::get_type_name(current.get_type()));
+  return true;
+}
+
 JV op_tween_create(const JV &params) {
   const JV *kind_p = params.Find("kind");
   const std::string kind =
       (kind_p && kind_p->IsString()) ? kind_p->GetString() : std::string("property");
+  if (kind != "property" && kind != "method" && kind != "callback" &&
+      kind != "interval")
+    return error_result("invalid tween kind: " + kind);
   const bool needs_node = kind != "interval";
   const JV *path_p = params.Find("node_path");
   if (needs_node &&
@@ -1831,9 +1866,61 @@ JV op_tween_create(const JV &params) {
     if (!tree)
       return error_result("no scene tree available for tween interval");
   }
+
+  const JV *prop_p = nullptr;
+  const JV *target_p = nullptr;
+  const JV *method_p = nullptr;
+  const JV *from_p = nullptr;
+  const JV *to_p = nullptr;
+  double duration = 0.0;
+  std::string property_hint;
+  std::string method;
+  std::string validation_error;
+  if (kind == "property") {
+    prop_p = params.Find("property");
+    if (!prop_p || !prop_p->IsString() || prop_p->GetString().empty())
+      return error_result("missing required parameter: property");
+    target_p = params.Find("target_value");
+    if (!target_p)
+      return error_result("missing required parameter: target_value");
+    if (!tween_number(params, "duration", duration) || duration <= 0.0)
+      return error_result("missing required parameter: duration");
+    if (!tween_property_type_hint(node, prop_p->GetString(), property_hint,
+                                  validation_error))
+      return error_result(validation_error);
+  } else if (kind == "method" || kind == "callback") {
+    method_p = params.Find("method");
+    if (!method_p || !method_p->IsString() || method_p->GetString().empty())
+      return error_result("missing required parameter: method");
+    method = method_p->GetString();
+    if (!node->has_method(godot::StringName(method.c_str())))
+      return error_result("method not found on the target node: " + method);
+    if (kind == "method") {
+      from_p = params.Find("from");
+      to_p = params.Find("to");
+      if (!from_p || !to_p || !tween_number(params, "duration", duration) ||
+          duration <= 0.0)
+        return error_result("missing required parameters: from/to/duration");
+    }
+  } else {
+    if (!tween_number(params, "duration", duration) || duration <= 0.0)
+      return error_result("missing required parameter: duration");
+  }
+
+  JV inner(JV::object_tag);
+  inner["kind"] = JV(kind);
+  if (path_p) {
+    inner["path"] = *path_p;
+  }
+
   godot::Ref<godot::Tween> tween = tree->create_tween();
   if (!tween.is_valid())
     return error_result("SceneTree::create_tween returned null");
+  auto fail = [&tween](const std::string &message) {
+    if (tween.is_valid())
+      tween->kill();
+    return error_result(message);
+  };
   if (const JV *trans = params.Find("trans"))
     tween->set_trans(
         static_cast<godot::Tween::TransitionType>(trans->GetInt()));
@@ -1844,57 +1931,23 @@ JV op_tween_create(const JV &params) {
   const JV *parallel = params.Find("parallel");
   tween->set_parallel(parallel && parallel->IsBool() && parallel->GetBool());
 
-  JV inner(JV::object_tag);
-  inner["kind"] = JV(kind);
-  if (path_p) {
-    inner["path"] = *path_p;
-  }
   if (kind == "property") {
-    const JV *prop_p = params.Find("property");
-    if (!prop_p || !prop_p->IsString() || prop_p->GetString().empty())
-      return error_result("missing required parameter: property");
-    const JV *target_p = params.Find("target_value");
-    double duration = 0.0;
-    if (!target_p || !tween_number(params, "duration", duration) ||
-        duration <= 0.0)
-      return error_result("missing required parameter: duration");
-    godot::Variant initial =
-        node->get(godot::StringName(prop_p->GetString().c_str()));
-    const std::string type_hint =
-        util::to_std(godot::Variant::get_type_name(initial.get_type()));
-    godot::Variant final_value = VariantJson::deserialize(*target_p, type_hint);
+    godot::Variant final_value =
+        VariantJson::deserialize(*target_p, property_hint);
     godot::Ref<godot::PropertyTweener> tweener = tween->tween_property(
         node, godot::NodePath(godot::String(prop_p->GetString().c_str())),
         final_value, duration);
     if (!tweener.is_valid())
-      return error_result("tween_property rejected property '" +
-                          prop_p->GetString() + "'");
+      return fail("tween_property rejected property '" +
+                  prop_p->GetString() + "'");
     inner["property"] = *prop_p;
   } else if (kind == "method") {
-    const JV *method_p = params.Find("method");
-    if (!method_p || !method_p->IsString() || method_p->GetString().empty())
-      return error_result("missing required parameter: method");
-    const std::string method = method_p->GetString();
-    if (!node->has_method(godot::StringName(method.c_str())))
-      return error_result("method not found on the target node: " + method);
-    const JV *from_p = params.Find("from");
-    const JV *to_p = params.Find("to");
-    double duration = 0.0;
-    if (!from_p || !to_p || !tween_number(params, "duration", duration) ||
-        duration <= 0.0)
-      return error_result("missing required parameters: from/to/duration");
     tween->tween_method(
         godot::Callable(node, godot::StringName(method.c_str())),
         VariantJson::deserialize(*from_p), VariantJson::deserialize(*to_p),
         duration);
     inner["method"] = *method_p;
   } else if (kind == "callback") {
-    const JV *method_p = params.Find("method");
-    if (!method_p || !method_p->IsString() || method_p->GetString().empty())
-      return error_result("missing required parameter: method");
-    const std::string method = method_p->GetString();
-    if (!node->has_method(godot::StringName(method.c_str())))
-      return error_result("method not found on the target node: " + method);
     godot::Callable callable(node, godot::StringName(method.c_str()));
     if (const JV *args_p = params.Find("callback_args")) {
       if (args_p->IsArray()) {
@@ -1906,25 +1959,20 @@ JV op_tween_create(const JV &params) {
     }
     tween->tween_callback(callable);
     inner["method"] = *method_p;
-  } else if (kind == "interval") {
-    double duration = 0.0;
-    if (!tween_number(params, "duration", duration) || duration <= 0.0)
-      return error_result("missing required parameter: duration");
-    tween->tween_interval(duration);
   } else {
-    return error_result("invalid tween kind: " + kind);
+    tween->tween_interval(duration);
   }
 
   sweep_finished_tweens();
   if (!runtime_budget::tween_capacity_available(game_tweens().size(),
-                                                GDA_MAX_TWEENS))
-    return error_result("tween registry is full (maximum " +
-                        std::to_string(GDA_MAX_TWEENS) + " live tweens)");
+                                                 GDA_MAX_TWEENS))
+    return fail("tween registry is full (maximum " +
+                std::to_string(GDA_MAX_TWEENS) + " live tweens)");
   const int64_t tween_id = tween->get_instance_id();
   game_tweens()[tween_id] = tween;
   inner["tween_id"] = JV(tween_id);
   inner["running"] = JV(tween->is_running());
-  return ok_result(std::move(inner));
+  return bridge_ok_result(std::move(inner));
 }
 
 JV op_tween_control(const JV &params) {
@@ -1956,7 +2004,7 @@ JV op_tween_control(const JV &params) {
   inner["tween_id"] = *id_p;
   inner["action"] = *action_p;
   inner["running"] = JV(tween.is_valid() && tween->is_running());
-  return ok_result(std::move(inner));
+  return bridge_ok_result(std::move(inner));
 }
 
 JV op_tween_list(const JV &params) {
@@ -1978,7 +2026,7 @@ JV op_tween_list(const JV &params) {
   JV inner(JV::object_tag);
   inner["tweens"] = std::move(items);
   inner["count"] = JV(static_cast<int64_t>(store.size()));
-  return ok_result(std::move(inner));
+  return bridge_ok_result(std::move(inner));
 }
 
 class GameBridgeListener : public godot::RefCounted {
@@ -2016,11 +2064,19 @@ public:
     if (p_message == gda_string(GDA_MSG_HELLO)) {
       godot_autopilot::game_monitor::ensure_connected();
       bool scene_ready = false;
+      godot::SceneTree *tree = nullptr;
       if (auto *engine = godot::Engine::get_singleton()) {
-        if (auto *tree =
-                godot::Object::cast_to<godot::SceneTree>(engine->get_main_loop())) {
+        tree = godot::Object::cast_to<godot::SceneTree>(engine->get_main_loop());
+        if (tree != nullptr) {
           scene_ready = tree->get_current_scene() != nullptr;
         }
+      }
+      if (!scene_ready && tree != nullptr && g_ready_tree == nullptr &&
+          !scene_ready_sent_) {
+        g_ready_tree = tree;
+        tree->connect(
+            "process_frame",
+            godot::Callable(this, godot::StringName("on_process_frame")));
       }
       send_ready_message(scene_ready);
       return true;
@@ -2428,7 +2484,7 @@ JV collect_errors_grouped(int64_t group_limit, int64_t since_seq,
   r["total_errors"] = JV(static_cast<int64_t>(snapshot.size()));
   r["total_groups"] = JV(static_cast<int64_t>(groups.size()));
   r["next_seq"] = JV(error_cursor::next_error_seq(max_returned, current));
-  return ok_result(std::move(r));
+  return bridge_ok_result(std::move(r));
 }
 
 } // namespace
@@ -2486,7 +2542,7 @@ JV op_get_errors(const JV &params) {
       }
     }
   }
-  JV body = ok_result(std::move(arr));
+  JV body = bridge_ok_result(std::move(arr));
   body["next_seq"] = JV(error_cursor::next_error_seq(max_returned, current));
   return body;
 }

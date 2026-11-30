@@ -1,7 +1,7 @@
 import type { GlobalOptions } from "../args";
 import { filterProtocolToolNames } from "../discovery";
 import { CliError, ExitCode } from "../errors";
-import { callTool } from "../mcp/client";
+import { callTool } from "../rpc/client";
 import { assertCallFamilyUsage, callTimeoutSec, emit, extractPayload } from "../payload";
 import { findById, findLiveByProject } from "../registry";
 import { resolveTarget, type TargetContext } from "../target";
@@ -51,6 +51,7 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
   const target = resolveTarget(opts, TARGET_CONTEXT);
   const envelope = await callTool("search_tools", args, {
     port: target.port,
+    ipcEndpoint: target.ipcEndpoint,
     timeoutSec: callTimeoutSec(opts),
     direct: true,
   });

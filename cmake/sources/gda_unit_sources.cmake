@@ -20,6 +20,8 @@ set(GDA_UNIT_BUSINESS_SOURCES
     ${CMAKE_SOURCE_DIR}/src/core/editor_coords.cpp
     ${CMAKE_SOURCE_DIR}/src/core/observability/trace_recorder.cpp
     ${CMAKE_SOURCE_DIR}/src/core/observability/monitor.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/observability/perf_sampler.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/observability/sanitize_policy.cpp
     ${CMAKE_SOURCE_DIR}/src/util/bm25_index.cpp
     ${CMAKE_SOURCE_DIR}/src/util/error_util.cpp
     ${CMAKE_SOURCE_DIR}/src/util/readback_util.cpp
