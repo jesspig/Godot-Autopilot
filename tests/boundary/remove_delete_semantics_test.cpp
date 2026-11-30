@@ -44,6 +44,21 @@ TEST(RemoveDeleteSemanticsTest, TrashUnavailableReturnsStructuredErrorWithoutDel
   EXPECT_EQ(count->GetInt(), 3);
 }
 
+TEST(RemoveDeleteSemanticsTest, TrashFailureKeepsEngineErrorCode) {
+  const godot_autopilot::util::JsonValue error =
+      trash_unavailable_error("res://asset.tres", 1, 5);
+  const godot_autopilot::util::JsonValue *code = error.Find("engine_error_code");
+  ASSERT_NE(code, nullptr);
+  EXPECT_EQ(code->GetInt(), 5);
+  const godot_autopilot::util::JsonValue *details = error.Find("structured_error");
+  ASSERT_NE(details, nullptr);
+  const godot_autopilot::util::JsonValue *structured_code =
+      details->Find("engine_error_code");
+  ASSERT_NE(structured_code, nullptr);
+  EXPECT_EQ(structured_code->GetInt(), 5);
+  EXPECT_EQ(error.Find("result"), nullptr);
+}
+
 TEST(RemoveDeleteSemanticsTest, TrashSuccessReportsTrashedNotPermanent) {
   godot_autopilot::util::JsonValue result(godot_autopilot::util::JsonValue::object_tag);
   stamp_remove_result(result, classify_remove_disposition(true, true));

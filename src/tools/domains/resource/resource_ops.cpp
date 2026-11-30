@@ -741,11 +741,14 @@ godot_autopilot::util::JsonValue handle_load_threaded(const godot_autopilot::uti
     return e;
   }
 
-  godot::Error err = loader->load_threaded_request(
+  const godot::Error err = loader->load_threaded_request(
       godot::String(normalized_path.c_str()), godot::String(type_hint.c_str()),
       use_sub_threads);
+  if (err != godot::Error::OK)
+    return util::engine_error_json(static_cast<int64_t>(err),
+                                     "resource_load_threaded");
   godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
-  r["result"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(err));
+  r["result"] = godot_autopilot::util::JsonValue("ok");
   return r;
 }
 
@@ -998,9 +1001,11 @@ godot_autopilot::util::JsonValue handle_save(const godot_autopilot::util::JsonVa
     }
   }
 
-  godot::Error err = saver->save(
+  const godot::Error err = saver->save(
       res, godot::String(dest_path.c_str()),
       static_cast<godot::BitField<godot::ResourceSaver::SaverFlags>>(flags));
+  if (err != godot::Error::OK)
+    return util::engine_error_json(static_cast<int64_t>(err), "resource_save");
   if (err == godot::OK) {
     sync_editor_and_uid_after_save(path, dest_path);
   }
@@ -1040,7 +1045,7 @@ godot_autopilot::util::JsonValue handle_save(const godot_autopilot::util::JsonVa
   }
 
   godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
-  r["result"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(err));
+  r["result"] = godot_autopilot::util::JsonValue("ok");
   if (err == godot::OK && has_oid) {
     r["cache"] = godot_autopilot::util::JsonValue("kept");
   }
@@ -1872,14 +1877,18 @@ godot_autopilot::util::JsonValue handle_remove(const godot_autopilot::util::Json
       godot::FileAccess::file_exists(godot::String(uid_sidecar.c_str()));
 
   auto *os = godot::OS::get_singleton();
+  int64_t trash_error_code = -1;
   bool trash_ok = false;
   if (os) {
-    trash_ok = os->move_to_trash(path_gs) == godot::OK;
+    const godot::Error trash_err = os->move_to_trash(path_gs);
+    trash_error_code = static_cast<int64_t>(trash_err);
+    trash_ok = trash_err == godot::OK;
   }
   const resource_ops_detail::RemoveDisposition disposition =
       resource_ops_detail::classify_remove_disposition(os != nullptr, trash_ok);
   if (!resource_ops_detail::disposition_deletes(disposition)) {
-    return resource_ops_detail::trash_unavailable_error(path, dep_count);
+    return resource_ops_detail::trash_unavailable_error(path, dep_count,
+                                                       trash_error_code);
   }
 
   TabCleanupResult tab_cleanup =
