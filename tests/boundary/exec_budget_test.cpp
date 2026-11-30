@@ -77,6 +77,27 @@ TEST(ExecBudgetTest, ForLoopBodyGetsDeadlineCheckpoint) {
   EXPECT_TRUE(contains(transform.source, "for i in range(3):"));
 }
 
+TEST(ExecBudgetTest, SingleLineForLoopGetsDeadlineCheckpoint) {
+  const godot_autopilot::gdscript_wrap::DeadlineTransform transform =
+      inject_deadline_checks("for i in range(100000000): pass");
+  ASSERT_TRUE(transform.ok);
+  EXPECT_TRUE(contains(transform.source, "for i in range(100000000):\n"));
+  EXPECT_TRUE(contains(transform.source, "    if Time.get_ticks_msec() > __gda_deadline_ms: return __GDA_TIMEOUT__\n"));
+  EXPECT_TRUE(contains(transform.source, "    pass"));
+  EXPECT_TRUE(is_timeout_sentinel_text("__GDA_TIMEOUT__"));
+  EXPECT_EQ(exec_timeout_result(300, 351)["code"].GetString(), "exec_timeout");
+}
+
+TEST(ExecBudgetTest, SingleLineForLoopInTypedFunctionUsesBreak) {
+  const godot_autopilot::gdscript_wrap::DeadlineTransform transform =
+      inject_deadline_checks("func _run() -> void:\n\tfor i in range(100000000): pass\n");
+  ASSERT_TRUE(transform.ok);
+  EXPECT_TRUE(contains(transform.source, "\tfor i in range(100000000):\n"));
+  EXPECT_TRUE(contains(transform.source, "\t    if Time.get_ticks_msec() > __gda_deadline_ms: break\n"));
+  EXPECT_TRUE(contains(transform.source, "\t    pass"));
+  EXPECT_FALSE(contains(transform.source, "return __GDA_TIMEOUT__"));
+}
+
 TEST(ExecBudgetTest, EntryCheckIsInjectedIntoEntryFunction) {
   const std::string transformed = insert_entry_check(
       "func _run():\n\treturn 1\n", "_run",
