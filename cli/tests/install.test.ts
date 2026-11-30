@@ -48,6 +48,10 @@ async function runCaptured(positional: string[], opts: GlobalOptions) {
   }
 }
 
+function envelopeData(stdout: string): { stale: string[]; removed: string[] } {
+  return (JSON.parse(stdout) as { data: { stale: string[]; removed: string[] } }).data;
+}
+
 function createRetiredDirs(target: string): string[] {
   const names = builtinRetiredSkills();
   for (const name of names) {
@@ -73,10 +77,9 @@ describe("install skills", () => {
     expect(fs.existsSync(path.join(target, "godot-autopilot", "references", "tools.md"))).toBe(true);
   });
 
-  test("zh 内置源与 --offline 写入中文入口与参考", async () => {
-    const target = path.join(tmp, "skills-zh");
+  test("内置源与 --offline 写入入口与参考", async () => {
+    const target = path.join(tmp, "skills-offline");
     const code = await runInstall(["skills"], {
-      zh: true,
       offline: true,
       pathText: target,
       force: true,
@@ -86,7 +89,7 @@ describe("install skills", () => {
     expect(dirs.length).toBe(1);
     expect(fs.existsSync(path.join(target, "godot-autopilot", "references", "setup.md"))).toBe(true);
     expect(fs.readFileSync(path.join(target, "godot-autopilot", "references", "setup.md"), "utf8")).toContain(
-      "# 安装与连接",
+      "# Setup",
     );
   });
 
@@ -112,7 +115,7 @@ describe("install skills", () => {
       pathText: target,
       force: true,
     });
-    const payload = JSON.parse(result.stdout) as { stale: string[]; removed: string[] };
+    const payload = envelopeData(result.stdout);
     expect(result.code).toBe(0);
     expect(payload.stale).toEqual(retired);
     expect(payload.removed).toEqual([]);
@@ -131,7 +134,7 @@ describe("install skills", () => {
       force: true,
       prune: true,
     });
-    const payload = JSON.parse(result.stdout) as { stale: string[]; removed: string[] };
+    const payload = envelopeData(result.stdout);
     expect(result.code).toBe(0);
     expect(payload.stale).toEqual(retired);
     expect(payload.removed).toEqual(retired);
@@ -152,7 +155,7 @@ describe("install skills", () => {
       force: true,
       prune: true,
     });
-    const payload = JSON.parse(result.stdout) as { stale: string[]; removed: string[] };
+    const payload = envelopeData(result.stdout);
     expect(result.code).toBe(0);
     expect(payload.stale).toEqual([]);
     expect(payload.removed).toEqual([]);

@@ -24,21 +24,49 @@ using godot_autopilot::InstanceGuard;
 
 namespace {
 
-void set_guard_env(const char *name, const char *value) {
-#ifdef _WIN32
-  _putenv_s(name, value);
-#else
-  setenv(name, value, 1);
-#endif
-}
+class ScopedEnv {
+public:
+  explicit ScopedEnv(const char *name) : name_(name) {
+    const char *existing = std::getenv(name_.c_str());
+    if (existing != nullptr) {
+      was_set_ = true;
+      previous_ = existing;
+    }
+    unset();
+  }
 
-void unset_guard_env(const char *name) {
+  ~ScopedEnv() {
+    if (was_set_) {
+      set(previous_.c_str());
+    } else {
+      unset();
+    }
+  }
+
+  ScopedEnv(const ScopedEnv &) = delete;
+  ScopedEnv &operator=(const ScopedEnv &) = delete;
+
+  void set(const char *value) {
 #ifdef _WIN32
-  _putenv_s(name, "");
+    _putenv_s(name_.c_str(), value);
 #else
-  unsetenv(name);
+    setenv(name_.c_str(), value, 1);
 #endif
-}
+  }
+
+  void unset() {
+#ifdef _WIN32
+    _putenv_s(name_.c_str(), "");
+#else
+    unsetenv(name_.c_str());
+#endif
+  }
+
+private:
+  std::string name_;
+  std::string previous_;
+  bool was_set_{false};
+};
 
 int current_process_id() {
 #ifdef _WIN32
@@ -190,24 +218,48 @@ TEST(InstanceGuardTest, SameProjectIgnoresCaseOnWindowsOnly) {
 #endif
 }
 
-TEST(InstanceGuardTest, MultiInstanceIsRefusedByDefault) {
+TEST(InstanceGuardTest, MultiInstanceEnabledValuesAreAccepted) {
   const std::string env_name = InstanceGuard::multi_instance_env_name();
-  unset_guard_env(env_name.c_str());
-  EXPECT_FALSE(InstanceGuard::multi_instance_allowed());
+  ScopedEnv env(env_name.c_str());
+  for (const char *value : {"1", "true", "on", "yes"}) {
+    env.set(value);
+    EXPECT_TRUE(InstanceGuard::multi_instance_allowed()) << value;
+    const std::string decorated = " \t\n" + std::string(value) + "\r\v\f ";
+    env.set(decorated.c_str());
+    EXPECT_TRUE(InstanceGuard::multi_instance_allowed()) << decorated;
+  }
+  env.set(" \tTrUe\r\n");
+  EXPECT_TRUE(InstanceGuard::multi_instance_allowed());
 }
 
-TEST(InstanceGuardTest, MultiInstanceExemptionIsOptIn) {
+TEST(InstanceGuardTest, MultiInstanceUnknownValuesAreRefused) {
   const std::string env_name = InstanceGuard::multi_instance_env_name();
-  set_guard_env(env_name.c_str(), "1");
-  EXPECT_TRUE(InstanceGuard::multi_instance_allowed());
-  set_guard_env(env_name.c_str(), "0");
+  ScopedEnv env(env_name.c_str());
+  env.unset();
   EXPECT_FALSE(InstanceGuard::multi_instance_allowed());
-  set_guard_env(env_name.c_str(), "false");
-  EXPECT_FALSE(InstanceGuard::multi_instance_allowed());
-  set_guard_env(env_name.c_str(), "off");
-  EXPECT_FALSE(InstanceGuard::multi_instance_allowed());
-  unset_guard_env(env_name.c_str());
-  EXPECT_FALSE(InstanceGuard::multi_instance_allowed());
+
+  const std::vector<std::string> unknown = {
+      "", "   ", "0", "false", "off", "no", "2", "garbage", "true0", "yes0",
+      " \tFALSE\r\n", "TRUE!", std::string("\xff\xfe")};
+  for (const std::string &value : unknown) {
+    env.set(value.c_str());
+    EXPECT_FALSE(InstanceGuard::multi_instance_allowed()) << value;
+  }
+}
+
+TEST(InstanceGuardTest, MultiInstanceEnvNameAndEnabledSetAreAnchored) {
+  EXPECT_EQ(InstanceGuard::multi_instance_env_name(),
+            "GODOT_AUTOPILOT_ALLOW_MULTI_INSTANCE");
+  const std::string env_name = InstanceGuard::multi_instance_env_name();
+  ScopedEnv env(env_name.c_str());
+  for (const char *value : {"1", "true", "on", "yes"}) {
+    env.set(value);
+    EXPECT_TRUE(InstanceGuard::multi_instance_allowed()) << value;
+  }
+  for (const char *value : {"0", "false", "off", "no"}) {
+    env.set(value);
+    EXPECT_FALSE(InstanceGuard::multi_instance_allowed()) << value;
+  }
 }
 
 TEST(InstanceGuardTest, ConflictMessageNamesThePortAndTheExemption) {
