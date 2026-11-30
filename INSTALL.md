@@ -165,7 +165,7 @@ The plugin step is project-scoped. If no project is found, the script installs o
 | `--skills-project` | Install skill books only into `<project>/.agents/skills` |
 | `--no-plugin` | Install the CLI only; skip the plugin even if a project is found |
 | `--no-path` | Do not modify the user `PATH` |
-| `--skip-checksum` | Allow missing checksum metadata; checksum mismatches still fail |
+| `--skip-checksum` | Allow a listed asset to be absent from `sha256sums.txt`; a missing or undownloadable checksum manifest still fails, and mismatches still fail |
 | `--dry-run` | Print the planned actions without installing |
 
 PowerShell uses the same names with `-Version`, `-Prefix`, `-Archive`, `-Project`, `-Skills`, `-SkillsProject`, `-NoPlugin`, `-NoPath`, `-SkipChecksum`, and `-DryRun`.
@@ -259,21 +259,29 @@ gda install plugin --project "<project>"
 
 This writes `<project>/addons/godot-autopilot`, stops a running editor for that project, and restarts it when one was running.
 
-To install the plugin without `gda install plugin`, download `addons.zip` from a 0.3.3+ release and extract it manually:
+Do not install the plugin manually unless the CLI is unavailable. If you must, download `addons.zip` and `sha256sums.txt` from the same 0.3.3+ release and verify the archive before extracting:
 
 ```bash
 # macOS / Linux
 curl -fL -o addons.zip https://github.com/jesspig/Godot-Autopilot/releases/latest/download/addons.zip
+curl -fL -o sha256sums.txt https://github.com/jesspig/Godot-Autopilot/releases/latest/download/sha256sums.txt
+grep '  addons.zip$' sha256sums.txt | sha256sum -c -
 unzip -o addons.zip -d "<project>"
 ```
 
 ```powershell
 # Windows PowerShell
 Invoke-WebRequest -Uri "https://github.com/jesspig/Godot-Autopilot/releases/latest/download/addons.zip" -OutFile addons.zip -UseBasicParsing
+Invoke-WebRequest -Uri "https://github.com/jesspig/Godot-Autopilot/releases/latest/download/sha256sums.txt" -OutFile sha256sums.txt -UseBasicParsing
+$line = (Select-String -Path sha256sums.txt -Pattern '  addons\.zip$' | Select-Object -First 1)
+if (-not $line) { throw 'addons.zip is not listed in sha256sums.txt' }
+$expected = $line.Line.Split()[0]
+$actual = (Get-FileHash addons.zip -Algorithm SHA256).Hash.ToLower()
+if ($expected -ne $actual) { throw 'checksum mismatch: addons.zip' }
 Expand-Archive -Path addons.zip -DestinationPath "<project>" -Force
 ```
 
-The ZIP roots at `addons/godot-autopilot`, so extract it at the project root. Verify:
+A missing `sha256sums.txt` entry or a checksum mismatch must fail the install; do not bypass it. The ZIP roots at `addons/godot-autopilot`, so extract it at the project root. Verify:
 
 ```text
 <project>/addons/godot-autopilot/godot-autopilot.gdextension
