@@ -23,6 +23,7 @@
 
 #include "core/control/control_service.hpp"
 #include "core/control/gcp_dispatcher.hpp"
+#include "core/control/gcp_tool_arguments.hpp"
 #include "core/control/invocation_service.hpp"
 #include "core/control/trace_service.hpp"
 #include "core/protocol/gcp_envelope.hpp"
@@ -55,20 +56,6 @@ int64_t now_epoch_ms() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
              std::chrono::system_clock::now().time_since_epoch())
       .count();
-}
-
-bool is_sensitive_param_key(const std::string &key) {
-  std::string lowered;
-  for (char character : key) {
-    lowered.push_back(
-        static_cast<char>(std::tolower(static_cast<unsigned char>(character))));
-  }
-  return lowered.find("token") != std::string::npos ||
-         lowered.find("secret") != std::string::npos ||
-         lowered.find("password") != std::string::npos ||
-         lowered.find("credential") != std::string::npos ||
-         lowered.find("api_key") != std::string::npos ||
-         lowered.find("apikey") != std::string::npos;
 }
 
 void populate_gcp_catalog(const ToolCatalog &source,
@@ -124,25 +111,20 @@ public:
       result.error_message = "GCP dispatch sink unavailable";
       return result;
     }
-    JsonValue arguments(JsonValue::object_tag);
-    for (const gda::gcp::Param &param : request.params) {
-      if (param.key == "tool" || param.key == "generation" ||
-          param.key == "wait" || param.key == "deferred" ||
-          param.key == "await_async" || is_sensitive_param_key(param.key)) {
-        continue;
-      }
-      if (param.key == "confirm") {
-        arguments[param.key] =
-            JsonValue(param.value == "true" || param.value == "1" ||
-                      param.value == "yes");
-      } else if (param.value == "true") {
-        arguments[param.key] = JsonValue(true);
-      } else if (param.value == "false") {
-        arguments[param.key] = JsonValue(false);
-      } else {
-        arguments[param.key] = JsonValue(param.value);
-      }
+    const std::shared_ptr<ToolRegistry> registry = get_active_registry();
+    const std::map<std::string, std::string> declared_types =
+        godot_autopilot::control::gcp_declared_param_types(registry.get(),
+                                                           request.tool);
+    const godot_autopilot::control::GcpArgumentBuildResult assembled =
+        godot_autopilot::control::build_gcp_tool_arguments(request.params,
+                                                           declared_types);
+    if (!assembled.ok) {
+      result.status = gda::gcp::Status::error;
+      result.error = gda::gcp::ErrorCode::result_unknown;
+      result.error_message = assembled.error;
+      return result;
     }
+    JsonValue arguments = assembled.arguments;
     std::string traceparent = request.traceparent;
     if (!gda::gcp::valid_traceparent(traceparent)) {
       traceparent = gda::control::TraceService::make_traceparent(
