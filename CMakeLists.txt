@@ -91,6 +91,8 @@ set_target_properties(godot-autopilot PROPERTIES
     UNITY_BUILD ${GDA_UNITY_ENABLED}
     UNITY_BUILD_BATCH_SIZE ${GDA_UNITY_BATCH})
 
+gda_apply_job_pools(godot-autopilot)
+
 target_include_directories(godot-autopilot PRIVATE
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_BINARY_DIR}/generated)
