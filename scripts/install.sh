@@ -20,6 +20,7 @@ usage() {
   printf '                  [--skills | --skills-project] [--no-path] [--no-plugin]\n'
   printf '                  [--skip-checksum] [--dry-run]\n'
   printf '\n'
+  printf '  --skip-checksum     allow an asset missing from sha256sums.txt; the manifest itself is required\n'
   printf '  --project DIR       Godot project root (contains project.godot); auto-detected from cwd\n'
   printf '  --skills            install skill books globally to ~/.agents/skills\n'
   printf '  --skills-project    install skill books into <project>/.agents/skills\n'
@@ -176,10 +177,6 @@ CACHE_DIR="${HOME}/.godot-autopilot/cache/cli/${VERSION}/${PLATFORM}"
 verify_checksum() {
   local file="$1" sums="$2" expected actual
   if [ ! -f "$sums" ]; then
-    if [ "$NO_VERIFY" -eq 1 ]; then
-      printf 'warning: checksum file missing; skipping checksum\n' >&2
-      return 0
-    fi
     fail "checksum file missing: $sums"
   fi
   expected="$(grep "  ${ASSET}$" "$sums" | awk '{print $1}' || true)"
@@ -277,10 +274,8 @@ else
         write_update_manifest "$CACHE_DIR/$ASSET"
       fi
     fi
-  elif [ "$NO_VERIFY" -eq 1 ]; then
-    printf 'warning: %s unavailable; skipping checksum\n' "$SUMS_URL" >&2
   else
-    fail "cannot download $SUMS_URL; pass --skip-checksum to install without verification"
+    fail "cannot download $SUMS_URL; checksum manifest is required"
   fi
 fi
 
