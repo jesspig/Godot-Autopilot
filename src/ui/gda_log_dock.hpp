@@ -3,7 +3,9 @@
 
 #include <chrono>
 #include <cstddef>
+#include <deque>
 #include <string>
+#include <unordered_map>
 
 #include <godot_cpp/classes/button.hpp>
 #include <godot_cpp/classes/editor_dock.hpp>
@@ -47,6 +49,16 @@ class GdaLogDock : public godot::EditorDock {
   static constexpr int LINE_LIMIT = 5000;
   static constexpr float DEFAULT_DOCK_HEIGHT = 200.0f;
   size_t last_index_ = 0;
+  std::chrono::steady_clock::time_point last_poll_time_{};
+  bool has_polled_ = false;
+
+  struct CollapsedSlot {
+    LogEntry entry;
+    int count = 0;
+  };
+  std::deque<CollapsedSlot> collapsed_slots_;
+  std::unordered_map<std::string, size_t> collapsed_slot_by_message_;
+  std::unordered_map<std::string, std::string> collapsed_detail_by_message_;
 
 protected:
   static void _bind_methods();
@@ -66,6 +78,9 @@ private:
   void _apply_entry_style(LogLevel level);
   void _update_filter_counts();
   bool _check_display(const LogEntry &entry) const;
+  bool _matches_search(const LogEntry &entry) const;
+  void _append_collapsed_slot(CollapsedSlot &slot);
+  void _consume_new_entries(const std::vector<LogEntry> &entries);
   void _rebuild_log();
   void _on_search_changed(const godot::String &text);
   void _on_filter_toggled(bool active, int level_idx);

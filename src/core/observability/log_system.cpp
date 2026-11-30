@@ -88,10 +88,9 @@ void LogSystem::log(LogLevel level, LogCategory category,
 
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (entries_.size() >= MAX_ENTRIES) {
-      entries_.pop_front();
-    }
+    drop_oldest_locked();
     entry.serial = next_serial_++;
+    level_counts_[static_cast<int>(level)]++;
     entries_.push_back(std::move(entry));
   }
 }
@@ -123,10 +122,9 @@ void LogSystem::log_detailed(LogLevel level, LogCategory category,
 
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (entries_.size() >= MAX_ENTRIES) {
-      entries_.pop_front();
-    }
+    drop_oldest_locked();
     entry.serial = next_serial_++;
+    level_counts_[static_cast<int>(level)]++;
     entries_.push_back(std::move(entry));
   }
 }
@@ -185,6 +183,25 @@ std::vector<LogEntry> LogSystem::query_from(size_t start_index,
 size_t LogSystem::next_index() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return next_serial_;
+}
+
+void LogSystem::level_counts(size_t counts[4]) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  for (int i = 0; i < 4; ++i) {
+    counts[i] = level_counts_[i];
+  }
+}
+
+void LogSystem::drop_oldest_locked() {
+  if (entries_.size() < MAX_ENTRIES) {
+    return;
+  }
+  const LogLevel dropped = entries_.front().level;
+  entries_.pop_front();
+  size_t &count = level_counts_[static_cast<int>(dropped)];
+  if (count > 0) {
+    --count;
+  }
 }
 
 LogSystem &LogSystem::instance() {

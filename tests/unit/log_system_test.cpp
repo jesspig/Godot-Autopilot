@@ -44,6 +44,45 @@ TEST(LogSystemTest, QueryFiltersByCategory) {
     EXPECT_EQ(results[0].message, "CATMARK_sys_1");
 }
 
+TEST(LogSystemTest, LevelCountsTrackBufferedEntries) {
+    size_t before[4] = {0, 0, 0, 0};
+    LogSystem::instance().level_counts(before);
+    size_t before_total = 0;
+    for (size_t count : before) before_total += count;
+
+    LogSystem::instance().log(LogLevel::Debug, LogCategory::System,
+                              "COUNTMARK_debug_1");
+    LogSystem::instance().log(LogLevel::Info, LogCategory::System,
+                              "COUNTMARK_info_1");
+    LogSystem::instance().log(LogLevel::Warning, LogCategory::System,
+                              "COUNTMARK_warning_1");
+    LogSystem::instance().log_detailed(LogLevel::Error, LogCategory::Tools,
+                                       "COUNTMARK_error_1", "detail");
+
+    size_t after[4] = {0, 0, 0, 0};
+    LogSystem::instance().level_counts(after);
+    size_t after_total = 0;
+    for (size_t count : after) after_total += count;
+    EXPECT_EQ(after_total - before_total, 4u);
+    EXPECT_EQ(after[0] - before[0], 1u);
+    EXPECT_EQ(after[1] - before[1], 1u);
+    EXPECT_EQ(after[2] - before[2], 1u);
+    EXPECT_EQ(after[3] - before[3], 1u);
+}
+
+TEST(LogSystemTest, LevelCountsStayBoundedAfterRingBufferOverflow) {
+    const size_t flood = static_cast<size_t>(LogSystem::MAX_ENTRIES) + 20;
+    for (size_t i = 0; i < flood; ++i) {
+        LogSystem::instance().log(LogLevel::Info, LogCategory::System,
+                                  "COUNTFLOOD_5a3f_" + std::to_string(i));
+    }
+    size_t counts[4] = {0, 0, 0, 0};
+    LogSystem::instance().level_counts(counts);
+    size_t total = 0;
+    for (size_t count : counts) total += count;
+    EXPECT_EQ(total, static_cast<size_t>(LogSystem::MAX_ENTRIES));
+}
+
 TEST(LogSystemTest, QueryFilterTextIsCaseInsensitive) {
     LogSystem& log = LogSystem::instance();
     log.log(LogLevel::Info, LogCategory::System, "CaseMixAbC_1");
