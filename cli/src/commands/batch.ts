@@ -112,28 +112,33 @@ function readBatchFile(filePath: string): BatchOperation[] {
   });
 }
 
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "[::1]"]);
+
+export function parseLoopbackTcpEndpoint(socketText: string, token: string): IpcEndpoint {
+  const address = socketText.slice(4);
+  const separator = address.lastIndexOf(":");
+  const host = separator > 0 ? address.slice(0, separator) : "";
+  const port = separator > 0 ? Number(address.slice(separator + 1)) : Number.NaN;
+  if (LOOPBACK_HOSTS.has(host) && Number.isInteger(port) && port > 0 && port <= 65535) {
+    return {
+      kind: "tcp",
+      host: host === "[::1]" ? "::1" : host,
+      port,
+      token,
+    };
+  }
+  throw new CliError(
+    ExitCode.Usage,
+    `invalid tcp IPC endpoint: ${socketText}.`,
+    "Use a socket path or a loopback-only endpoint such as tcp:127.0.0.1:<port>.",
+  );
+}
+
 function resolveIpcEndpoint(opts: GlobalOptions): IpcEndpoint {
   if (opts.socketText !== undefined) {
     const token = process.env.GODOT_AUTOPILOT_IPC_TOKEN ?? "";
     if (opts.socketText.startsWith("tcp:")) {
-      const address = opts.socketText.slice(4);
-      const separator = address.lastIndexOf(":");
-      if (separator > 0) {
-        const port = Number(address.slice(separator + 1));
-        if (Number.isInteger(port) && port > 0 && port <= 65535) {
-          return {
-            kind: "tcp",
-            host: address.slice(0, separator),
-            port,
-            token,
-          };
-        }
-      }
-      throw new CliError(
-        ExitCode.Usage,
-        `invalid tcp IPC endpoint: ${opts.socketText}.`,
-        "Use tcp:<host>:<port>.",
-      );
+      return parseLoopbackTcpEndpoint(opts.socketText, token);
     }
     return { path: opts.socketText, token };
   }
