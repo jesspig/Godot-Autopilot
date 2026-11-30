@@ -22,18 +22,21 @@ inline RemoveDisposition classify_remove_disposition(bool os_available, bool tra
   return RemoveDisposition::kTrashed;
 }
 
-inline godot_autopilot::util::JsonValue trash_unavailable_error(const std::string &path,
-                                                                 int64_t dependent_count) {
+inline godot_autopilot::util::JsonValue trash_unavailable_error(
+    const std::string &path, int64_t dependent_count,
+    int64_t engine_error_code = -1) {
   using JV = godot_autopilot::util::JsonValue;
   JV error(JV::object_tag);
   error["error"] =
       JV("trash_unavailable: OS trash refused " + path + "; nothing was deleted");
   error["code"] = JV("trash_unavailable");
+  error["engine_error_code"] = JV(engine_error_code);
   error["retryable"] = JV(false);
   JV details(JV::object_tag);
   details["code"] = JV("trash_unavailable");
   details["path"] = JV(path);
   details["dependent_count"] = JV(dependent_count);
+  details["engine_error_code"] = JV(engine_error_code);
   details["trashed"] = JV(false);
   details["permanent"] = JV(false);
   error["structured_error"] = std::move(details);
