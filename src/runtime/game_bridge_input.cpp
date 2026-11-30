@@ -8,6 +8,7 @@
 #include "util/error_util.hpp"
 #include <cctype>
 #include <functional>
+#include <limits>
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/global_constants.hpp>
 #include <godot_cpp/classes/input.hpp>
@@ -711,6 +712,19 @@ constexpr size_t GDA_SEQUENCE_MAX_ITEMS = 256;
 constexpr int64_t GDA_SEQUENCE_FRAME_BUDGET_MS = 33;
 constexpr int64_t GDA_SEQUENCE_BASE_TIMEOUT_MS = 2000;
 constexpr int64_t GDA_SEQUENCE_MAX_STEP_MS = 1000;
+constexpr int64_t GDA_SEQUENCE_MAX_AT_FRAME =
+    GDA_MAX_TIMEOUT_MS / GDA_SEQUENCE_FRAME_BUDGET_MS < 256 * 1000
+        ? GDA_MAX_TIMEOUT_MS / GDA_SEQUENCE_FRAME_BUDGET_MS
+        : 256 * 1000;
+
+bool saturating_mul_add(int64_t value, int64_t multiplier, int64_t addend,
+                        int64_t *out) {
+  if (value < 0 || multiplier <= 0 || addend < 0 ||
+      value > (std::numeric_limits<int64_t>::max() - addend) / multiplier)
+    return false;
+  *out = value * multiplier + addend;
+  return true;
+}
 
 struct FrameInputItem {
   int64_t at_frame = 0;
@@ -995,9 +1009,12 @@ JV op_input_sequence(const JV &params, int64_t request_id) {
       return error_result(
           "each input_sequence item must be an object with kind and at_frame");
     auto *frame_p = item.Find("at_frame");
-    if (!frame_p || !frame_p->IsInt() || frame_p->GetInt() < 0)
-      return error_result("each input_sequence item requires at_frame "
-                          "(non-negative integer physics frame offset)");
+    if (!frame_p || !frame_p->IsInt() || frame_p->GetInt() < 0 ||
+        frame_p->GetInt() > GDA_SEQUENCE_MAX_AT_FRAME)
+      return error_result(
+          "each input_sequence item requires at_frame between 0 and " +
+          std::to_string(GDA_SEQUENCE_MAX_AT_FRAME) +
+          " (physics frame offset)");
     std::string item_unknown = unknown_field(
         item, {"kind", "type", "at_frame", "keycode", "pressed",
                "button_index", "position", "action", "duration_ms", "mode",
@@ -1047,8 +1064,11 @@ JV op_input_sequence(const JV &params, int64_t request_id) {
   if (!root)
     return error_result("no root node");
 
-  int64_t timeout_ms =
-      max_at_frame * GDA_SEQUENCE_FRAME_BUDGET_MS + GDA_SEQUENCE_BASE_TIMEOUT_MS;
+  int64_t timeout_ms = 0;
+  if (!saturating_mul_add(max_at_frame, GDA_SEQUENCE_FRAME_BUDGET_MS,
+                          GDA_SEQUENCE_BASE_TIMEOUT_MS, &timeout_ms))
+    return error_result("input_sequence at_frame exceeds maximum of " +
+                        std::to_string(GDA_SEQUENCE_MAX_AT_FRAME));
   if (auto *tp = params.Find("timeout_ms")) {
     if (tp->IsInt() && tp->GetInt() > 0)
       timeout_ms = tp->GetInt();
