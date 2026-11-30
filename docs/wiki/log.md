@@ -6,6 +6,8 @@
 
 ## 2026-11-30
 
+- **0.3.7-dev 开发周期启动**：根 `VERSION` / `CLI_VERSION` 由 `0.3.6` 升为 `0.3.7-dev`，`cli/assets/skills.json` 由官方脚本重建（仅 `version` 与 `content_digest` 变化）；`build.md` / `modules/cli.md` / `modules/tools_ops_a.md` / `tool_surface_report.md` 的“当前版本”表述同步为开发版并更新 `timestamp`。`cmake --preset debug` 重新 configure 成功，`GDA_VERSION` 为 `0.3.7-dev`，守卫 ctest 12/12 通过。未打 tag / 推送 / 发布。详见 [changelog/2026-11-30-log.md](changelog/2026-11-30-log.md)。
+
 - **0.3.6 发布收口**：根 `VERSION` / `CLI_VERSION` 去 `-dev` 后缀为 `0.3.6`，`cli/assets/skills.json` 由官方脚本重建；新增发布说明 [release-notes/0.3.6.md](../release-notes/0.3.6.md)，汇总 CLI 原生控制面迁移、技能书单语化、可靠性修复与真实引擎 smoke 门禁。`build.md` / `modules/cli.md` / `modules/tools_ops_a.md` / `tool_surface_report.md` 的“当前正式版”表述与 `timestamp` 同步。本轮只更新本地版本与文档，发布动作另行执行。详见 [changelog/2026-11-30-log.md](changelog/2026-11-30-log.md)。
 
 ## 2026-11-25
