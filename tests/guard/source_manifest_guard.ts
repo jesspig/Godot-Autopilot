@@ -60,6 +60,8 @@ type ScanResult = {
   productionEntries: Set<string>;
   srcActual: Set<string>;
   l1Entries: Set<string>;
+  testEntries: Set<string>;
+  testActual: Set<string>;
   globExemptOps: Set<string>;
   reverseExempt: Set<string>;
   errors: string[];
@@ -75,6 +77,7 @@ type FixtureSpec = {
   production: string[];
   l1?: L1FixtureEntry[];
   files?: string[];
+  testFiles?: string[];
   raw?: Record<string, string>;
   omitManifest?: string;
   omitSrc?: boolean;
@@ -141,6 +144,8 @@ function scanRoot(root: string): ScanResult {
       productionEntries: new Set<string>(),
       srcActual: new Set<string>(),
       l1Entries: new Set<string>(),
+      testEntries: new Set<string>(),
+      testActual: new Set<string>(),
       globExemptOps: new Set<string>(),
       reverseExempt: new Set<string>(),
       errors: [`src directory is not a directory: ${toPosix(path.relative(root, srcRoot))}`],
@@ -200,11 +205,30 @@ function scanRoot(root: string): ScanResult {
     errors.push(`production source missing from L1 manifests: ${item}`);
   }
 
-  return { productionEntries, srcActual, l1Entries, globExemptOps, reverseExempt, errors };
+  const testEntries = new Set<string>();
+  for (const name of L1_MANIFESTS) {
+    for (const token of parseManifestTokens(path.join(root, "cmake", "sources", name))) {
+      if (token.startsWith("tests/")) testEntries.add(token);
+    }
+  }
+
+  const testRoot = path.join(root, "tests");
+  const testActual = new Set(
+    isDirectory(testRoot)
+      ? walkFiles(testRoot)
+          .filter((file) => file.endsWith(".cpp"))
+          .map((file) => relativeSource(root, file))
+      : [],
+  );
+  for (const item of [...testEntries].filter((item) => !testActual.has(item)).sort()) {
+    errors.push(`L1 manifests list non-existent test source: ${item}`);
+  }
+
+  return { productionEntries, srcActual, l1Entries, testEntries, testActual, globExemptOps, reverseExempt, errors };
 }
 
 function summary(result: ScanResult): string {
-  return `source-manifest-guard src/*.cpp=${result.srcActual.size}, production=${result.productionEntries.size}, L1=${result.l1Entries.size}, glob-covered ops=${result.globExemptOps.size}, L1-exempt=${result.reverseExempt.size}; bidirectional closure clean`;
+  return `source-manifest-guard src/*.cpp=${result.srcActual.size}, production=${result.productionEntries.size}, L1=${result.l1Entries.size}, tests=${result.testEntries.size}, glob-covered ops=${result.globExemptOps.size}, L1-exempt=${result.reverseExempt.size}; bidirectional closure clean`;
 }
 
 function report(result: ScanResult): number {
@@ -253,6 +277,7 @@ function writeFixture(root: string, spec: FixtureSpec): void {
     writeSample(root, path.join("cmake", "sources", name), content);
   }
   for (const file of spec.files ?? spec.production) writeSample(root, file, "");
+  for (const file of spec.testFiles ?? []) writeSample(root, file, "");
   if (spec.omitManifest) fs.rmSync(path.join(root, "cmake", "sources", spec.omitManifest));
   if (spec.omitSrc) fs.rmSync(path.join(root, "src"), { recursive: true, force: true });
 }
@@ -395,6 +420,38 @@ function runSelfTests(): number {
       spec: { production: ["src/core.cpp"], omitManifest: "api_unit_docs.cmake" },
       expectedErrors: [],
       expectedReadError: "api_unit_docs.cmake",
+    },
+    {
+      name: "tests token 存在",
+      spec: {
+        production: ["src/core.cpp"],
+        l1: [
+          {
+            file: "api_unit_contract.cmake",
+            variable: "GDA_UNIT_CONTRACT_SOURCES",
+            sources: ["src/core.cpp", "tests/boundary/sample_test.cpp"],
+          },
+        ],
+        testFiles: ["tests/boundary/sample_test.cpp"],
+      },
+      expectedErrors: [],
+    },
+    {
+      name: "tests token 幽灵",
+      spec: {
+        production: ["src/core.cpp"],
+        l1: [
+          {
+            file: "api_unit_contract.cmake",
+            variable: "GDA_UNIT_CONTRACT_SOURCES",
+            sources: ["src/core.cpp", "tests/boundary/deleted_test.cpp"],
+          },
+        ],
+        testFiles: ["tests/boundary/sample_test.cpp"],
+      },
+      expectedErrors: [
+        "L1 manifests list non-existent test source: tests/boundary/deleted_test.cpp",
+      ],
     },
     {
       name: "src 目录缺失",

@@ -219,6 +219,8 @@ add_test(NAME main_thread_guard
 # ── ctest 注册: 版本号一致性守卫（零依赖，读源码断言，全部版本钉与 VERSION 同值） ──
 add_test(NAME version_sync_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/version_sync_guard.ts")
+add_test(NAME version_sync_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/version_sync_guard.ts" --self-test)
 
 # ── ctest 注册: 测试源清单守卫（零依赖，读源码断言，无需构建产物） ──
 # 解析根 add_library 直列源与 cmake/sources/ 生产清单，断言显式登记并集 == src/ 全部 .cpp，
@@ -245,6 +247,8 @@ add_test(NAME tool_domain_guard
 
 add_test(NAME install_docs_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/install_docs_guard.ts")
+add_test(NAME install_docs_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/install_docs_guard.ts" --self-test)
 
 add_test(NAME zip_layout_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/zip_layout_guard.ts")
@@ -326,12 +330,14 @@ set_tests_properties(
     no_python_guard
     main_thread_guard
     version_sync_guard
+    version_sync_guard_self_test
     source_manifest_guard
     source_manifest_guard_self_test
     no_mcp_guard
     no_mcp_json_guard
     tool_domain_guard
     install_docs_guard
+    install_docs_guard_self_test
     zip_layout_guard
     migration_guard_self_test
     comment_guard_self_test
