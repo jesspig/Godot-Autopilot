@@ -7,7 +7,7 @@ tags:
   - 审计
   - 压缩
   - 别名
-timestamp: "2026-11-25T23:22:40+08:00"
+timestamp: "2026-11-30T12:12:19+08:00"
 resource: devtools/commands/tool-audit.ts
 ---
 
@@ -118,7 +118,7 @@ resource: devtools/commands/tool-audit.ts
 - 325 个生产别名不占 catalog、不进 `search_tools`，仅经 `call_tool` / `batch_execute` 解析到 canonical；结果顶层附加 `deprecated_alias`、`canonical_name`、`alias_removal_version`、`deprecated_since`。契约见 [tool_surface_conventions.md](tool_surface_conventions.md)。
 - 137 处 `ToolAlias{...}` 字面量与 15 个域 helper 构造（合计 152 处）全部设置 `deprecated_since = "0.4.0"`、`removal_version = "0.6.0"`；源码中这两个字段没有其它版本值。
 - 325 条别名定义中 8 条与实名工具重名（`create_render_decal`、`create_render_material`、`create_render_reflection_probe`、`create_render_shader`、`create_render_sky`、`get_particles_state`、`restart_particles`、`set_particles_params`），按“实名工具优先”在注册时移除；审计按定义数计 325，实际可解析别名为 317。
-- 根 `VERSION` 当前为正式版 0.3.5；窗口从 0.4.0 起算，至少保留两个 minor 版本到 0.6.0，到期前删除别名而不是恢复正式工具。
+- 根 `VERSION` 当前为正式版 0.3.6；窗口从 0.4.0 起算，至少保留两个 minor 版本到 0.6.0，到期前删除别名而不是恢复正式工具。
 - T-23 证据中的 `alias-matrix.json` 摘录为 319，与其 `catalog.json` 的 325 及当前 audit JSON 的 325 不一致；319 属旧摘录，以 audit JSON 的 325 为准。
 
 ## 副作用分布
@@ -146,7 +146,6 @@ catalog 口径（含元工具与 `system_status`）：
 
 - 注册期新增 `audit_destructive_declarations`（[register_all.cpp](../../src/tools/base/register_all.cpp)）：对名字/描述疑似破坏性却未声明 Destructive 的工具记 Warning 与 `destructive_declaration_audit` 监控，不增删 catalog 条目。
 - `call_tool` 增加线程本地递归深度上限 8（`kMaxCallToolDepth`）；对目标工具按 `effective_side_effect` 计算确认档，避免经 `call_tool` 间接绕过高风险确认。
-- 提示词导出期统一由 `prompts_detail::reject_if_exporting()` 拦截（[prompt_export_guard.hpp](../../src/prompts/prompt_export_guard.hpp)），覆盖 debugger 提示词与通用提示词入口；debugger 模板已改用 `get_debugger_stream`、`game_script`、`get_debug_info`、`get_game_state` 等 canonical 名，`tool-usage` 示例从 17 个工具扩到 19 个。
 - `build_csharp_assembly` 改为有界 deferred：先回 `__gda_wait` marker 再由等待入口解析结果，输出 digest 与错误行按上限截断。
 
 ## 搜索与测试结论
