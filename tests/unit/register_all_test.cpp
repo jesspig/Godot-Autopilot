@@ -146,6 +146,9 @@ TEST_F(NativeRegistrationFixture, SchemaStatisticsBaseline) {
   EXPECT_EQ(non_empty + empty, tools.size());
   EXPECT_GT(non_empty, empty);
   EXPECT_GT(empty, 0);
+  const auto registry = godot_autopilot::get_active_registry();
+  ASSERT_NE(registry, nullptr);
+  EXPECT_EQ(registry->alias_count(), baseline.expected_alias_count);
 }
 
 TEST_F(NativeRegistrationFixture, ReloadScriptSchemaExposesKeepStateOptional) {

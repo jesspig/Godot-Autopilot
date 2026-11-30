@@ -21,6 +21,7 @@
 #include "tools/base/register_all.hpp"
 #include "tools/base/tool_catalog.hpp"
 #include "tools/base/tool_registry.hpp"
+#include "support/tool_catalog_baseline.hpp"
 #include "util/bm25_index.hpp"
 
 namespace {
@@ -238,6 +239,14 @@ TEST_F(AliasCoverageTest, CapabilityMatrixAliasRowsResolveWithoutConflicts) {
   RecordProperty("alias_rows", std::to_string(alias_rows));
   EXPECT_GT(alias_rows, 0u)
       << "capability matrix exposes no alias rows to verify";
+  EXPECT_EQ(alias_rows, seen_aliases.size())
+      << "capability matrix alias row count disagrees with unique alias names";
+  EXPECT_LE(alias_rows, registry->alias_count())
+      << "capability matrix exposes aliases absent from the registry";
+  const gda_test::ToolCatalogBaseline &baseline =
+      gda_test::load_tool_catalog_baseline();
+  EXPECT_EQ(registry->alias_count(), baseline.expected_alias_count)
+      << "registered alias count drifted from the tool catalog baseline";
 }
 
 } // namespace

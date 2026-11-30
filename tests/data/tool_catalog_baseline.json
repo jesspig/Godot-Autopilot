@@ -133,7 +133,7 @@
     "GameRuntime": 7
   },
   "strict_redundant_count": 32,
-  "alias_count": 325,
+  "alias_count": 317,
   "alias_names": [
     "add_animation_machine_state",
     "add_audio_bus_effect",
