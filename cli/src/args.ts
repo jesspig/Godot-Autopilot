@@ -77,6 +77,7 @@ const STRING_FLAGS: Record<string, keyof GlobalOptions> = {
   "--id": "id",
   "--project": "project",
   "--timeout": "timeoutText",
+  "--protocol": "text",
   "--category": "category",
   "--tags": "tagsText",
   "--tag": "tag",
