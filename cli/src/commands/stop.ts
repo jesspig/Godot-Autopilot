@@ -3,7 +3,7 @@ import { CliError, ExitCode } from "../errors";
 import { err } from "../output";
 import { isAlive, processStartTime, stopDecision, stopForce, stopGraceful } from "../process";
 import { matchesProcessIdentity } from "../security-policy";
-import { endpointAlive } from "../probe";
+import { cachedEndpointAlive } from "../probe";
 import { findLiveByProject, withRegistryLock, type InstanceEntry } from "../registry";
 import { assertSingleSelector, parseTargetPort } from "../target";
 import { readRawEntries, readRawEntry } from "./registry-raw";
@@ -32,58 +32,35 @@ export function stopMethod(force: boolean | undefined, headless: boolean): "forc
   return force === true || headless ? "force" : "graceful";
 }
 
-export function parsedStartTime(text: string): number | null {
-  const parsed = Date.parse(text);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-export function identityMismatch(
-  entry: InstanceEntry,
-  observedStart: number | null,
-  endpointProbe: boolean | null,
-): boolean {
-  if (!isAlive(entry.pid)) return false;
-  const recordedStart = parsedStartTime(entry.startedAt);
-  if (recordedStart !== null && observedStart !== null) {
-    return !matchesProcessIdentity(
-      { pid: entry.pid, started_at: recordedStart },
-      { pid: entry.pid, started_at: observedStart },
-    );
-  }
-  return endpointProbe === false;
-}
-
 async function stop(positional: string[], opts: GlobalOptions): Promise<number> {
   const waitSec = parseWaitSec(opts.waitText, DEFAULT_STOP_WAIT_SEC);
   const entry = resolveTarget(positional, opts);
   const method = stopMethod(opts.force, entry.headless);
-  const alive = isAlive(entry.pid);
 
   const endpointPort = entry.instancePort ?? entry.port ?? null;
-  const endpointProbe = alive && typeof endpointPort === "number" && endpointPort > 0
-    ? await endpointAlive(endpointPort)
+  const endpointAlive = typeof endpointPort === "number" && endpointPort > 0
+    ? cachedEndpointAlive(endpointPort)
     : null;
-  const observedStart = alive ? processStartTime(entry.pid) : null;
-
-  if (alive && identityMismatch(entry, observedStart, endpointProbe)) {
-    throw new CliError(
-      ExitCode.Transport,
-      `instance ${entry.id} (pid ${entry.pid}) has no matching process identity; refusing to stop a stale registration`,
-      "Run 'gda list', select the current instance explicitly, or stop it manually.",
-    );
+  const recordedStart = Number(entry.startedAt);
+  if (entry.pid !== null && Number.isFinite(recordedStart) && recordedStart > 0) {
+    const observedStart = processStartTime(entry.pid);
+    if (observedStart !== null &&
+        !matchesProcessIdentity(
+          { pid: entry.pid, started_at: recordedStart },
+          { pid: entry.pid, started_at: observedStart },
+        )) {
+      throw new CliError(
+        ExitCode.Transport,
+        `instance ${entry.id} (pid ${entry.pid}) no longer matches its recorded start time; refusing to stop a reused pid`,
+        "Run 'gda list' and select the current instance explicitly.",
+      );
+    }
   }
-  if (alive && observedStart === null && endpointProbe !== true && opts.forceAny !== true) {
-    throw new CliError(
-      ExitCode.ConfirmationRequired,
-      `instance ${entry.id} (pid ${entry.pid}) has no process identity evidence; refusing to signal it without --force-any`,
-      "Confirm the pid manually, then rerun with --force-any, or stop it manually.",
-    );
+  const decision = stopDecision(isAlive(entry.pid), endpointPort, endpointAlive);
+  if (decision.identityWarning) {
+    err(`instance ${entry.id} (pid ${entry.pid}) endpoint on port ${endpointPort} did not confirm identity; falling back to pid-based stop`);
   }
-  if (endpointProbe === false) {
-    err(`instance ${entry.id} (pid ${entry.pid}) endpoint on port ${endpointPort} did not confirm identity; using process creation time as identity evidence`);
-  }
-
-  if (alive) {
+  if (decision.stop) {
     if (method === "force") {
       stopForce(entry.pid);
     } else {

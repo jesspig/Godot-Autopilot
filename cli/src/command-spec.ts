@@ -218,7 +218,6 @@ export const COMMAND_SPECS: ReadonlyArray<CommandSpec> = [
       stringFlag("--port", "Target connection port"),
       stringFlag("--project", "Target project directory"),
       boolFlag("--force-stop", "Force-stop the process", ["--wait"]),
-      boolFlag("--force-any", "Confirm stopping without verifiable identity"),
       stringFlag("--wait", "Stop wait in seconds", ["--force-stop"]),
       stringFlag("--socket", "Target native IPC socket"),
     ],

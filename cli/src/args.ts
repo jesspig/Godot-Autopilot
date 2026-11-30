@@ -32,7 +32,6 @@ export interface GlobalOptions {
   noImport?: boolean;
   force?: boolean;
   forceStop?: boolean;
-  forceAny?: boolean;
   forceClear?: boolean;
   forceInstall?: boolean;
   probe?: string;
@@ -121,7 +120,6 @@ const BOOLEAN_FLAGS: Record<string, keyof GlobalOptions> = {
   "--play": "play",
   "--no-import": "noImport",
   "--force-stop": "force",
-  "--force-any": "forceAny",
   "--force-clear": "force",
   "--force-install": "force",
   "--all-projects": "all",
