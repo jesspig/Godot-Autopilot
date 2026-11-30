@@ -64,6 +64,28 @@ namespace godot_autopilot {
 namespace runtime {
 namespace game_bridge {
 
+namespace {
+
+struct ResponseBinding {
+  std::string op;
+  bool is_cancel = false;
+};
+
+std::mutex g_response_binding_mtx;
+std::unordered_map<int64_t, ResponseBinding> g_response_bindings;
+
+void record_response_binding(int64_t request_id, const std::string &op,
+                             bool is_cancel) {
+  if (request_id == 0)
+    return;
+  std::lock_guard<std::mutex> lock(g_response_binding_mtx);
+  if (g_response_bindings.size() > 512)
+    g_response_bindings.clear();
+  g_response_bindings[request_id] = ResponseBinding{op, is_cancel};
+}
+
+} // namespace
+
 JV error_result(const std::string &message) {
   JV r(JV::object_tag);
   r["error"] = JV(message);
@@ -2107,6 +2129,13 @@ public:
       if (op_p->IsString())
         op = op_p->GetString();
     }
+    bool is_cancel = false;
+    if (auto *cancel_p = request.Find(GDA_FIELD_IS_CANCEL)) {
+      if (cancel_p->IsBool())
+        is_cancel = cancel_p->GetBool();
+    }
+    record_response_binding(request_id, op, is_cancel);
+
     JV params(JV::object_tag);
     if (auto *params_p = request.Find(GDA_FIELD_PARAMS)) {
       if (params_p->IsObject())
@@ -2553,6 +2582,16 @@ JV op_get_errors_grouped(int64_t group_limit) {
 
 void send_response(int64_t request_id, JV body) {
   body[GDA_FIELD_REQUEST_ID] = JV(request_id);
+  {
+    std::lock_guard<std::mutex> lock(g_response_binding_mtx);
+    auto it = g_response_bindings.find(request_id);
+    if (it != g_response_bindings.end()) {
+      if (!body.Contains(GDA_FIELD_OP))
+        body[GDA_FIELD_OP] = JV(it->second.op);
+      if (it->second.is_cancel && !body.Contains(GDA_FIELD_IS_CANCEL))
+        body[GDA_FIELD_IS_CANCEL] = JV(true);
+    }
+  }
   std::string serialized = body.Dump();
   if (serialized.size() > GDA_MAX_JSON_RESPONSE_BYTES) {
     body = error_result("JSON response exceeds the response limit of " +
