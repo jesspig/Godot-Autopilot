@@ -156,7 +156,7 @@ async function actionDeploy(): Promise<void> {
     presetName === "Release" &&
     !unwrap(
       await promptConfirm({
-        message: `Release 部署前会清理 ${path.basename(projectDir)} 的 .godot 与 addons，继续？`,
+        message: `Release 部署会替换 ${path.basename(projectDir)} 的 addons/godot-autopilot，旧版本保留为备份，继续？`,
         initialValue: false,
       }),
     )

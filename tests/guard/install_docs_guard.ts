@@ -7,6 +7,7 @@ import { ROOT, decodeUtf8Strict, readBytes } from "./guard_support";
 const INSTALL_PATH = path.join(ROOT, "INSTALL.md");
 const SHELL_PATH = path.join(ROOT, "scripts", "install.sh");
 const POWERSHELL_PATH = path.join(ROOT, "scripts", "install.ps1");
+const TUI_PATH = path.join(ROOT, "devtools", "tui.ts");
 
 type Contract = {
   shellFlags: Set<string>;
@@ -22,6 +23,10 @@ type Contract = {
   documentMentionsNoElevation: boolean;
   documentMentionsLoopback: boolean;
   documentMentionsUserDirs: boolean;
+  documentManualPluginChecksum: boolean;
+  shellMissingManifestFails: boolean;
+  powershellMissingManifestFails: boolean;
+  tuiDeployReplacesAddon: boolean;
 };
 
 function readText(file: string): string | null {
@@ -60,6 +65,7 @@ function contract(root: string): Contract {
   const install = readText(path.join(root, "INSTALL.md")) ?? "";
   const shell = readText(path.join(root, "scripts", "install.sh")) ?? "";
   const powershell = readText(path.join(root, "scripts", "install.ps1")) ?? "";
+  const tui = readText(path.join(root, "devtools", "tui.ts")) ?? "";
   const docLower = install.toLowerCase();
   return {
     shellFlags: flagsFromShell(shell),
@@ -76,6 +82,15 @@ function contract(root: string): Contract {
       docLower.includes("never use `sudo`") || docLower.includes("administrator rights"),
     documentMentionsLoopback: docLower.includes("loopback"),
     documentMentionsUserDirs: docLower.includes("~/.agents/skills"),
+    documentManualPluginChecksum:
+      install.includes("grep '  addons.zip$' sha256sums.txt | sha256sum -c -") &&
+      install.includes("Get-FileHash addons.zip -Algorithm SHA256"),
+    shellMissingManifestFails: /if \[ ! -f "\$sums" \]; then\s*fail "checksum file missing/.test(shell),
+    powershellMissingManifestFails: /if \(-not \(Test-Path \$Sums\)\) \{\s*throw "checksum file missing/.test(powershell),
+    tuiDeployReplacesAddon:
+      tui.includes("addons/godot-autopilot") &&
+      tui.includes("旧版本保留为备份") &&
+      !/\.godot 与 addons/.test(tui),
   };
 }
 
@@ -98,6 +113,10 @@ const requiredDocument = ["--skip-checksum"];
   if (!data.documentMentionsNoElevation) errors.push("INSTALL.md omits the no-elevation rule");
   if (!data.documentMentionsLoopback) errors.push("INSTALL.md omits the loopback rule");
   if (!data.documentMentionsUserDirs) errors.push("INSTALL.md omits user-directory install paths");
+  if (!data.documentManualPluginChecksum) errors.push("INSTALL.md manual plugin path omits checksum verification");
+  if (!data.shellMissingManifestFails) errors.push("install.sh must fail when the checksum manifest is missing");
+  if (!data.powershellMissingManifestFails) errors.push("install.ps1 must fail when the checksum manifest is missing");
+  if (!data.tuiDeployReplacesAddon) errors.push("devtools/tui.ts Release deploy prompt must describe addon replacement with backup");
   for (const [label, file] of [
     ["install.sh", SHELL_PATH],
     ["install.ps1", POWERSHELL_PATH],
@@ -115,41 +134,56 @@ function runSelfTests(): number {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "gda-install-docs-"));
   try {
     fs.mkdirSync(path.join(temp, "scripts"), { recursive: true });
+    fs.mkdirSync(path.join(temp, "devtools"), { recursive: true });
     const goodShell = [
       "NO_VERIFY=0", "NO_PLUGIN=0",
       "case \"$1\" in",
       "  --project) shift ;;", "  --skills) shift ;;", "  --skills-project) shift ;;",
       "  --no-plugin) shift ;;", "  --skip-checksum) shift ;;", "  --dry-run) shift ;;",
-      "esac", "",
+      "esac",
+      "if [ ! -f \"$sums\" ]; then", "  fail \"checksum file missing: $sums\"", "fi", "",
     ].join("\n");
     const goodPowershell = [
       "param(", "  [string]$Project = \"\",", "  [switch]$Skills,", "  [switch]$SkillsProject,",
-      "  [switch]$NoPlugin,", "  [switch]$SkipChecksum,", "  [switch]$DryRun", ")", "",
+      "  [switch]$NoPlugin,", "  [switch]$SkipChecksum,", "  [switch]$DryRun", ")",
+      "function Assert-Checksum([string]$File, [string]$Sums) {",
+      "  if (-not (Test-Path $Sums)) {", "    throw \"checksum file missing: $Sums\"", "  }", "}", "",
     ].join("\n");
     const goodDocument = [
       "Use `--project` `--skills` `--skills-project` `--skip-checksum`.",
       "Never use sudo or administrator rights. Keep the port on loopback only.",
-      "Install into ~/.agents/skills and verify sha256sums.txt.", "",
+      "Install into ~/.agents/skills and verify sha256sums.txt.",
+      "grep '  addons.zip$' sha256sums.txt | sha256sum -c -",
+      "$expected = (Get-FileHash addons.zip -Algorithm SHA256).Hash.ToLower()", "",
+    ].join("\n");
+    const goodTui = [
+      "message: `Release 部署会替换 addons/godot-autopilot，旧版本保留为备份，继续？`,", "",
     ].join("\n");
     fs.writeFileSync(path.join(temp, "scripts", "install.sh"), goodShell, "utf8");
     fs.writeFileSync(path.join(temp, "scripts", "install.ps1"), goodPowershell, "utf8");
     fs.writeFileSync(path.join(temp, "INSTALL.md"), goodDocument, "utf8");
+    fs.writeFileSync(path.join(temp, "devtools", "tui.ts"), goodTui, "utf8");
     const baseline = check(temp);
     if (baseline.length > 0) {
       for (const item of baseline) console.error(`self-test FAIL: baseline: ${item}`);
       return 1;
     }
-    const badCases: Array<[string, string, string, string]> = [
-      ["missing shell flag", goodShell.replace("--skip-checksum", "--unknown"), goodPowershell, goodDocument],
-      ["skip by default", goodShell.replace("NO_VERIFY=0", "NO_VERIFY=1"), goodPowershell, goodDocument],
-      ["elevation", goodShell + "\nsudo cp x y\n", goodPowershell, goodDocument],
-      ["doc missing flag", goodShell, goodPowershell, goodDocument.replace("--skip-checksum", "")],
-      ["doc allows non-loopback", goodShell, goodPowershell, goodDocument.replace("loopback only", "a public address")],
+    const badCases: Array<[string, string, string, string, string]> = [
+      ["missing shell flag", goodShell.replace("--skip-checksum", "--unknown"), goodPowershell, goodDocument, goodTui],
+      ["skip by default", goodShell.replace("NO_VERIFY=0", "NO_VERIFY=1"), goodPowershell, goodDocument, goodTui],
+      ["elevation", goodShell + "\nsudo cp x y\n", goodPowershell, goodDocument, goodTui],
+      ["doc missing flag", goodShell, goodPowershell, goodDocument.replace("--skip-checksum", ""), goodTui],
+      ["doc allows non-loopback", goodShell, goodPowershell, goodDocument.replace("loopback only", "a public address"), goodTui],
+      ["doc missing manual checksum", goodShell, goodPowershell, goodDocument.replace("sha256sum -c -", "true"), goodTui],
+      ["shell allows missing manifest", goodShell.replace("fail \"checksum file missing", "return 0 #"), goodPowershell, goodDocument, goodTui],
+      ["powershell allows missing manifest", goodShell, goodPowershell.replace("throw \"checksum file missing", "Write-Warning \"skipping\" #"), goodDocument, goodTui],
+      ["tui still claims cleanup", goodShell, goodPowershell, goodDocument, goodTui.replace("旧版本保留为备份", "清理 .godot")],
     ];
-    for (const [name, shellText, powershellText, docText] of badCases) {
+    for (const [name, shellText, powershellText, docText, tuiText] of badCases) {
       fs.writeFileSync(path.join(temp, "scripts", "install.sh"), shellText, "utf8");
       fs.writeFileSync(path.join(temp, "scripts", "install.ps1"), powershellText, "utf8");
       fs.writeFileSync(path.join(temp, "INSTALL.md"), docText, "utf8");
+      fs.writeFileSync(path.join(temp, "devtools", "tui.ts"), tuiText, "utf8");
       const errors = check(temp);
       if (errors.length === 0) {
         console.error(`self-test FAIL: ${name}: no violation detected`);
@@ -171,7 +205,7 @@ function main(): number {
     console.error("usage: install_docs_guard.ts [--self-test]");
     return 2;
   }
-  for (const file of [INSTALL_PATH, SHELL_PATH, POWERSHELL_PATH]) {
+  for (const file of [INSTALL_PATH, SHELL_PATH, POWERSHELL_PATH, TUI_PATH]) {
     if (!fs.existsSync(file)) {
       console.error(`install-docs-guard: missing ${path.relative(ROOT, file)}`);
       return 2;

@@ -83,7 +83,6 @@ function Write-UpdateManifest([string]$File) {
 
 function Assert-Checksum([string]$File, [string]$Sums) {
   if (-not (Test-Path $Sums)) {
-    if ($SkipChecksum) { Write-Warning "checksum file missing; skipping checksum"; return }
     throw "checksum file missing: $Sums"
   }
   $line = Get-Content $Sums | Where-Object {
@@ -187,10 +186,7 @@ if ($Archive -ne "") {
       Invoke-WebRequest -Uri $sumsUrl -OutFile $sumsPath -UseBasicParsing -TimeoutSec 30
       $sumsReady = $true
     } catch {
-      if (-not $SkipChecksum) {
-        throw "cannot download $sumsUrl; pass -SkipChecksum to install without verification"
-      }
-      Write-Warning "checksum unavailable; skipping checksum"
+      throw "cannot download $sumsUrl; checksum manifest is required"
     }
     if ($sumsReady) {
       Assert-Checksum $assetPath $sumsPath
