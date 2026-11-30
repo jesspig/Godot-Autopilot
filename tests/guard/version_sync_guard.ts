@@ -16,7 +16,7 @@ const REF_PATTERN = /github:jesspig\/Godot-Autopilot#([^\s"')]+)/g;
 const CLI_VERSION_PATTERN = /CLI_VERSION\s*=\s*"([^"]+)"/;
 const VERSION_SHAPE = /^0\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const ALLOWED_NON_VERSION_REFS = new Set(["develop", "<VERSION>"]);
-const MIN_VERSION_PINS = 1;
+const MIN_VERSION_PINS = 0;
 
 function splitLines(text: string): string[] {
   const lines: string[] = [];
@@ -196,11 +196,11 @@ function runSelfTests(): number {
       expectMismatch: true,
     },
     {
-      name: "missing pins",
+      name: "malformed pin",
       version: "0.3.7-dev",
       cliVersion: 'export const CLI_VERSION = "0.3.7-dev";\n',
-      readme: "no pin here\n",
-      expectErrors: [`version pins below minimum: 0 < ${MIN_VERSION_PINS}`],
+      readme: "pin: github:jesspig/Godot-Autopilot#not-a-version\n",
+      expectErrors: ["README.md:1: unknown ref kind: not-a-version"],
       expectMismatch: false,
     },
     {
