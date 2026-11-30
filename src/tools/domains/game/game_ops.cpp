@@ -120,6 +120,19 @@ constexpr int64_t EVAL_ASSERT_MAX_CHARS = 1024;
 constexpr size_t SEQUENCE_MAX_ITEMS = 256;
 constexpr int64_t SEQUENCE_FRAME_BUDGET_MS = 33;
 constexpr int64_t SEQUENCE_BASE_TIMEOUT_MS = 2000;
+constexpr int64_t SEQUENCE_MAX_AT_FRAME =
+    GDA_MAX_TIMEOUT_MS / SEQUENCE_FRAME_BUDGET_MS < 256 * 1000
+        ? GDA_MAX_TIMEOUT_MS / SEQUENCE_FRAME_BUDGET_MS
+        : 256 * 1000;
+
+bool saturating_mul_add(int64_t value, int64_t multiplier, int64_t addend,
+                        int64_t *out) {
+  if (value < 0 || multiplier <= 0 || addend < 0 ||
+      value > (std::numeric_limits<int64_t>::max() - addend) / multiplier)
+    return false;
+  *out = value * multiplier + addend;
+  return true;
+}
 
 constexpr const char *SEQUENCE_ITEM_KINDS[] = {
     "key", "mouse_button", "mouse_motion", "wheel", "action",
@@ -510,9 +523,11 @@ godot_autopilot::util::JsonValue handle_sequence_game_inputs(const godot_autopil
                         "(key|mouse_button|mouse_motion|wheel|action)");
     }
     auto *frame_p = item.Find("at_frame");
-    if (!frame_p || !frame_p->IsInt() || frame_p->GetInt() < 0) {
-      return error_json("each inputs item requires at_frame (non-negative "
-                        "integer physics frame offset)");
+    if (!frame_p || !frame_p->IsInt() || frame_p->GetInt() < 0 ||
+        frame_p->GetInt() > SEQUENCE_MAX_AT_FRAME) {
+      return error_json("each inputs item requires at_frame between 0 and " +
+                        std::to_string(SEQUENCE_MAX_AT_FRAME) +
+                        " (physics frame offset)");
     }
     if (frame_p->GetInt() > max_at_frame)
       max_at_frame = frame_p->GetInt();
@@ -527,8 +542,10 @@ godot_autopilot::util::JsonValue handle_sequence_game_inputs(const godot_autopil
       tp && tp->IsInt() && tp->GetInt() > 0) {
     timeout = tp->GetInt();
   } else {
-    timeout =
-        max_at_frame * SEQUENCE_FRAME_BUDGET_MS + SEQUENCE_BASE_TIMEOUT_MS;
+    if (!saturating_mul_add(max_at_frame, SEQUENCE_FRAME_BUDGET_MS,
+                            SEQUENCE_BASE_TIMEOUT_MS, &timeout))
+      return error_json("each inputs item at_frame exceeds maximum of " +
+                        std::to_string(SEQUENCE_MAX_AT_FRAME));
   }
   if (timeout > GDA_MAX_GAME_OP_TIMEOUT_MS)
     timeout = GDA_MAX_GAME_OP_TIMEOUT_MS;
