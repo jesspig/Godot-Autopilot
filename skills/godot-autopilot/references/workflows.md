@@ -28,12 +28,12 @@ what it does before starting it.
 
 ```bash
 gda tool batch --args-file <path>
-gda shell run '<command>' --timeout <sec>
+echo '{"type":"argv","id":"wf-1","argv":["godot","--version"]}' | gda shell --protocol ndjson --confirm --timeout <sec>
 ```
 
-A batch runs several tool calls in one process; shell runs a shell command and
-is high risk. Confirm each high-risk item in a batch individually rather than
-bulk-confirming.
+A batch runs several tool calls in one process; shell executes an argv array
+(with no shell interpretation) and is high risk. Confirm each high-risk item
+in a batch individually rather than bulk-confirming.
 
 ## 操作：任务管理
 
