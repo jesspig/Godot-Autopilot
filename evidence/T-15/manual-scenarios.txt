@@ -1,0 +1,5 @@
+PID=39996 OBSERVED=1796123692056
+STALE_EXIT=4 STALE_ERR=[gda] instance p39996 (pid 39996) cannot confirm process identity; refusing to signal it without --force-any
+[gda] suggestion: Run 'gda list', confirm the pid manually, or rerun with --force-any. ALIVE=true REGISTRY=true
+FORCE_ANY_EXIT=0 ALIVE=false
+NORMAL_EXIT=0 ALIVE=false
