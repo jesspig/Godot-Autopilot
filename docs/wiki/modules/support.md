@@ -1,17 +1,13 @@
 ---
 type: 模块文档
 title: 支撑模块
-description: 提示词、资源面、编辑器 UI 与通用工具库实现细节
+description: 编辑器 UI、技能书与通用工具库实现细节
 tags:
   - 模块
-  - 提示词
-  - 资源
   - UI
   - 工具库
-timestamp: "2026-11-23T17:28:29+08:00"
+timestamp: "2026-12-01T13:14:30+08:00"
 resource:
-  - src/prompts/
-  - src/resources/
   - src/ui/
   - src/util/
 ---
@@ -19,94 +15,21 @@ resource:
 > **0.3.2 已移除**：`McpConfigDock`、`client_config_gen`、授权开关、端口 Apply/Pin、Copy API、旧数据导入入口与面板技能生成均已删除；仅保留 `GdaLogDock`。连接由 Agent 根据 `gda status --format json` 的连接记录确认，无需客户端配置。
 
 
-# 支撑模块（src/prompts/、src/resources/、src/ui/、src/util/）
+# 支撑模块（src/ui/、src/util/）
 
-> 审计日期：2026-11-23（提示词按权威代码修正工具名漂移，调试器提示词纳入导出期拦截；技能资源 1 张入口卡 + 9 篇 references / 12 资源口径见 [skills.md](skills.md)）
+> 审计日期：2026-12-01（提示词与资源面已下线，见 [release-notes/0.3.6.md](../../release-notes/0.3.6.md)；技能书以 [skills.md](skills.md) 为权威页）
 
 ## 模块简介
 
-这四组文件不直接产生领域工具，而是为 CLI 控制面与编辑器体验提供支撑：
+下列模块不直接产生领域工具，而是为编辑器体验、技能书与工具层提供支撑：
 
-- **Prompts**：提供 12 个 prompt 模板（7 通用 + 5 调试）供 `gda prompts` 调用，均经 `server.RegisterPrompt` 注册；回调入口统一经 `prompts_detail::reject_if_exporting()` 做导出期拦截。
-- **Resources**：提供 15 个引擎/调试侧资源 URI（8 引擎侧 + 7 调试捕获侧）+ **12 个 skills 资源**，均为 `godot://` 前缀。skills 组含 `godot://skills` 目录、`godot://skills/<name>` 与 `godot://skills/<name>/<file>`，按 1 张入口卡 + 9 篇 references 动态注册为 1 目录 + 1 技能 + 10 文件 = 12 个资源，经 CLI 可发现可读；单文件 MIME 按扩展名（`.md` 为 `text/markdown`），目录清单为 `application/json`。
 - **UI**：底部日志面板（`GdaLogDock`）；右侧 `McpConfigDock` 已于 0.3.2 移除。
 - **Util**：与工具层共享的纯工具件——Variant↔JSON 互转、BM25 检索、错误 JSON 构造、写后读回校验、场景路径解析、JSON 数值/几何/RID 辅助、进程内 RID 注册表、类型提示推断、GDScript 包装流水线、截图内容交付、Agent Skills 文档生成。
 
-## Prompts（12 个，均经 RegisterPrompt 注册）
-
-### 职责表
-
-| 注册函数 | 文件 | 数量 | 内容生成方式 |
-|---|---|---|---|
-| `register_all_prompts(server, queue)` | `prompt_handlers.cpp` + 7 个 `prompt_*.cpp/hpp` | 7 | 内容函数经 `queue.submit()` 在主线程执行（`prompt_handlers.cpp:28-113`） |
-| `register_debugger_prompts(server)` | `debugger_prompts.cpp/hpp` + `prompt_export_guard.hpp` | 5 | 纯文本模板直接同步构造（不触碰 Godot API，不经 queue）；各回调先经 `reject_if_exporting()` 拦截导出期调用 |
-
-所有 prompt 返回单条 `role=assistant` 的 `TextContent` 消息（两处 `make_result` 实现相同）。通用组经 `run_prompt_task()`、调试组在各回调入口调用 `prompts_detail::reject_if_exporting()`——导出期（`ExportGuard::is_exporting()`）抛 `ToolArgError(dispatch::export_blocked_error_text())`。注册后各写一条 `Prompts` 类别日志："7 prompt templates registered" / "Registered debugger prompts: 5 templates"。
-
-### 通用 prompt 名单（register_all_prompts）
-
-| 注册名 | 描述（注册时） | 内容来源函数 | 正文要点 |
-|---|---|---|---|
-| `create-3d-scene` | Guide to create a basic 3D scene with camera, lighting, and a test object | `prompt_create_3d_scene()` | 分步：Node3D 根 → Camera3D → DirectionalLight3D → 环境/测试对象，各步附 `create_scene_node`/`property_set` JSON 示例 |
-| `setup-character` | Guide to set up a 3D character controller with CharacterBody3D, collision, and movement script | `prompt_setup_character()` | CharacterBody3D + CollisionShape3D + CapsuleShape3D + `create_script`/`attach_script_to_node`（参数为 `node_path`），附完整 player.gd 模板 |
-| `debug-physics` | Guide to use physics debugging tools including ray casts, shape casts, and performance monitors | `prompt_debug_physics()` | 统一走 `physics_query`（`dimension`=2/3、`mode`=intersect_ray/shape/point）、`set_debug_visuals`（`action`=collision/navigation）、`get_debug_info`（`action`=monitors） |
-| `setup-input-map` | Guide to configure input actions in Project Settings and test them | `prompt_setup_input_map()` | 经 `call_tool` 调 `update_project_settings`（`action`=set/save）、`set_input_map_action`（`action`=set，events 带 `class`）、`get_input_state`、`input_action`、`game_input` |
-| `setup-gui` | Guide to create a simple GUI with CanvasLayer, containers, buttons, and labels | `prompt_setup_gui()` | CanvasLayer → VBoxContainer → 标签/按钮 + 信号连接示例 |
-| `tool-usage` | Usage examples for the 19 most commonly used CLI tools with JSON input/output and gotchas | `prompt_tool_usage()` | 实际含 **19 个**工具章节，注册描述已对齐为 19；示例统一走合并入口（`resource_create`/`resource_save`/`editor_scene_control`/`set_input_map_action`/`node_group`/`set_tilemap_cells` 等） |
-| `keycode-reference` | Godot keycode reference for InputEventKey and Variant type JSON mapping for property operations | `prompt_keycode_reference()` | ASCII 键码表、按 Godot 权威 `Key` 枚举重写的特殊键表（`KEY_SPECIAL=4194304` 基值，如 `KEY_ENTER=4194309`、`KEY_SHIFT=4194325`、`KEY_META=4194327`，含小键盘段）、`set_input_map_action`（action=set）的 events JSON、Variant→JSON 映射表 |
-
-### 调试 prompt 名单（register_debugger_prompts，可带可选参数，均做导出期拦截）
-
-| 注册名 | 描述 | 支持参数 | 正文引导使用的工具 |
-|---|---|---|---|
-| `debug-analyze-error` | Analyze a runtime error with full context | `error_text`（追加到文末） | `get_debugger_stream`（`action`=errors/log，`source`=game/editor） |
-| `debug-analyze-breakpoint` | Analyze the current breakpoint context: stack trace, scene tree, and variable state | 无 | `game_script`（`action`=execute、`script_action`=script）、`get_game_log_entries`、`get_debugger_scene_tree`、`get_debugger_stream`（`action`=session） |
-| `debug-review-output` | Review the game's output log for issues | `since`（追加到文末） | `get_debugger_stream`（`action`=log/output，`source`=editor/game） |
-| `debug-review-performance` | Review performance monitor data to identify bottlenecks | 无 | `get_debug_info`（`action`=monitors）、`get_game_state`（`action`=status） |
-| `debug-session-status` | Quick summary of the current debug session state | 无 | `get_debugger_stream`（`action`=session/errors）、`game_script`、`get_game_log_entries` |
-
-## Resources（15 个引擎/调试侧 URI + skills 资源组，均经 RegisterResource/RegisterResourceTemplate 注册）
-
-### 职责表
-
-| 组件 | 文件 | 数量 | 注册方式 | MIME | 执行方式 |
-|---|---|---|---|---|---|
-| `register_all_resources(server, queue)` | `resource_handlers.cpp/hpp` | 8（5 静态 + 3 模板：`scene-node`/`filesystem-path`/`editor-setting`） | `godot://` URI，`application/json` | 每个 handler 经 `dispatch::run_bounded_on_main_thread`（预算 `GDA_DISPATCH_WAIT_DEFAULT_MS`）在主线程执行；3 个模板经 `util::resource_template_value` 校验必需的 path/key 变量，`filesystem-path` 另经 `util::normalize_resource_uri_path` 规范化 |
-| `register_debugger_resources(server, queue)` | `debugger_resources.cpp/hpp` | 7（全静态） | `godot://` URI，`text/plain` | 每个 handler 经 `dispatch::run_bounded_on_main_thread` 在主线程执行，`debugger-session` 的 Godot debugger 查询也在主线程执行 |
-| `register_skill_resources(server)` | `resource_handlers.cpp` + `skill_resources.hpp`（URI 解析，header-only） | 12（1 目录 + 1 技能 + 10 文件） | `godot://skills…` URI，目录为 `application/json`、单文件按扩展名 | 读构建期内嵌的技能内容（`embedded_skills()`），不触碰 Godot API |
-
-**注意：`resource_handlers` 不是"扩展名注册表"**——它注册的是资源面（URI 分发），而非 Godot 资源扩展名映射；扩展名/类型相关逻辑在 `tools/resource_ops` 侧。
-
-**trace 上下文传递**：两组 handler 在提交主线程前调用 `tools::capture_trace_context()`，主线程 lambda 内用 `ScopedTraceContext` 恢复，使资源读取归入发起方 trace；上下文为纯 std 线程局部变量，不触碰 Godot API。资源读取成功发 `monitor::data_flow("resource_read", bytes, {uri, request_id})`、失败发 `monitor::error_event`；调试资源注册发 `monitor::lifecycle`。
-
-### resource_handlers 名单（application/json）
-
-| 名称 | URI | 输出要点 |
-|---|---|---|
-| `engine-version` | `godot://engine/version` | `Engine::get_version_info()` 经 `VariantJson::serialize` |
-| `scene-tree` | `godot://scene/tree` | 编辑场景树：`name`/`class`/`path`（相对根前缀）/`children` 递归 |
-| `scene-node`（模板） | `godot://scene/{path}` | 节点详情：属性（跳过 INTERNAL/GROUP/CATEGORY/SUBGROUP usage）、`groups`、`script`（class+path）、子节点摘要 |
-| `filesystem-tree` | `godot://filesystem/tree` | `EditorFileSystemDirectory` 树：`subdirs`/`files`（name/path/type） |
-| `filesystem-path`（模板） | `godot://filesystem/{path}` | 目录列出或单文件信息；`normalize_resource_uri_path` 归一反斜杠、剥 `res://` 前缀、消解 `.`/`..`，越界或空路径报 `InvalidParams`；内部直接用规范化后的 `res://` 路径查 `EditorFileSystem` |
-| `editor-selection` | `godot://editor/selection` | 选中节点数组（name/class/相对 path）；无选择则 `[]` |
-| `editor-setting`（模板） | `godot://editor/settings/{key}` | 单键编辑器设置值 |
-| `log-recent` | `godot://log/recent` | `LogSystem` 最近 50 条：`level`/`category`/`message`/`timestamp`（ISO8601） |
-
-错误统一为 JSON 对象 `{"error": "消息"}`（本文件内 `set_error`，与 `error_util::error_json` 同构）；3 个模板的 path/key 变量缺失或路径非法则直接抛 `ToolArgError("missing/invalid template variable: path|key")`。
-
-### debugger_resources 名单（text/plain）
-
-| 名称 | URI | 数据来源（limit） |
-|---|---|---|
-| `editor-output-log` | `godot://editor/output-log` | `capture_get_log_text(200)` |
-| `debugger-errors` | `godot://debugger/errors` | `capture_get_errors_text(50)` |
-| `debugger-output` | `godot://debugger/output` | `capture_get_game_output_text(200)` |
-| `debugger-stack-dump` | `godot://debugger/stack-dump` | `capture_get_stack_dump_text()` |
-| `debugger-scene-tree` | `godot://debugger/scene-tree` | `capture_get_scene_tree_text()` |
-| `debugger-monitors` | `godot://debugger/monitors` | `capture_get_monitors_text(5)` |
-| `debugger-session` | `godot://debugger/session` | `capture_get_session_info_text()` |
+> 提示词与资源协议面已下线，当前仅保留工具调用单一入口；历史背景见 [release-notes/0.3.6.md](../../release-notes/0.3.6.md)。
 
 ## UI
+
 
 ### GdaLogDock（`gda_log_dock.cpp/hpp`）
 
@@ -357,12 +280,6 @@ GDScript 包装流水线共享件（`code_execute`、`execute_script`、游戏�
 
 | 文档 | 声称 | 代码事实 | 判定 |
 |---|---|---|---|
-| prompt_handlers.cpp 的 tool-usage 注册描述 | "Usage examples for the **19** most commonly used MCP tools" | `prompt_tool_usage.cpp` 正文含 19 个工具章节，注册描述已同步为 19 | 已修复 ✓ |
-| prompt_setup_input_map.cpp / prompt_keycode_reference.cpp 的 Enter 键码 | 两处均为 `KEY_ENTER=4194309` | 特殊键表按 Godot 权威 `Key` 枚举重写（如 `KEY_SHIFT=4194325`、`KEY_META=4194327`、`KEY_F1=4194332`），原 4194310/4194312 冲突值已消除 | 已修复 ✓ |
-| `prompt_keycode_reference.cpp` 映射表 | （原）`Rid → number`、`PackedByteArray → string (base64)` | 09-13 已修复：RID → `{"id": number}` 对象（行 159）、PackedByteArray → 数字数组（行 162），与 `variant_json.cpp` 实现一致 | 已修复 ✓ |
-| AGENTS.md（架构） | "所有 Godot API 调用必须通过队列执行" | `debugger_resources` 与 `resource_handlers` 已统一经 `dispatch::run_bounded_on_main_thread`（带预算的队列等待）执行，`debugger-session` 的 Godot debugger 查询也在主线程 | 已与代码一致 |
-| AGENTS.md（日志类别） | 仅 System/Transport/Tools/Resources/Prompts 五类 | `resource_handlers.cpp` 的 `category_to_string` 同五类 + `unknown` 兜底；UI 类别下拉一致 | 一致 ✓ |
-| AGENTS.md（错误模式） | 领域工具返回 `{"error": "消息"}` | `error_util::error_json` 与资源侧 `set_error` 同构 | 一致 ✓ |
 | AGENTS.md | `VariantJson::serialize/deserialize` 用于 Variant ↔ JsonValue 互转 | 完全一致（另含 OBJECT 环检测/深度上限/对象反序列化等扩展） | 一致 ✓ |
 
 ## 相关页面

@@ -46,7 +46,7 @@ gda tool call execute_script --args '{"source_code":"return 1"}' --project tests
 CLI 无进程内导出入口，故 orchestrator 的 `export_guard` 步骤只记录三类等价入口可达的 baseline，并标为 `pending`，不声称通过。真实验收需在编辑器里进入导出后，用同一实例执行：
 
 1. `gda tool call ping --args '{}'` —— 领域工具入口。
-2. `gda resources read <uri>` —— MCP 资源入口（uri 取自 `gda resources list`）。
-3. `gda prompts get <name>` —— 提示词入口（name 取自 `gda prompts list`）。
+2. `gda call <tool> --args <json>` —— 工具调用入口（资源/提示词协议面已下线，见 release-notes/0.3.6.md）
+3. `gda status --format json` —— 连接与实例状态入口
 
 预期三者均返回含 `editor is exporting; retry after export completes` 的拒绝。导出结束后三者恢复可用。此步在自动化报告里保持 `pending`，由人工证据回填。

@@ -33,7 +33,7 @@ resource:
 
 `SKILL.md` 必须同时满足：
 
-- CLI-only 词表（守卫 token 表见 `tests/guard/skills_guard.ts`）：不出现 `MCP`、`Model Context Protocol` 等旧协议词、旧端点配置 token 与 `godot://skills`、`search_tools`、`get_tool_detail`、`call_tool`、`list_categories`、`resources/list`、`resources/read`、`prompts/list`、`prompts/get`、`tasks/get`、`tasks/cancel`、`resultType`、`taskId` 与 `--direct`、`--transport`、`--no-fallback`、`--input`、`--async`。
+- CLI-only 词表（守卫 token 表见 `tests/guard/skills_guard.ts`）：不出现 `MCP`、`Model Context Protocol` 等旧协议词、旧端点配置 token 与 `search_tools`、`get_tool_detail`、`call_tool`、`list_categories`、`resources/list`、`resources/read`、`prompts/list`、`prompts/get`、`tasks/get`、`tasks/cancel`、`resultType`、`taskId` 与 `--direct`、`--transport`、`--no-fallback`、`--input`、`--async`。
 - CLI-only 健康探测：`gda ping`（或 `gda tool ping`），只描述为健康探测，不是 handshake。
 - 动态发现：`gda tool list`、`gda tool search`、`gda tool describe`；通用逃生口 `gda tool call`。工具名、数量与 schema 一律现场查询，不写死。
 - 确认：`--confirm` 与 `confirmation_required`；结果未知不重发。
@@ -90,7 +90,7 @@ resource:
 - [`tests/guard/skills_guard.ts`](../../../tests/guard/skills_guard.ts)：`--self-test` 验证负例样本逐条被拒；普通模式对 `skills/` 全量检查并校验 asset 漂移。
 - [`cli/tests/skills_contract.test.ts`](../../../cli/tests/skills_contract.test.ts)：临时过滤已迁移 flag 的 `migrated-flag` 与带迁移 token 的 `mcp` 违规，其余违规必须为空。
 - [`tests/unit/skill_gen_test.cpp`](../../../tests/unit/skill_gen_test.cpp)：纯 `ToolCatalog`/ToolSpec 构造 fixture，不依赖 MCP SDK；校验零 MCP、零漂移事实、入口卡 CLI-only、recipe 八段与反引号 action 回验。
-- [`tests/unit/skill_resources_test.cpp`](../../../tests/unit/skill_resources_test.cpp)：仅测试 `godot://skills` URI 解析与内容解析，不使用 MCP SDK fixture。
+- [`tests/unit/skill_resources_test.cpp`](../../../tests/unit/skill_resources_test.cpp)：仅测试技能书嵌入清单与内容解析，不使用 MCP SDK fixture。
 - 常用验证：`bun tests/guard/skills_guard.ts --self-test`、`bun tests/guard/skills_guard.ts`、`ctest --preset debug -R "Skill|skills_guard"`、`bun test cli/tests`。
 
 ## 维护步骤（改结构时）
