@@ -730,19 +730,36 @@ DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
         param_int(request.params, "limit", 20));
     const std::vector<EventRecord> records =
         service_.events().poll(id, limit, &pressure);
-    if (pressure == gcp::Backpressure::hard) {
-      return fail(request, gcp::ErrorCode::backpressure_exceeded,
-                  "event outbox hard limit reached",
-                  DispatchState::validation_failed);
-    }
+    bool truncated = pressure == gcp::Backpressure::hard;
     JsonValue delivered(JsonValue::array_tag);
     for (const EventRecord &record : records) {
       delivered.PushBack(event_record_json(record));
-      enqueue_event(event_envelope(record), connection_id);
+      if (!enqueue_event(event_envelope(record), connection_id)) {
+        truncated = true;
+      }
     }
     JsonValue result(JsonValue::object_tag);
     result["delivered"] = JsonValue(static_cast<std::int64_t>(records.size()));
     result["events"] = std::move(delivered);
+    if (truncated) {
+      result["status"] = JsonValue("backpressure_truncated");
+      result["dropped_from_seq"] = JsonValue(static_cast<std::int64_t>(
+          service_.events().floor_for(request.instance_id)));
+    }
+    return complete(request, gcp::Status::ok, result.Dump());
+  }
+
+  if (method == "events.unsubscribe") {
+    const std::string id =
+        string_param(request.params, "subscription_id", std::string());
+    if (id.empty()) {
+      return fail(request, gcp::ErrorCode::result_unknown,
+                  "subscription_id is required",
+                  DispatchState::validation_failed);
+    }
+    JsonValue result(JsonValue::object_tag);
+    result["removed"] =
+        JsonValue(service_.events().unsubscribe(id));
     return complete(request, gcp::Status::ok, result.Dump());
   }
 

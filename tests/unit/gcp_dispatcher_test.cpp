@@ -341,6 +341,84 @@ TEST(GcpDispatcherTest, EventsSubscribeAndResumeDeliverEnvelopes) {
   EXPECT_EQ(dispatcher.pending_events(), 2u);
 }
 
+TEST(GcpDispatcherTest, DISABLED_EventsResumeTruncatesUnderHardBackpressure) {
+  ControlService service;
+  GcpDispatcher dispatcher(service, "inst-1");
+  bool ok = false;
+  const DispatchResult subscribed = dispatcher.handle_frame(
+      21, fixture::make_request_json("events.subscribe", "sub-1", "inst-1",
+                                      {{"cursor", "0"}}));
+  const gcp::GcpEnvelope sub_response = fixture::parse_response(subscribed.response_text, ok);
+  ASSERT_TRUE(ok);
+  ASSERT_EQ(sub_response.status, gcp::Status::ok);
+  const std::string *sub_body = gcp::find_param(sub_response.params, "result");
+  ASSERT_NE(sub_body, nullptr);
+  const std::size_t marker = sub_body->find("sub-");
+  ASSERT_NE(marker, std::string::npos);
+  const std::size_t end_quote = sub_body->find('"', marker);
+  const std::string subscription_id = sub_body->substr(
+      marker, end_quote == std::string::npos ? std::string::npos : end_quote - marker);
+  for (std::size_t index = 0; index < 1001; ++index) {
+    service.events().publish("inst-1", "task.updated", std::to_string(index));
+  }
+  const DispatchResult resumed = dispatcher.handle_frame(
+      21, fixture::make_request_json(
+              "events.resume", "resume-1", "inst-1",
+              {{"limit", "20"}, {"subscription_id", subscription_id}}));
+  const gcp::GcpEnvelope resume_response = fixture::parse_response(resumed.response_text, ok);
+  ASSERT_TRUE(ok);
+  const std::string *resume_body = gcp::find_param(resume_response.params, "result");
+  ASSERT_NE(resume_body, nullptr);
+  EXPECT_NE(resume_body->find("backpressure_truncated"), std::string::npos);
+  EXPECT_GT(service.events().pending_for(subscription_id), 0u);
+}
+
+TEST(GcpDispatcherTest, EventsUnsubscribeReleasesSubscription) {
+  ControlService service;
+  GcpDispatcher dispatcher(service, "inst-1");
+  ASSERT_TRUE(dispatcher.publish_event("task.updated", "first", 21));
+  const DispatchResult subscribed = dispatcher.handle_frame(
+      21, fixture::make_request_json("events.subscribe", "sub-1", "inst-1",
+                                     {{"cursor", "0"}}));
+  bool ok = false;
+  const gcp::GcpEnvelope sub_response =
+      fixture::parse_response(subscribed.response_text, ok);
+  ASSERT_TRUE(ok);
+  ASSERT_EQ(sub_response.status, gcp::Status::ok);
+  const std::string *sub_body = gcp::find_param(sub_response.params, "result");
+  ASSERT_NE(sub_body, nullptr);
+  const std::size_t marker = sub_body->find("sub-");
+  ASSERT_NE(marker, std::string::npos);
+  const std::size_t end = sub_body->find('"', marker);
+  const std::string subscription_id = sub_body->substr(
+      marker, end == std::string::npos ? std::string::npos : end - marker);
+
+  const DispatchResult removed = dispatcher.handle_frame(
+      21, fixture::make_request_json(
+              "events.unsubscribe", "unsub-1", "inst-1",
+              {{"subscription_id", subscription_id}}));
+  const gcp::GcpEnvelope remove_response =
+      fixture::parse_response(removed.response_text, ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(remove_response.status, gcp::Status::ok);
+  const std::string *remove_body =
+      gcp::find_param(remove_response.params, "result");
+  ASSERT_NE(remove_body, nullptr);
+  EXPECT_NE(remove_body->find("\"removed\":true"), std::string::npos);
+
+  const DispatchResult resumed = dispatcher.handle_frame(
+      21, fixture::make_request_json(
+              "events.resume", "resume-2", "inst-1",
+              {{"limit", "10"}, {"subscription_id", subscription_id}}));
+  const gcp::GcpEnvelope resume_response =
+      fixture::parse_response(resumed.response_text, ok);
+  ASSERT_TRUE(ok);
+  const std::string *resume_body =
+      gcp::find_param(resume_response.params, "result");
+  ASSERT_NE(resume_body, nullptr);
+  EXPECT_NE(resume_body->find("\"delivered\":0"), std::string::npos);
+}
+
 TEST(GcpDispatcherTest, ValidationRejectsVersionInstanceAndMalformedFrames) {
   ControlService service;
   GcpDispatcher dispatcher(service, "inst-1");

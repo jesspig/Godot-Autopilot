@@ -33,6 +33,8 @@ struct Subscription {
 
 class EventService {
 public:
+  static constexpr std::size_t kRingCapacity = 4096;
+
   explicit EventService(std::size_t soft_limit = 100,
                         std::size_t hard_limit = 1000);
 
@@ -59,6 +61,7 @@ public:
   std::uint64_t next_seq() const;
   std::uint64_t highest_seq(const std::string &instance_id) const;
   void set_floor(const std::string &instance_id, std::uint64_t floor);
+  std::uint64_t floor_for(const std::string &instance_id) const;
 
   std::vector<EventRecord> since(const std::string &instance_id,
                                  std::uint64_t cursor,
