@@ -9,6 +9,7 @@
 
 #include "util/json_value.hpp"
 
+#include "core/observability/log_system.hpp"
 #include "core/transport/api_token.hpp"
 #include "core/transport/ipc_framing.hpp"
 
@@ -355,6 +356,20 @@ void IpcTransport::queue_line(std::uint64_t connection_id, std::string text) {
   }
   std::string frame = ipc_framing::encode_length_prefixed(text);
   std::lock_guard<std::mutex> lock(outbox_mutex_);
+  std::size_t queued = 0;
+  for (const auto &entry : outbox_) {
+    queued += entry.second.size();
+  }
+  if (queued > kMaxIpcOutboxBytes ||
+      frame.size() > kMaxIpcOutboxBytes - queued) {
+    LogSystem::instance().log(
+        LogLevel::Warning, LogCategory::Transport,
+        "IPC outbox reached the " +
+            std::to_string(kMaxIpcOutboxBytes) +
+            " byte limit; dropping a " + std::to_string(frame.size()) +
+            " byte frame for connection " + std::to_string(connection_id));
+    return;
+  }
   outbox_.emplace_back(connection_id, std::move(frame));
 }
 
@@ -415,10 +430,25 @@ void IpcTransport::drain_outbox() {
   }
   for (auto &entry : pending) {
     for (Connection &connection : connections_) {
-      if (connection.id == entry.first) {
-        connection.write_buffer += entry.second;
+      if (connection.id != entry.first) {
+        continue;
+      }
+      if (connection.handle == kInvalidSocket) {
         break;
       }
+      if (entry.second.size() > kMaxIpcWriteBufferBytes ||
+          connection.write_buffer.size() >
+              kMaxIpcWriteBufferBytes - entry.second.size()) {
+        LogSystem::instance().log(
+            LogLevel::Warning, LogCategory::Transport,
+            "IPC connection " + std::to_string(connection.id) +
+                " reached the " + std::to_string(kMaxIpcWriteBufferBytes) +
+                " byte write buffer limit; closing the connection");
+        close_connection(connection);
+        break;
+      }
+      connection.write_buffer += entry.second;
+      break;
     }
   }
 }
@@ -558,6 +588,8 @@ void IpcTransport::flush_writes() {
 void IpcTransport::close_connection(Connection &connection) {
   close_socket(connection.handle);
   connection.handle = kInvalidSocket;
+  connection.write_buffer.clear();
+  connection.write_buffer.shrink_to_fit();
 }
 
 void IpcTransport::close_all() {
