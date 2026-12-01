@@ -316,7 +316,7 @@ CLI 载体（`cli/`）为 Bun + TypeScript 源码直跑，**不参与 `gda-dev-t
 - 类型检查：`bun x tsc -p cli/tsconfig.json --noEmit`
 - 手动调用：`bun cli/bin/gda.ts --help`
 
-CI 经 ctest `cli_unit`（封装 `bun test`）与 `cli_contract`（CLI 载体契约）接入，Bun 由 CI 环境提供；bun 缺失时两测试打印 SKIP 并退出 0。详见 [modules/cli.md](./modules/cli.md)。
+CI 经 ctest `cli_unit`（封装 `bun test`）与 `cli_contract`（CLI 载体契约）接入，Bun 由 CI 环境提供；Bun 缺失即 configure 失败，无 SKIP 降级。详见 [modules/cli.md](./modules/cli.md)。
 
 ## 关联页面
 

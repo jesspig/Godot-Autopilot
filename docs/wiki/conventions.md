@@ -41,7 +41,7 @@ resource: src/
 
 ## 线程纪律
 
-- **所有 Godot API 调用必须通过 `CommandQueue` 在主线程执行**（HTTP 线程直接调用会崩溃）；`CommandQueue::execute_sync()` **已无调用点**且是无界等待，**不得新增调用**——跨线程进主线程一律走 `submit()` 或带预算的等待入口（`dispatch::run_on_main_thread_with_budget` / `dispatch::run_bounded_on_main_thread`）。例外：`debugger_prompts` 为纯静态模板文本、不触碰 Godot API 亦不经队列；`debugger_resources` 与 `resource_handlers` 读取捕获缓冲经 `dispatch::run_bounded_on_main_thread`（默认预算 `GDA_DISPATCH_WAIT_DEFAULT_MS`）提交到主线程执行；`call_tool` 元工具编排回调在 MCP 线程执行但自身不触碰 Godot API（领域工具经 dispatch 路由回主线程，2026-09-13 起）
+- **所有 Godot API 调用必须通过 `CommandQueue` 在主线程执行**（HTTP 线程直接调用会崩溃）；`CommandQueue::execute_sync()` 已于 0.3.3 删除，禁止引用或复活——跨线程进主线程一律走 `submit()` 或带预算的等待入口（`dispatch::run_on_main_thread_with_budget` / `dispatch::run_bounded_on_main_thread`）。`call_tool` 元工具编排回调在 MCP 线程执行但自身不触碰 Godot API（领域工具经 dispatch 路由回主线程，2026-09-13 起）
 - **主线程契约由静态守卫强制**：`tests/guard/main_thread_guard.ts` 扫描 `src/` 下全部 `*.cpp/*.hpp`，把每个源文件按「线程上下文分类」归入 `main`（主线程）/ `managed`（受管，游戏进程侧经 SceneTreeTimer 与 awaiter 排到游戏主线程）/ `foreign`（外线程）三类；`foreign` 类文件里的 Godot API 直接调用默认违规，只有落在该文件显式登记的主线程作用域（`FOREIGN_MAIN_THREAD_SCOPES`）里才放行。词法层面先剥离字符串字面量（含 raw string）与注释再匹配标识符，避免把字面量/注释里的 API 名误判为真实调用。判定在 ctest 阶段（`ctest --preset debug -R main_thread_guard`），无违规打印 `main-thread-guard OK` 退出 0，有违规退出 1，文件读/解码失败退出 2。
 - `CommandQueue`：header-only，`submit()` 返回 `std::future`（异常经 `set_exception` 传播），主线程 `_process()` 每帧 `drain()`
 - 导出期间（`ExportGuard` **实例级**导出标志——每个实例各持一份 `ExportState`，`is_exporting()` 遍历实例注册表、任一实例在导出期即返回 true）`dispatch` 拒绝工具调用；`AutopilotTools::call_tool()`（`src/tools/base/autopilot_tools.cpp`）2026-11-23 起入口同查 `is_exporting()`，命中返回 `dispatch::export_blocked_error_text()`
