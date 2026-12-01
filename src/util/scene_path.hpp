@@ -15,11 +15,11 @@ namespace util {
 
 inline std::string scene_path_hint(godot::Node *scene_root) {
   if (!scene_root) {
-    return "当前没有可编辑的场景根节点";
+    return "no editable scene root is currently available";
   }
   std::string root_name = to_std(scene_root->get_name());
-  return "当前场景根为 \"" + root_name + "\"；合法路径写法：" + root_name +
-         "/子路径、/root/" + root_name + "/子路径、子路径";
+  return "the current scene root is \"" + root_name + "\"; valid path forms: " + root_name +
+         "/child path, /root/" + root_name + "/child path, child path";
 }
 
 inline void strip_leading_segment_if(std::string &path,

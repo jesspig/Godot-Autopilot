@@ -348,7 +348,7 @@ inline WrapResult wrap_whole_script(const std::string &source,
   result.mode = WRAP_MODE_WHOLE_SCRIPT;
   if (!defines_function_named(source, entry_name)) {
     result.error = "multi-function mode requires a func " + entry_name +
-                   "() entry point（或将函数改为 lambda 变量）";
+                   "() entry point (or convert the function to a lambda variable)";
     return result;
   }
   result.ok = true;
