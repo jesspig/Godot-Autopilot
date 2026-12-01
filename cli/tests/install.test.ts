@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { usageText, type GlobalOptions } from "../src/args";
-import { run as runInstall } from "../src/commands/install";
+import { matchesProjectPath, run as runInstall } from "../src/commands/install";
 import { builtinRetiredSkills } from "../src/skills";
 
 let tmp: string;
@@ -61,6 +61,27 @@ function createRetiredDirs(target: string): string[] {
   }
   return names;
 }
+
+describe("install 运行实例路径匹配", () => {
+  test("大小写差异视为同一项目", () => {
+    const project = path.join(tmp, "Project");
+    const driveVariation =
+      process.platform === "win32" && /^[a-z]:/.test(project)
+        ? project[0].toUpperCase() + project.slice(1)
+        : project;
+    expect(matchesProjectPath(driveVariation, project)).toBe(true);
+    if (process.platform !== "win32") {
+      expect(matchesProjectPath(project.toUpperCase(), project)).toBe(false);
+    }
+  });
+
+  test("相对路径与绝对路径视为同一项目，空路径不匹配", () => {
+    const project = path.join(tmp, "project");
+    const relative = path.relative(process.cwd(), project);
+    expect(matchesProjectPath(relative, project)).toBe(true);
+    expect(matchesProjectPath("", project)).toBe(false);
+  });
+});
 
 describe("install skills", () => {
   test("builtin 源写入入口卡与 references", async () => {
