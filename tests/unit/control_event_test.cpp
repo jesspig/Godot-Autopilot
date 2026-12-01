@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -52,7 +53,7 @@ TEST(ControlEventTest, SubscribePollAdvancesCursor) {
   EXPECT_FALSE(service.unsubscribe(id));
 }
 
-TEST(ControlEventTest, BackpressureHardBlocksPoll) {
+TEST(ControlEventTest, BackpressureHardTruncatesPollAndAdvancesCursor) {
   EventService service(1, 2);
   service.publish("inst-1", "task.updated", "1");
   service.publish("inst-1", "task.updated", "2");
@@ -60,9 +61,56 @@ TEST(ControlEventTest, BackpressureHardBlocksPoll) {
   ASSERT_FALSE(id.empty());
   EXPECT_EQ(service.backpressure(id), gcp::Backpressure::hard);
   gcp::Backpressure pressure = gcp::Backpressure::none;
-  EXPECT_TRUE(service.poll(id, 10, &pressure).empty());
+  const std::vector<EventRecord> first = service.poll(id, 1, &pressure);
+  ASSERT_EQ(first.size(), 1u);
+  EXPECT_EQ(first[0].seq, 1u);
   EXPECT_EQ(pressure, gcp::Backpressure::hard);
-  EXPECT_EQ(service.pending_for(id), 2u);
+  EXPECT_EQ(service.pending_for(id), 1u);
+  const std::vector<EventRecord> second = service.poll(id, 10, &pressure);
+  ASSERT_EQ(second.size(), 1u);
+  EXPECT_EQ(second[0].seq, 2u);
+  EXPECT_EQ(service.pending_for(id), 0u);
+}
+
+TEST(ControlEventTest, RingBufferEvictionRaisesFloorAndExpiresCursor) {
+  EventService service;
+  for (std::size_t index = 0; index < EventService::kRingCapacity; ++index) {
+    service.publish("inst-1", "a", std::to_string(index));
+  }
+  EXPECT_EQ(service.size(), EventService::kRingCapacity);
+  const std::uint64_t first_seq = 1;
+  EXPECT_EQ(service.floor_for("inst-1"), 0u);
+  const EventRecord overflow = service.publish("inst-1", "a", "overflow");
+  EXPECT_EQ(overflow.seq, EventService::kRingCapacity + 1);
+  EXPECT_EQ(service.size(), EventService::kRingCapacity);
+  EXPECT_EQ(service.floor_for("inst-1"), first_seq + 1);
+  EXPECT_FALSE(service.cursor_valid("inst-1", first_seq));
+  EXPECT_TRUE(service.cursor_valid("inst-1", first_seq + 1));
+  EXPECT_EQ(service.subscribe("inst-1", "", first_seq), "");
+  const std::vector<EventRecord> batch = service.since("inst-1", first_seq, 10);
+  EXPECT_TRUE(batch.empty());
+  service.set_floor("inst-1", 0);
+  EXPECT_EQ(service.floor_for("inst-1"), first_seq + 1);
+}
+
+TEST(ControlEventTest, HardBackpressureRecoversAfterLargeBacklog) {
+  EventService service(100, 1000);
+  for (std::size_t index = 0; index < 2000; ++index) {
+    service.publish("inst-1", "a", std::to_string(index));
+  }
+  const std::string id = service.subscribe("inst-1", "", 0);
+  ASSERT_FALSE(id.empty());
+  gcp::Backpressure pressure = gcp::Backpressure::none;
+  std::size_t total = 0;
+  for (std::size_t round = 0; round < 100; ++round) {
+    const std::vector<EventRecord> batch = service.poll(id, 20, &pressure);
+    ASSERT_FALSE(batch.empty()) << "round " << round;
+    total += batch.size();
+  }
+  EXPECT_EQ(total, 2000u);
+  EXPECT_EQ(service.pending_for(id), 0u);
+  EXPECT_TRUE(service.poll(id, 20, &pressure).empty());
+  EXPECT_EQ(pressure, gcp::Backpressure::none);
 }
 
 TEST(ControlEventTest, SinceAndFloorExpiresCursor) {

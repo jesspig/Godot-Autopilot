@@ -50,6 +50,16 @@ EventRecord EventService::publish(
   event.task_id = task_id;
   event.request_id = request_id;
   events_.push_back(event);
+  if (events_.size() > kRingCapacity) {
+    const EventRecord evicted = events_.front();
+    events_.erase(events_.begin());
+    const std::uint64_t raised = evicted.seq + 1;
+    const std::map<std::string, std::uint64_t>::iterator floor =
+        floors_.find(evicted.instance_id);
+    if (floor == floors_.end() || floor->second < raised) {
+      floors_[evicted.instance_id] = raised;
+    }
+  }
   const std::map<std::string, std::uint64_t>::iterator found =
       highest_.find(instance_id);
   if (found == highest_.end() || found->second < event.seq) {
@@ -102,9 +112,6 @@ std::vector<EventRecord> EventService::poll(const std::string &id,
   if (pressure != nullptr) {
     *pressure = level;
   }
-  if (level == gcp::Backpressure::hard) {
-    return out;
-  }
   for (const EventRecord &event : events_) {
     if (limit > 0 && out.size() >= limit) {
       break;
@@ -156,7 +163,18 @@ std::uint64_t EventService::highest_seq(const std::string &instance_id) const {
 
 void EventService::set_floor(const std::string &instance_id,
                              std::uint64_t floor) {
-  floors_[instance_id] = floor;
+  const std::map<std::string, std::uint64_t>::iterator found =
+      floors_.find(instance_id);
+  if (found == floors_.end() || found->second < floor) {
+    floors_[instance_id] = floor;
+  }
+}
+
+std::uint64_t EventService::floor_for(
+    const std::string &instance_id) const {
+  const std::map<std::string, std::uint64_t>::const_iterator found =
+      floors_.find(instance_id);
+  return found == floors_.end() ? 0 : found->second;
 }
 
 std::vector<EventRecord> EventService::since(const std::string &instance_id,
