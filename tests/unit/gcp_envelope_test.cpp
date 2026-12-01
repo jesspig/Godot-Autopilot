@@ -80,7 +80,7 @@ TEST(GcpEnvelopeTest, ErrorCodesE06ThroughE15) {
 
 TEST(GcpEnvelopeTest, MethodSetCoversAllContractFamilies) {
   const std::vector<std::string> &methods = all_methods();
-  ASSERT_EQ(methods.size(), 14u);
+  ASSERT_EQ(methods.size(), 15u);
   const char *expected[] = {
       "hello",
       "capabilities.get",
@@ -95,6 +95,7 @@ TEST(GcpEnvelopeTest, MethodSetCoversAllContractFamilies) {
       "task.cancel",
       "events.subscribe",
       "events.resume",
+      "events.unsubscribe",
       "trace.get",
   };
   for (std::size_t index = 0; index < methods.size(); ++index) {
@@ -108,7 +109,7 @@ TEST(GcpEnvelopeTest, MethodSetCoversAllContractFamilies) {
 TEST(GcpEnvelopeTest, CapabilityNegotiationIsIntersection) {
   CapabilitySet offered = default_capabilities();
   EXPECT_EQ(offered.protocol_version, 1);
-  EXPECT_EQ(offered.methods.size(), 14u);
+  EXPECT_EQ(offered.methods.size(), 15u);
   EXPECT_TRUE(has_feature(offered, "confirmation"));
   EXPECT_TRUE(has_feature(offered, "tasks"));
   CapabilitySet requested;
