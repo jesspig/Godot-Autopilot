@@ -94,12 +94,12 @@ inline godot_autopilot::util::JsonValue missing_project_error(const std::string 
   godot_autopilot::util::JsonValue error(godot_autopilot::util::JsonValue::object_tag);
   const std::string project_file = "res://" + project_file_name();
   error["error"] = godot_autopilot::util::JsonValue(
-      "当前项目不是 C# 工程，未发现 res:// 根 .csproj/.sln");
+      "the current project is not a C# project; no res:// root .csproj/.sln was found");
   error["hint"] = godot_autopilot::util::JsonValue(
-      "用 write_file 创建 " + project_file +
-      "，并把 project.godot 的 [dotnet] project/assembly_name 设为 \"" +
-      assembly + "\"；随后重试 dotnet_environment，再执行 create_csharp_script"
-      " 与 build_csharp_assembly。");
+      "use write_file to create " + project_file +
+      ", and set [dotnet] project/assembly_name in project.godot to \"" +
+      assembly + "\"; then retry dotnet_environment and run create_csharp_script"
+      " and build_csharp_assembly.");
   godot_autopilot::util::JsonValue template_info(godot_autopilot::util::JsonValue::object_tag);
   template_info["path"] = godot_autopilot::util::JsonValue(project_file);
   template_info["content"] =
@@ -114,10 +114,10 @@ inline godot_autopilot::util::JsonValue missing_project_error(const std::string 
 inline godot_autopilot::util::JsonValue missing_project_short_error() {
   godot_autopilot::util::JsonValue error(godot_autopilot::util::JsonValue::object_tag);
   error["error"] = godot_autopilot::util::JsonValue(
-      "当前项目不是 C# 工程，未发现 res:// 根 .csproj/.sln");
+      "the current project is not a C# project; no res:// root .csproj/.sln was found");
   error["hint"] = godot_autopilot::util::JsonValue(
-      "先运行 dotnet_environment：它会根据已安装的 .NET SDK 返回可直接写入的 "
-      "csproj 模板（path/content/target_framework/assembly_name）。");
+      "run dotnet_environment first: it returns a csproj template ready to write based on the installed .NET SDK "
+      "(path/content/target_framework/assembly_name).");
   return error;
 }
 

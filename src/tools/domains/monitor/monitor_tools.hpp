@@ -35,7 +35,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       "Monitor",
       {"monitor", "performance", "profiling", "frames", "memory", "objects",
        "custom_monitor", "session", "jsonl"},
-      SideEffect::None, tool_flags::kObserve,
+      SideEffect::WritesFile, tool_flags::kMutating,
       kGameMonitorParams, monitor_ops::handle_game_monitor,
       schema::build_action_schema(
           kGameMonitorActions, kGameMonitorParams,

@@ -40,7 +40,7 @@ const std::vector<ParamSpec> kPhysicsQueryParams = {
     {"collide_with_areas", "boolean", "Whether areas are hit; default false", false},
     {"hit_from_inside", "boolean", "intersect_ray: whether shapes the ray starts inside of are reported; default false", false},
     {"hit_back_faces", "boolean", "intersect_ray for dimension 3: whether back faces of double-sided geometry are hit; default false", false},
-    {"max_results", "integer", "intersect_point, intersect_shape and collide_shape: maximum number of hits or contact points to return; default 32", false},
+    {"max_results", "integer", "intersect_point, intersect_shape and collide_shape: maximum number of hits or contact points to return; default 32, clamped to 1-4096 (values outside the range are clamped rather than rejected)", false},
 };
 
 const std::vector<ParamSpec> kCreatePhysics2dBodyParams = {};

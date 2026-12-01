@@ -144,7 +144,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       os_action_spec(
           ToolSpec{
               "os_process",
-              "Manage external processes, actions: create, execute, kill, status, exit_code, is_running. create starts an executable as a detached background process and returns its PID immediately for long-running or fire-and-forget programs. execute runs a command and returns exit_code plus optional stdout/stderr while the editor main thread stays responsive; timeout_ms defaults to 5000 and bounds the wait, and the process is ended with code main_thread_timeout when the deadline passes. status reports is_running plus exit_code (null while running) and available; exit_code reports the same exit-code view; is_running reports only the liveness boolean; all three take pid and return structured unavailable fields instead of failing when the platform cannot report the state. The kill action (pid) stops the process identified by pid immediately, so unsaved data in the target is lost. Requires the process capability and confirm=true; create and execute capture output capped at 2 MiB per stream. Deprecated aliases: create_os_process, execute_os_process, kill_os_process.",
+              "Manage external processes, actions: create, execute, kill, status, exit_code, is_running. create starts an executable as a detached background process and returns its PID immediately for long-running or fire-and-forget programs. execute runs a command and returns exit_code plus optional stdout/stderr while the editor main thread stays responsive; timeout_ms defaults to 5000 and bounds the wait, and the process is ended with code main_thread_timeout when the deadline passes. status reports is_running plus exit_code (null while running) and available; exit_code reports the same exit-code view; is_running reports only the liveness boolean; all three take pid and return structured unavailable fields instead of failing when the platform cannot report the state. The kill action (pid) stops the process identified by pid immediately, so unsaved data in the target is lost. Requires confirm=true for mutating actions; create and execute capture output capped at 2 MiB per stream. Deprecated aliases: create_os_process, execute_os_process, kill_os_process.",
               "OS",
               {"os", "process", "execute", "kill", "status", "exit_code",
                "is_running", "create_os_process", "execute_os_process",
@@ -168,7 +168,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       os_action_spec(
           ToolSpec{
               "os_environment",
-              "Read and write environment variables of the editor process, actions: get (value string, empty when unset), set (session-only change, not persisted) and has (boolean existence check). variable is the variable name; value is only used by set. The editor process environment inherits the launch shell and can carry cloud credentials or tokens, so the tool is gated by the process capability. Deprecated aliases: get_os_environment, set_os_environment.",
+              "Read and write environment variables of the editor process, actions: get (value string, empty when unset), set (session-only change, not persisted) and has (boolean existence check). variable is the variable name; value is only used by set. The editor process environment inherits the launch shell and can carry cloud credentials or tokens, the set action is a mutating Process-tier call. Deprecated aliases: get_os_environment, set_os_environment.",
               "OS",
               {"os", "environment", "variable", "get_os_environment",
                "set_os_environment"},
@@ -207,7 +207,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       os_action_spec(
           ToolSpec{
               "os_system_info",
-              "Read host system information that needs no process capability, actions: info (name, version, processor_count and processor_name of the host), locale (system locale string such as 'en' or 'zh_CN'), fonts (names of installed system fonts), memory_info (OS.get_memory_info dictionary such as physical/free/available/stack), static_memory ({usage, peak_usage} of the engine static allocator), video_adapter (driver info fields from the active rendering adapter, typically vendor/model/api/version) and cmdline_args (editor process command-line arguments). Machine identity and user data paths remain separate process-gated tools. Deprecated aliases: get_os_system_info, get_os_locale, get_os_system_fonts.",
+              "Read host system information, actions: info (name, version, processor_count and processor_name of the host), locale (system locale string such as 'en' or 'zh_CN'), fonts (names of installed system fonts), memory_info (OS.get_memory_info dictionary such as physical/free/available/stack), static_memory ({usage, peak_usage} of the engine static allocator), video_adapter (driver info fields from the active rendering adapter, typically vendor/model/api/version) and cmdline_args (editor process command-line arguments). Machine identity and user data paths are separate read-only tools. Deprecated aliases: get_os_system_info, get_os_locale, get_os_system_fonts.",
               "OS",
               {"os", "system", "info", "locale", "fonts", "memory_info",
                "static_memory", "video_adapter", "cmdline_args",
@@ -232,13 +232,13 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(ToolSpec{
       "get_os_unique_id",
-      "Read the machine unique identifier string. Use it to distinguish machines or persist device-bound state across sessions. Returns the unique ID string, which is stable for the machine; takes no parameters. It is derived from hardware characteristics and identifies the machine uniquely, so the call is gated by the 'process' capability: without 'process' in the allow list (GODOT_AUTOPILOT_ALLOW=process) it is rejected with code authorization_required.",
-      "OS", {"os", "unique_id"}, SideEffect::Process, tool_flags::kNone,
+      "Read the machine unique identifier string. Use it to distinguish machines or persist device-bound state across sessions. Returns the unique ID string, which is stable for the machine; takes no parameters. This is a read-only call: it reads host identity state and does not execute a process or modify the host.",
+      "OS", {"os", "unique_id"}, SideEffect::None, tool_flags::kNone,
       kGetOsUniqueIdParams, os_ops::handle_os_get_unique_id}));
   v.push_back(make_spec_tool(ToolSpec{
       "get_os_user_data_dir",
-      "Read the user data directory path where the project stores persistent files. Use it to locate game logs (user://logs) or write user files from scripts. Returns an absolute path string; takes no parameters. The directory is platform-dependent and shared across project instances. The path exposes the host layout of the editor process, so the call is gated by the 'process' capability: without 'process' in the allow list (GODOT_AUTOPILOT_ALLOW=process) it is rejected with code authorization_required.",
-      "OS", {"os", "data_dir"}, SideEffect::Process, tool_flags::kNone,
+      "Read the user data directory path where the project stores persistent files. Use it to locate game logs (user://logs) or write user files from scripts. Returns an absolute path string; takes no parameters. The directory is platform-dependent and shared across project instances. This is a read-only call: it reports the host path without creating directories or executing a process.",
+      "OS", {"os", "data_dir"}, SideEffect::None, tool_flags::kNone,
       kGetOsUserDataDirParams, os_ops::handle_os_get_user_data_dir}));
   v.push_back(make_spec_tool(with_aliases(
       os_action_spec(
