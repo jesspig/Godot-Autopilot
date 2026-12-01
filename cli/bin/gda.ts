@@ -27,7 +27,7 @@ import { run as runTool } from "../src/commands/tool";
 import { run as runTrace } from "../src/commands/trace";
 import { CliError, ExitCode, errorMessage } from "../src/errors";
 import { main } from "../src/main";
-import { setActiveCommand, writeFailure } from "../src/output";
+import { outputFormat, setActiveCommand, writeFailure } from "../src/output";
 
 type GroupRunner = (positional: string[], opts: GlobalOptions) => Promise<number>;
 
@@ -161,6 +161,21 @@ async function runGroup(tokens: string[], rest: string[]): Promise<number | unde
 }
 
 const argv = process.argv.slice(2);
+try {
+  const formatIndex = argv.findIndex((token) => token === "--format" || token.startsWith("--format="));
+  const jsonAlias = argv.includes("--json");
+  const value = formatIndex === -1
+    ? undefined
+    : argv[formatIndex].includes("=")
+      ? argv[formatIndex].slice(argv[formatIndex].indexOf("=") + 1)
+      : argv[formatIndex + 1];
+  outputFormat({ formatText: value ?? (jsonAlias ? "json" : undefined) });
+} catch (error) {
+  const failure = error instanceof CliError
+    ? error
+    : new CliError(ExitCode.ToolFailure, errorMessage(error));
+  process.exit(writeFailure("", failure, {}));
+}
 const { tokens, indexes } = extractCommandTokens(argv);
 const rest = argv.filter((_, index) => !indexes.includes(index));
 

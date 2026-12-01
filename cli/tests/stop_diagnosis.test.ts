@@ -13,9 +13,9 @@ import {
 } from "../src/commands/stop-diagnosis";
 import type { InstanceEntry } from "../src/registry";
 
-const BASE_GRACEFUL_STOP_HINT = "the process is still running; retry with --force";
+const BASE_GRACEFUL_STOP_HINT = "the process is still running; retry with --force-stop";
 const BASE_RESTART_SUGGESTION =
-  "retry with --force, or stop it manually before running gda restart again";
+  "retry with --force-stop, or stop it manually before running gda restart again";
 const FORCE_STOP_HINT = "the process survived a force stop";
 
 let tmp: string;
@@ -84,7 +84,7 @@ describe("graceful 失败提示增补", () => {
   test("命中时 stop 提示含中毒诊断与 force 丢编辑风险", () => {
     const hint = gracefulStopHint(true);
     expect(hint).toContain("poisoned");
-    expect(hint).toContain("--force");
+    expect(hint).toContain("--force-stop");
     expect(hint).toContain("discards unsaved scene edits");
     expect(stopFailureHint("graceful", true)).toBe(hint);
   });
@@ -96,7 +96,7 @@ describe("graceful 失败提示增补", () => {
   test("命中时 restart 建议含中毒诊断与 force 丢编辑风险", () => {
     const suggestion = gracefulRestartSuggestion(true);
     expect(suggestion).toContain("poisoned");
-    expect(suggestion).toContain("--force");
+    expect(suggestion).toContain("--force-stop");
     expect(suggestion).toContain("discards unsaved scene edits");
     expect(suggestion).toContain("stop it manually");
   });

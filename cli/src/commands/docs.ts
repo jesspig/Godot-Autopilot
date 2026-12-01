@@ -171,7 +171,7 @@ function runClear(opts: GlobalOptions): number {
     throw new CliError(ExitCode.Usage, "docs clear accepts either --engine <x.y> or --all, not both");
   }
   if (opts.all === true && opts.force !== true) {
-    throw new CliError(ExitCode.Usage, "docs clear --all requires --force");
+    throw new CliError(ExitCode.Usage, "docs clear --all requires --force-clear");
   }
   let keys: string[];
   if (engineKey !== undefined && engineKey !== "") {
@@ -185,7 +185,7 @@ function runClear(opts: GlobalOptions): number {
   } else if (opts.all === true) {
     keys = listBuckets().map((bucket) => bucket.key);
   } else {
-    throw new CliError(ExitCode.Usage, "docs clear requires --engine <x.y> or --all --force");
+    throw new CliError(ExitCode.Usage, "docs clear requires --engine <x.y> or --all-buckets --force-clear");
   }
   const removed = clearBuckets(keys);
   writeJson(

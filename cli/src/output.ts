@@ -211,7 +211,12 @@ export function normalizeEnvelope(
 }
 
 export function writeEnvelope(envelope: CliEnvelope, opts: GlobalOptions): void {
-  outputFormat(opts);
+  try {
+    outputFormat(opts);
+  } catch {
+    process.stdout.write(`${renderJson(envelope, { pretty: opts.pretty })}\n`);
+    return;
+  }
   process.stdout.write(`${renderJson(envelope, opts)}\n`);
 }
 
@@ -234,7 +239,15 @@ export function writeFailure(
   opts: GlobalOptions,
 ): number {
   const exitCode = error instanceof CliError ? error.code : ExitCode.ToolFailure;
-  writeEnvelope(failureEnvelope(command, error, opts), opts);
+  try {
+    writeEnvelope(failureEnvelope(command, error, opts), opts);
+  } catch {
+    try {
+      process.stdout.write(`${renderJson(failureEnvelope(command, error, opts), { pretty: opts.pretty })}\n`);
+    } catch {
+      process.stdout.write(`{"schema_version":1,"ok":false,"command":"","data":null,"error":{"code":"TOOL_FAILURE","message":"render failed","retryable":false,"request_sent":false},"meta":{},"warnings":[]}\n`);
+    }
+  }
   err(error instanceof Error ? error.message : String(error));
   if (error instanceof CliError && error.suggestion !== undefined) {
     err(`suggestion: ${error.suggestion}`);

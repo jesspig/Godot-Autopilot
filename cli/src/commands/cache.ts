@@ -32,7 +32,7 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
   }
   if (sub === "clear" || sub === "clean") {
     if (opts.force !== true) {
-      throw new CliError(ExitCode.Usage, "cache clear requires --force");
+      throw new CliError(ExitCode.Usage, "cache clear requires --force-clear");
     }
     writeJson(cleanCache(), opts);
     return ExitCode.Success;
