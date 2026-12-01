@@ -2,12 +2,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "core/control/catalog_service.hpp"
 #include "core/control/control_service.hpp"
 #include "core/control/gcp_dispatcher.hpp"
+#include "core/control/gcp_tool_arguments.hpp"
 #include "core/control/invocation_service.hpp"
 #include "core/export_guard.hpp"
 #include "core/protocol/gcp_envelope.hpp"
@@ -245,6 +247,37 @@ TEST(GcpDispatcherTest, TokenStaysOutOfEnvelopeTraceAndErrors) {
   EXPECT_EQ(response.status, gcp::Status::ok);
   EXPECT_EQ(result.response_text.find("super-secret-token"), std::string::npos);
   EXPECT_NE(response.trace.traceparent.find("00-"), std::string::npos);
+}
+
+TEST(GcpDispatcherTest, UnsubscribeTokenReachesHandlerAsInteger) {
+  ControlService service;
+  RecordingSink sink;
+  GcpDispatcher dispatcher(service, "inst-1", &sink);
+
+  const gcp::Params params = {{"action", "unsubscribe"},
+                              {"token", "7"},
+                              {"tool", "csharp_unsubscribe_event"}};
+  const DispatchResult result = dispatcher.handle_frame(
+      11, fixture::make_request_json("call.start", "call-token", "inst-1",
+                                     params));
+  bool ok = false;
+  const gcp::GcpEnvelope response = fixture::parse_response(result.response_text, ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(response.status, gcp::Status::ok);
+  ASSERT_EQ(sink.requests().size(), 1u);
+  const std::string *token = gcp::find_param(sink.requests().front().params, "token");
+  ASSERT_NE(token, nullptr);
+  EXPECT_EQ(*token, "7");
+
+  const std::map<std::string, std::string> types = {{"token", "integer"}};
+  const godot_autopilot::control::GcpArgumentBuildResult built =
+      godot_autopilot::control::build_gcp_tool_arguments(
+          sink.requests().front().params, types);
+  ASSERT_TRUE(built.ok) << built.error;
+  const godot_autopilot::util::JsonValue *seen = built.arguments.Find("token");
+  ASSERT_NE(seen, nullptr);
+  EXPECT_TRUE(seen->IsInt());
+  EXPECT_EQ(seen->GetInt(), 7);
 }
 
 TEST(GcpDispatcherTest, EventOutboxEnforcesHardLimitAndBackpressure) {

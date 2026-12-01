@@ -30,6 +30,15 @@ TEST(SanitizePolicyTest, SensitiveKeyPolicyCoversCommonCredentialNames) {
   }
 }
 
+TEST(SanitizePolicyTest, SensitiveKeyPolicyCoversConcatenatedSuffixTokens) {
+  const char *const sensitive[] = {
+      "accesstoken", "authToken", "refreshtoken", "sessionsecret",
+      "dbpassword", "AccessToken", "ACCESSTOKEN"};
+  for (const char *key : sensitive) {
+    EXPECT_TRUE(is_sensitive_key(key)) << key;
+  }
+}
+
 TEST(SanitizePolicyTest, SensitiveKeyPolicyAvoidsUnrelatedSubstrings) {
   const char *const ordinary[] = {
       "name", "display_name", "monkey", "keyboard", "tokenizer",
@@ -64,6 +73,20 @@ TEST(SanitizePolicyTest, RedactsSensitiveValuesInObjectsAndArrays) {
             godot_autopilot::util::JsonValue("second"));
   EXPECT_EQ(redacted.value.Dump().find("hidden"), std::string::npos);
   EXPECT_EQ(redacted.value.Dump().find("secret-value"), std::string::npos);
+}
+
+TEST(SanitizePolicyTest, RedactsConcatenatedCredentialKeys) {
+  const godot_autopilot::util::JsonValue value = parse_json(
+      R"({"accesstoken":"hidden-access","authtoken":"hidden-auth","name":"kept"})");
+  const auto redacted = redact_sensitive_values(value);
+  EXPECT_TRUE(redacted.redacted);
+  EXPECT_EQ(redacted.value["accesstoken"],
+            godot_autopilot::util::JsonValue(kRedactedValue));
+  EXPECT_EQ(redacted.value["authtoken"],
+            godot_autopilot::util::JsonValue(kRedactedValue));
+  EXPECT_EQ(redacted.value["name"], godot_autopilot::util::JsonValue("kept"));
+  EXPECT_EQ(redacted.value.Dump().find("hidden-access"), std::string::npos);
+  EXPECT_EQ(redacted.value.Dump().find("hidden-auth"), std::string::npos);
 }
 
 TEST(SanitizePolicyTest, ExplicitWhitelistKeepsOnlyNamedSensitiveField) {
