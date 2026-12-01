@@ -85,16 +85,56 @@ TEST(ControlInvocationTest, HighRiskRequiresConfirmationAndConfirmDispatches) {
             gcp::param_digest(normalize_params(request.params)));
   EXPECT_TRUE(confirmation.has_pending("r2"));
 
-  const InvocationResult accepted =
-      service.confirm("r2", request, request.params);
+  const InvocationResult missing_nonce =
+      service.confirm("r2", request, request.params, "");
+  EXPECT_EQ(missing_nonce.status, gcp::Status::error);
+  EXPECT_EQ(missing_nonce.error, gcp::ErrorCode::confirmation_required);
+  EXPECT_NE(missing_nonce.error_message.find("nonce"), std::string::npos);
+  EXPECT_EQ(sink.calls, 0);
+
+  const InvocationResult accepted = service.confirm(
+      "r2", request, request.params, challenged.confirmation.nonce);
   EXPECT_EQ(accepted.status, gcp::Status::ok);
   EXPECT_EQ(sink.calls, 1);
   EXPECT_EQ(sink.last.tool, "project.open");
-  const InvocationResult replay =
-      service.confirm("r2", request, request.params);
+  const InvocationResult replay = service.confirm(
+      "r2", request, request.params, challenged.confirmation.nonce);
   EXPECT_EQ(replay.status, gcp::Status::error);
   EXPECT_EQ(replay.error, gcp::ErrorCode::confirmation_required);
   EXPECT_EQ(sink.calls, 1);
+}
+
+TEST(ControlInvocationTest, ConfirmRejectsChangedParamsAndInvalidatesChallenge) {
+  FixedClock clock(1000);
+  StaticExportProbe probe;
+  StaticRiskProbe risk;
+  risk.add("project.open");
+  ConfirmationService confirmation;
+  CatalogService catalog = fixture::sample_catalog();
+  FakeSink sink;
+  sink.result.status = gcp::Status::ok;
+  InvocationService service(
+      InvocationDeps{&clock, &probe, &risk, &sink, nullptr, &confirmation,
+                     &catalog, nullptr, true, 60000});
+  const InvocationRequest request =
+      fixture::make_request("r4", "project.open");
+  const InvocationResult challenged = service.invoke(request);
+  ASSERT_EQ(challenged.status, gcp::Status::needs_confirmation);
+
+  gcp::Params changed = request.params;
+  changed.push_back(gcp::Param{"target", "other"});
+  const InvocationResult rejected = service.confirm(
+      "r4", request, changed, challenged.confirmation.nonce);
+  EXPECT_EQ(rejected.status, gcp::Status::error);
+  EXPECT_EQ(rejected.error, gcp::ErrorCode::digest_mismatch);
+  EXPECT_EQ(sink.calls, 0);
+  EXPECT_FALSE(confirmation.has_pending("r4"));
+
+  const InvocationResult replay = service.confirm(
+      "r4", request, request.params, challenged.confirmation.nonce);
+  EXPECT_EQ(replay.status, gcp::Status::error);
+  EXPECT_EQ(replay.error, gcp::ErrorCode::confirmation_required);
+  EXPECT_EQ(sink.calls, 0);
 }
 
 TEST(ControlInvocationTest, DeferredWaitAndDesensitizedArtifact) {
@@ -103,6 +143,7 @@ TEST(ControlInvocationTest, DeferredWaitAndDesensitizedArtifact) {
   FakeSink sink;
   sink.result.status = gcp::Status::pending;
   sink.result.task_id = "task-1";
+  sink.result.payload = "pending";
   FakeWaiter waiter;
   waiter.completed = true;
   InvocationResult completed;

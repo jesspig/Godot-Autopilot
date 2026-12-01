@@ -207,7 +207,8 @@ InvocationResult InvocationService::invoke(const InvocationRequest &request) {
 
 InvocationResult InvocationService::confirm(const std::string &request_id,
                                             const InvocationRequest &original,
-                                            const gcp::Params &params) {
+                                            const gcp::Params &params,
+                                            const std::string &nonce) {
   if (deps_.export_probe != nullptr && deps_.export_probe->exporting()) {
     return reject(request_id, gcp::ErrorCode::export_in_progress,
                   "export in progress");
@@ -218,15 +219,19 @@ InvocationResult InvocationService::confirm(const std::string &request_id,
   }
   const gcp::Params normalized = normalize_params(params);
   const ConfirmResult decision =
-      deps_.confirmation->accept(request_id, normalized, now_ms());
+      deps_.confirmation->accept(request_id, normalized, nonce, now_ms());
   if (decision.decision != ConfirmDecision::accepted) {
     switch (decision.decision) {
       case ConfirmDecision::expired:
+      case ConfirmDecision::already_resolved:
         return reject(request_id, gcp::ErrorCode::confirmation_required,
-                      "confirmation expired");
+                      "no pending confirmation");
       case ConfirmDecision::digest_mismatch:
-        return reject(request_id, gcp::ErrorCode::confirmation_required,
+        return reject(request_id, gcp::ErrorCode::digest_mismatch,
                       "confirmation parameters changed");
+      case ConfirmDecision::nonce_mismatch:
+        return reject(request_id, gcp::ErrorCode::confirmation_required,
+                      "confirmation nonce missing or mismatched");
       default:
         return reject(request_id, gcp::ErrorCode::confirmation_required,
                       "no pending confirmation");

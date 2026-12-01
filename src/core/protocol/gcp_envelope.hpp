@@ -31,6 +31,7 @@ enum class ErrorCode {
   confirmation_required = 13,
   task_not_found = 14,
   backpressure_exceeded = 15,
+  digest_mismatch = 16,
 };
 
 enum class TaskState {
@@ -128,7 +129,8 @@ std::string param_digest(const Params &params);
 Challenge make_challenge(const Params &params, std::int64_t ttl_ms,
                          std::int64_t issued_at_ms, const std::string &nonce);
 bool challenge_fresh(const Challenge &challenge, std::int64_t now_ms);
-bool challenge_matches(const Challenge &challenge, const Params &params);
+bool challenge_matches(const Challenge &challenge, const Params &params,
+                       const std::string &nonce);
 
 bool is_terminal_status(Status status);
 bool is_terminal_task(TaskState state);

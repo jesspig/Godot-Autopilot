@@ -79,6 +79,7 @@ void ConfirmationService::remember_resolved(const std::string &request_id,
 
 ConfirmResult ConfirmationService::accept(const std::string &request_id,
                                           const gcp::Params &params,
+                                          const std::string &nonce,
                                           std::int64_t now_ms) {
   ConfirmResult result;
   const std::map<std::string, gcp::Challenge>::iterator found =
@@ -103,7 +104,15 @@ ConfirmResult ConfirmationService::accept(const std::string &request_id,
     result.decision = ConfirmDecision::expired;
     return result;
   }
-  if (!gcp::challenge_matches(found->second, normalize_params(params))) {
+  if (nonce.empty() || nonce != found->second.nonce) {
+    result.decision = ConfirmDecision::nonce_mismatch;
+    return result;
+  }
+  if (!gcp::challenge_matches(found->second, normalize_params(params),
+                              nonce)) {
+    remember_resolved(request_id, ConfirmDecision::digest_mismatch, now_ms,
+                      found->second.issued_at_ms);
+    pending_.erase(found);
     result.decision = ConfirmDecision::digest_mismatch;
     return result;
   }

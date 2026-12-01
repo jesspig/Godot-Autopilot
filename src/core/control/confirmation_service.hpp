@@ -15,6 +15,7 @@ enum class ConfirmDecision {
   declined,
   expired,
   digest_mismatch,
+  nonce_mismatch,
   not_found,
   already_resolved,
 };
@@ -37,7 +38,8 @@ public:
   const gcp::Challenge *find(const std::string &request_id) const;
 
   ConfirmResult accept(const std::string &request_id,
-                       const gcp::Params &params, std::int64_t now_ms);
+                       const gcp::Params &params, const std::string &nonce,
+                       std::int64_t now_ms);
   ConfirmResult decline(const std::string &request_id,
                         std::int64_t now_ms = 0);
 
