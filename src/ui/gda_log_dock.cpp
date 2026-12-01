@@ -368,8 +368,8 @@ bool GdaLogDock::_matches_search(const LogEntry &entry) const {
     return true;
   }
   const godot::String filter = search_box->get_text();
-  return entry.message.c_str().findn(filter) != -1 ||
-         entry.detail.c_str().findn(filter) != -1;
+  return godot::String(entry.message.c_str()).findn(filter) != -1 ||
+         godot::String(entry.detail.c_str()).findn(filter) != -1;
 }
 
 bool GdaLogDock::_check_display(const LogEntry &entry) const {
