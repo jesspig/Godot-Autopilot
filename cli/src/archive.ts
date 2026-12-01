@@ -111,35 +111,6 @@ export function readTree(root: string): Record<string, string> {
   return files;
 }
 
-export function writeTree(
-  targetRoot: string,
-  files: Record<string, string>,
-  force: boolean,
-): void {
-  for (const [relative, content] of Object.entries(files)) {
-    const normalized = path.posix.normalize(relative);
-    if (normalized.startsWith("..") || path.posix.isAbsolute(normalized)) {
-      throw new CliError(ExitCode.Transport, `unsafe path in archive: ${relative}`);
-    }
-    const target = path.join(targetRoot, ...normalized.split("/"));
-    if (fs.existsSync(target) && !force) {
-      const existing = fs.readFileSync(target, "utf8");
-      if (existing !== content) {
-        throw new CliError(
-          ExitCode.Transport,
-          `target already exists with different content: ${target}`,
-          "Pass --force to overwrite.",
-        );
-      }
-      continue;
-    }
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    const tmp = `${target}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, content, "utf8");
-    fs.renameSync(tmp, target);
-  }
-}
-
 export interface ManagedTreeChange {
   writes: Record<string, string>;
   deletes: string[];
@@ -179,6 +150,8 @@ export function applyManagedTree(
   const written: string[] = [];
   const deleted: string[] = [];
   if (options.dryRun === true) {
+    for (const [relative] of writeEntries) assertManagedRelative(relative);
+    for (const relative of change.deletes) assertManagedRelative(relative);
     return {
       applied: false,
       written: writeEntries.map(([relative]) => relative).sort(),
