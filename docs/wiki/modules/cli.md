@@ -74,15 +74,13 @@ resource:
 | `restart` | 重启进程（定位规则同 `stop`；按窗口状态停止后按原端口 / headless / godot 路径重新拉起） |
 | `logs` | 查看进程日志（state dir `logs/<id>.log`，默认末尾 50 行） |
 
-### 资产与查询族（10 个）
+### 资产与查询族（7 个）
 
 | 命令 | 说明 |
 |---|---|
 | `skills list|show` | 列出/打印 1 张入口技能卡与 23 篇 references（`show --file <rel>` 读参考文件） |
 | `tools list` | 列出运行实例的全部工具，过滤 5 个协议元工具，输出 `{tools, total}`；`--category`/`--tags` 可过滤 |
-| `resources list|templates|read|watch` | 原生资源命令：list 可带 `--templates`；read 默认文本直出/JSON pretty/blob 摘要，`--save <dir>` 落盘，`--json` 脱敏 base64，`--raw` 原始信封；watch 轮询 `--interval` 秒；与 `prompts` 一样走 `--socket` 指定的本机通道 |
-| `prompts list|get` | 原生提示词命令：list 输出 `{prompts}`；get 用 `--args` 传字符串参数，默认按 `[role] text` 渲染，`--json` 保留 messages；支持本机通道 |
-| `tasks list|get|wait|cancel|clean` | 本地任务索引 `<gda-root>/tasks/`；`call --async` 创建并记录，wait 状态变化写 stderr，终态结果写 stdout；`wait` 在终态 `completed` 时检查内层结果，内层工具失败按退出码 1 返回 |
+> 三个旧一级命令（资源、提示词、任务）已下线，当前仅保留工具调用单一入口；历史背景见 [../release-notes/0.3.6.md](../../release-notes/0.3.6.md)。
 | `projects` | 列出已知工程（`<集中根>/projects/*`） |
 | `cache list|info|clear` | 缓存清单/大小/清理（`clear` 需 `--force`，`--artifact` 过滤 cli/plugin/skills）；`cli` 资产按当前平台键（windows-x64/linux-x64/macos-arm64/macos-x64）筛选 |
 | `install skills|plugin` | 安装入口卡与 references 到 `~/.agents/skills`（`--path` 可装项目级目录，`--prune` 清理退役目录），或把插件装进工程；插件安装校验归档内容通过后才停止运行中的编辑器实例 |
@@ -116,10 +114,6 @@ resource:
 | `--args <json>` | 字符串 | call | 工具参数（JSON 字符串） |
 | `--args-file <path>` | 字符串 | call | 工具参数（JSON 文件） |
 | `--save-images <dir>` | 字符串 | 连接命令 | 保存返回图片到目录 |
-| `--save <dir>` | 字符串 | resources read | 保存资源 blob 到目录（防路径穿越） |
-| `--templates` | 布尔 | resources list | 同时列出 resource templates |
-| `--interval <sec>` | 字符串 | resources watch | 轮询间隔，默认 1 秒 |
-| `--async` | 布尔 | call | 服务端支持时以异步任务执行，返回任务 id |
 | `--progress` | 布尔 | call | 进度通知写 stderr，stdout 保持 JSON |
 | `--input <json>` | 字符串 | call | MRTR `input_required` 的 inputResponses；非 TTY 无该参数退出 3 |
 | `--godot <path>` | 字符串 | start | 显式指定 Godot 可执行文件 |
@@ -334,14 +328,14 @@ resource:
 | 层 | 位置 | 规模 | 说明 |
 |---|---|---|---|
 | TS 单测 | [`cli/tests/`](../../../cli/tests/) | 47 文件；源码 `test()`/`it()` 静态声明 417 项（含 `describe.skip`/`skipIf` 块级跳过；2026-11-23 按源码统计，本轮未运行测试，实测 pass/skip 见 [tests.md](../tests.md)） | `bun test cli/tests` |
-| ctest `cli_unit` | [`tests/CMakeLists.txt`](../../../tests/CMakeLists.txt) | 直接执行 `bun test cli/tests` | bun 缺失时由 CMake 注册 SKIP 并 exit 0 |
-| ctest `cli_contract` | [`cli/tests/contract.test.ts`](../../../cli/tests/contract.test.ts) | CLI 载体 mock conformance | bun 驱动 gda CLI；bun 缺失时 SKIP |
+| ctest `cli_unit` | [`tests/CMakeLists.txt`](../../../tests/CMakeLists.txt) | 直接执行 `bun test cli/tests` | Bun 缺失即 configure 失败，无 SKIP 降级 |
+| ctest `cli_contract` | [`cli/tests/contract.test.ts`](../../../cli/tests/contract.test.ts) | CLI 载体 mock conformance | bun 驱动 gda CLI；Bun 缺失即 configure 失败，无 SKIP 降级 |
 | ctest `version_sync_guard` | [`tests/guard/version_sync_guard.ts`](../../../tests/guard/version_sync_guard.ts) | 全部版本钉与 `VERSION` 同值 | 扫描 `skills/` 全部文本文件 + 根 `README*.md` 的每一处版本钉，另含 `VERSION` 与 `CLI_VERSION` 两个值源 |
 
 ## 相关页面
 
 - [端口与实例登记](ports.md) — 端口模型、实例登记结构与五级发现链
-- [支撑模块](support.md) — 技能卡与 references（1 张入口卡 + 23 篇，资源与提示词由嵌入内容动态注册）
+- [支撑模块](support.md) — 编辑器 UI、技能书与参考文件（1 张入口卡 + 23 篇）
 - [安全边界与并发契约](../security_contract.md) — CLI 安全包络（§3.4）
 - [测试体系](../tests.md) — ctest 注册点与 TS 单测计数
 - [项目总览](../overview.md) — 目录树中的 `cli/`

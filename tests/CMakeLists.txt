@@ -283,7 +283,7 @@ else()
 endif()
 
 # ── ctest 注册: 新 CLI TS 单测（bun test cli/tests，cwd 为仓库根）──
-# bun 缺失时以 cmake -E echo 打印 SKIP 并 exit 0，ctest 视为通过。
+# bun 在 configure 期即校验为必需（见上方 FATAL_ERROR）；下方 else 分支不可达，仅为遗留兜底。
 find_program(GDA_BUN_EXECUTABLE NAMES bun)
 if(GDA_BUN_EXECUTABLE)
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/cli-test-tmp")

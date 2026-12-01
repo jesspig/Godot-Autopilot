@@ -119,7 +119,7 @@ class SpecTool : public ToolBase, public ISideEffect {
 
 - **线程契约**：handler 经 `dispatch::call_handler` →（非主线程时）`run_on_main_thread_with_budget`（09-29 起，含等待预算与超时取消，见上节）路由到 Godot 主线程；唯一例外是 `call_tool` 元工具的编排回调在 MCP 线程执行（等待游戏响应/截图定型，不触碰 Godot API），领域工具 handler 仍由 dispatch 路由回主线程。类内部不得另起线程触碰 Godot API。
 - 错误直接返回 `{"error": msg}` JSON 对象（构造用 `util::error_json`/`util::ok_result` 助手）。
-- 导出禁用不做角色接口：`server.RegisterTool` 回调统一前置 `ExportGuard::is_exporting()` 检查；导出期拒绝覆盖**工具调用 / MCP 资源 / MCP 提示词**三类入口（资源与提示词路径的同类检查见 [安全边界与并发契约](security_contract.md) §4）；异步 `__gda_pending` 约定由 `call_tool` 的等待逻辑统一处理（`runtime_ops::wait_pending_response`）。
+- 导出禁用不做角色接口：`server.RegisterTool` 回调统一前置 `ExportGuard::is_exporting()` 检查；导出期拒绝覆盖工具调用入口（见 [安全边界与并发契约](security_contract.md) §4）；异步 `__gda_pending` 约定由 `call_tool` 的等待逻辑统一处理（`runtime_ops::wait_pending_response`）。
 
 ## Args 取参器（tool_args.hpp）
 
