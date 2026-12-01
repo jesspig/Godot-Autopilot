@@ -43,7 +43,7 @@ describe("native capabilities", () => {
     });
     try {
       const cap = capture();
-      const code = await status([], { portText: String(server.port) });
+      const code = await status([], { id: "gda-test-native-" + String(server.port) });
       cap.restore();
       expect(code).toBe(ExitCode.Success);
       const envelope = JSON.parse(cap.stdout()) as {
@@ -79,7 +79,7 @@ describe("native capabilities", () => {
       const cap = capture();
       let caught: unknown;
       try {
-        await call(["do_risky_thing"], { portText: String(server.port) });
+        await call(["do_risky_thing"], { id: "gda-test-native-" + String(server.port) });
       } catch (error) {
         caught = error;
       } finally {
@@ -114,7 +114,7 @@ describe("native capabilities", () => {
       let caught: unknown;
       try {
         await call(["do_risky_thing"], {
-          portText: String(server.port),
+          id: "gda-test-native-" + String(server.port),
           inputText: '{"confirm":{"action":"accept"}}',
         } as unknown as GlobalOptions);
       } catch (error) {
@@ -148,7 +148,7 @@ describe("native capabilities", () => {
       const cap = capture();
       let caught: unknown;
       try {
-        await call(["do_risky_thing"], { portText: String(server.port), confirm: true });
+        await call(["do_risky_thing"], { id: "gda-test-native-" + String(server.port), confirm: true });
       } catch (error) {
         caught = error;
       } finally {
@@ -183,7 +183,7 @@ describe("native capabilities", () => {
     try {
       const cap = capture();
       const code = await call(["ping"], {
-        portText: String(server.port),
+        id: "gda-test-native-" + String(server.port),
         progress: true,
         argsJson: '{"operations":[]}',
       });

@@ -74,7 +74,7 @@ export function registerNativeServer(port: number, token = "test-token"): void {
     project: record.project_path,
     port,
     pid: record.pid,
-    startedAt: String(record.started_at),
+    startedAt: "",
     headless: true,
     godot: "",
     log: "",
@@ -84,20 +84,17 @@ export function registerNativeServer(port: number, token = "test-token"): void {
 
 export function unregisterNativeServer(port: number): void {
   const indexFile = path.join(gdaRoot(), "instances.json");
-  if (!fs.existsSync(indexFile)) return;
-  const doc = JSON.parse(fs.readFileSync(indexFile, "utf8"));
-  const id = "gda-test-native-" + String(port);
-  doc.instances = (doc.instances ?? []).filter(
-    (item: { instance_id?: string }) => item.instance_id !== id,
-  );
-  fs.writeFileSync(indexFile, JSON.stringify(doc, null, 2));
-  const registry = fs.existsSync(indexFile)
-    ? JSON.parse(fs.readFileSync(indexFile, "utf8"))
-    : { instances: [] };
-  registry.instances = (registry.instances ?? []).filter(
-    (item: { id?: string }) => item.id !== id,
-  );
-  fs.writeFileSync(indexFile, JSON.stringify(registry, null, 2));
+  if (fs.existsSync(indexFile)) {
+    const doc = JSON.parse(fs.readFileSync(indexFile, "utf8"));
+    const id = "gda-test-native-" + String(port);
+    doc.instances = (doc.instances ?? []).filter(
+      (item: { instance_id?: string | number }) =>
+        item.instance_id !== id && item.instance_id !== port,
+    );
+    fs.writeFileSync(indexFile, JSON.stringify(doc, null, 2));
+  }
+  const cliDir = path.join(gdaRoot(), "cli-test-" + String(port));
+  fs.rmSync(cliDir, { recursive: true, force: true });
 }
 
 function encodeFrame(value: unknown): Buffer {
