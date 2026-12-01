@@ -76,13 +76,13 @@ function mapSocketError(error: NodeJS.ErrnoException, endpoint: IpcEndpoint): Cl
       return new CliError(
         ExitCode.Transport,
         `the IPC endpoint does not exist${suffix}; the editor may be closed or the plugin did not bind the channel.`,
-        "Retry with --port or check that the editor is running with the plugin enabled.",
+        "Retry with --id or --project, or check that the editor is running with the plugin enabled.",
       );
     case "ECONNREFUSED":
       return new CliError(
         ExitCode.Transport,
         `the IPC endpoint refused the connection${suffix}; the editor may be shutting down.`,
-        "Retry after confirming the instance is still running with --port."
+        "Retry after confirming the instance is still running with --id."
       );
     case "EACCES":
       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);

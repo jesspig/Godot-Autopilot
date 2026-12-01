@@ -5,8 +5,8 @@ import { isAlive, processStartTime, stopDecision, stopForce, stopGraceful } from
 import { matchesProcessIdentity } from "../security-policy";
 import { cachedEndpointAlive } from "../probe";
 import { findLiveByProject, withRegistryLock, type InstanceEntry } from "../registry";
-import { assertSingleSelector, parseTargetPort } from "../target";
-import { readRawEntries, readRawEntry } from "./registry-raw";
+import { assertSingleSelector } from "../target";
+import { readRawEntry } from "./registry-raw";
 import { collectTaskStorePoisoning, stopFailureHint } from "./stop-diagnosis";
 import { writeJson } from "./json-output";
 
@@ -97,15 +97,11 @@ export function resolveTarget(positional: string[], opts: GlobalOptions, usageCo
   }
 
   if (opts.portText !== undefined) {
-    const port = parseTargetPort(opts.portText);
-    const entry = entryByPort(port);
-    if (entry === undefined) {
-      throw new CliError(
-        ExitCode.Transport,
-        `no registered instance on port ${port} (the CLI can only stop instances it started; run "gda list" to see running instances)`,
-      );
-    }
-    return entry;
+    throw new CliError(
+      ExitCode.Usage,
+      "--port 不再支持；请使用 --id 或 --project",
+      "Use --id or --project to select an instance to stop.",
+    );
   }
 
   if (opts.project !== undefined) {
@@ -118,7 +114,7 @@ export function resolveTarget(positional: string[], opts: GlobalOptions, usageCo
 
   throw new CliError(
     ExitCode.Usage,
-    `usage: gda ${usageCommand} <id> [--force-stop] [--wait <sec>] | gda ${usageCommand} (--id <id> | --port <port> | --project <dir>) [--force-stop] [--wait <sec>]`,
+    `usage: gda ${usageCommand} <id> [--force-stop] [--wait <sec>] | gda ${usageCommand} (--id <id> | --project <dir>) [--force-stop] [--wait <sec>]`,
   );
 }
 
@@ -128,11 +124,6 @@ function registeredEntry(id: string): InstanceEntry {
     throw new CliError(ExitCode.Transport, `unknown instance: ${id} (run "gda list" to see running instances)`);
   }
   return entry;
-}
-
-function entryByPort(port: number): InstanceEntry | undefined {
-  const entries = readRawEntries().filter((e) => e.port === port);
-  return entries.find((e) => isAlive(e.pid)) ?? entries[0];
 }
 
 export function removeFromRegistry(id: string): void {

@@ -224,14 +224,12 @@ godot_autopilot::util::JsonValue record_to_json(const InstanceRecord &record) {
 
   godot_autopilot::util::JsonValue::Object doc;
   doc["instance_id"] = record.instance_id;
-  doc["port"] = static_cast<int64_t>(record.port);
   doc["pid"] = static_cast<int64_t>(record.pid);
   doc["project_path"] = record.project_path;
   doc["endpoints"] = godot_autopilot::util::JsonValue(std::move(endpoints));
   doc["gda_home"] = record.gda_home;
   doc["started_at"] = static_cast<int64_t>(record.started_at);
   doc["version"] = record.version;
-  doc["port_source"] = record.port_source;
   return godot_autopilot::util::JsonValue(std::move(doc));
 }
 
@@ -251,7 +249,7 @@ bool record_from_json(const godot_autopilot::util::JsonValue &doc, InstanceRecor
   if (instance_id == nullptr || !instance_id->IsString()) {
     return false;
   }
-  if (port == nullptr || !port->IsInt()) {
+  if (port != nullptr && !port->IsInt()) {
     return false;
   }
   if (pid == nullptr || !pid->IsInt()) {
@@ -283,7 +281,9 @@ bool record_from_json(const godot_autopilot::util::JsonValue &doc, InstanceRecor
 
   InstanceRecord parsed;
   parsed.instance_id = instance_id->GetString();
-  parsed.port = static_cast<int>(port->GetInt());
+  if (port != nullptr && port->IsInt()) {
+    parsed.port = static_cast<int>(port->GetInt());
+  }
   parsed.pid = static_cast<int>(pid->GetInt());
   parsed.project_path = project_path->GetString();
   parsed.gda_home = gda_home->GetString();

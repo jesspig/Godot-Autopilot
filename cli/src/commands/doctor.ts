@@ -147,7 +147,7 @@ export async function diagnose(positional: string[], opts: GlobalOptions): Promi
   } catch (error) {
     if (error instanceof CliError) {
       const remediation = error.suggestion === undefined
-        ? "Run 'gda editor list' and pass --id, --socket, --port, or --project."
+        ? "Run 'gda editor list' and pass --id, --socket, or --project."
         : `${error.suggestion} Pass --id to pin a specific instance.`;
       report.checks.push(check("target", "GDA_TARGET_FAILED", "error", error.message, remediation));
     } else {
