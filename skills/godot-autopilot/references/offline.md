@@ -28,8 +28,8 @@ calls.
 ## 操作：技能与更新检查
 
 ```bash
-gda skill list --offline
-gda update check --offline
+gda skills list
+gda update all --check --offline
 ```
 
 Bundled skill books are embedded in the CLI and read without network access.

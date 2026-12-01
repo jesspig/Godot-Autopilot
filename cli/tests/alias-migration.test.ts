@@ -20,7 +20,7 @@ describe("Alias 与迁移映射", () => {
 
   test("每个旧顶层命令保留 alias", () => {
     for (const name of [
-      "ping", "status", "categories", "search", "describe", "call", "batch", "list",
+      "ping", "status", "categories", "search", "describe", "call", "list",
       "start", "stop", "restart", "logs", "docs", "skills", "tools",
       "projects", "cache", "install", "update", "trace", "monitor",
     ]) {

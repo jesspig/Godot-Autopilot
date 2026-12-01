@@ -87,7 +87,7 @@ describe("Flag 作用域与已退役 flag 删除", () => {
       .toBe(ExitCode.Usage);
     expect(parseCommandArgs(spec("docs.clear"), ["--all-buckets", "--force-clear"]).options["--all-buckets"])
       .toBe(true);
-    expect(parseCommandArgs(spec("skill.show"), ["name", "--skill-file", "ref.md"]).options["--skill-file"])
+    expect(parseCommandArgs(spec("skills.show"), ["name", "--skill-file", "ref.md"]).options["--skill-file"])
       .toBe("ref.md");
     expect(parseCommandArgs(spec("trace.export"), ["--export-format", "otlp"]).options["--export-format"])
       .toBe("otlp");

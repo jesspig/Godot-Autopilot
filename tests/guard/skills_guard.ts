@@ -15,6 +15,7 @@ export interface Contract {
   commands: Set<string>;
   commandPaths: Set<string>;
   groups: Set<string>;
+  reachableGroups: Set<string>;
   aliases: Map<string, string>;
   flags: Set<string>;
   globalFlags: Set<string>;
@@ -144,8 +145,20 @@ function section(source: string, startMarker: string, endMarker: string): string
 export function readContract(root: string): Contract {
   const args = fs.readFileSync(path.join(root, "cli", "src", "args.ts"), "utf8");
   const spec = fs.readFileSync(path.join(root, "cli", "src", "command-spec.ts"), "utf8");
+  const gdaBin = fs.readFileSync(path.join(root, "cli", "bin", "gda.ts"), "utf8");
+  const commandsIndex = fs.readFileSync(path.join(root, "cli", "src", "commands", "index.ts"), "utf8");
   const status = fs.readFileSync(path.join(root, "cli", "src", "commands", "status.ts"), "utf8");
   const output = fs.readFileSync(path.join(root, "cli", "src", "output.ts"), "utf8");
+
+  const reachableGroups = new Set<string>();
+  const runnerSection = section(gdaBin, "const GROUP_RUNNERS", "const DEFAULT_SUBCOMMAND");
+  for (const match of runnerSection.matchAll(/^\s{2}([a-z][a-z0-9-]*):/gm)) {
+    reachableGroups.add(match[1]);
+  }
+  const commandSection = section(commandsIndex, "export const COMMANDS", "export interface Command");
+  for (const match of commandSection.matchAll(/^\s{2}([a-z][a-z0-9-]*):\s*\{\s*run:/gm)) {
+    reachableGroups.add(match[1]);
+  }
 
   const globalFlags = new Set<string>();
   const argsSection = section(args, "const STRING_FLAGS", "export function parseArgv");
@@ -228,10 +241,16 @@ export function readContract(root: string): Contract {
   if (commands.size === 0 || flags.size === 0 || statusFields.size <= 1 || groups.size === 0 || migratedFlags.size === 0 || envelopeKeys.size === 0) {
     throw new Error("could not derive the CLI contract from cli/src");
   }
+  for (const group of groups) {
+    if (!reachableGroups.has(group)) {
+      throw new Error(`command group "${group}" has no GROUP_RUNNER or COMMANDS entry; manifest commands must be executable`);
+    }
+  }
   return {
     commands,
     commandPaths,
     groups,
+    reachableGroups,
     aliases,
     flags,
     globalFlags,
