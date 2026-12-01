@@ -110,4 +110,18 @@ TEST(ControlJobTest, TtlExpiryAndSnapshotRestore) {
   EXPECT_FALSE(restored.restore("broken\nline"));
 }
 
+TEST(ControlJobTest, RestoreCorruptSnapshotKeepsPreviousTasks) {
+  JobService service;
+  const std::string id = service.make_task_id();
+  const TaskKey key{"inst-1", 1, id};
+  service.create("inst-1", 1, id, 0, 0);
+
+  EXPECT_FALSE(service.restore("junk"));
+  EXPECT_EQ(service.size(), 1u);
+  ASSERT_TRUE(service.get(key).has_value());
+  EXPECT_FALSE(service.restore("inst\tx\ttask-1\t0\t0\tm\tr\t0\te\t0\t0\t0\t0"));
+  EXPECT_EQ(service.size(), 1u);
+  ASSERT_TRUE(service.get(key).has_value());
+}
+
 } // namespace
