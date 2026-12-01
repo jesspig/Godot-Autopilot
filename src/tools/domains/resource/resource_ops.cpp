@@ -292,10 +292,10 @@ std::string scan_directory_case_conflict(const std::string &save_dir) {
           entry != godot::String(target.c_str()) &&
           entry.to_lower() == target_lower) {
         std::string conflict =
-            "directory case mismatch: 保存目录 \"" + target +
-            "\" 与已有目录 \"" + util::to_std(entry) +
-            "\" 仅大小写不同（Windows "
-            "大小写不敏感，可能引发资源加载警告）— 建议统一目录名大小写";
+            "directory case mismatch: save directory \"" + target +
+            "\" and existing directory \"" + util::to_std(entry) +
+            "\" differ only by case (Windows "
+            "is case-insensitive, which may cause resource loading warnings); use consistent directory name casing";
         parent_dir->list_dir_end();
         return conflict;
       }
@@ -595,9 +595,9 @@ bool try_resolve_resource_value(const godot_autopilot::util::JsonValue &val, god
   for (auto it = val.begin(); it != val.end(); ++it) {
     const std::string &key = it->first;
     if (!key.empty() && key[0] == '$') {
-      out_error = "unsupported resource reference format: 使用了 \"" + key +
-                  "\" 包装 — 支持格式: {\"path\": \"res://...\"}（磁盘资源）或 "
-                  "{\"resource\": \"memory://名称\"}（内存资源）或字符串路径 + "
+      out_error = "unsupported resource reference format: used \"" + key +
+                  "\" wrapper; supported formats: {\"path\": \"res://...\"} (disk resource) or "
+                  "{\"resource\": \"memory://name\"} (in-memory resource) or a string path + "
                   "type_hint";
       return true;
     }
@@ -624,8 +624,8 @@ bool try_resolve_resource_value(const godot_autopilot::util::JsonValue &val, god
       out_error =
           "memory resource not found: " + name +
           (is_mem ? " (create it with create_resource first)"
-                  : " — 建议使用 {\"path\": \"res://...\"}（磁盘资源）或 "
-                    "{\"resource\": \"memory://名称\"}（内存资源）");
+                  : "; use {\"path\": \"res://...\"} (disk resource) or "
+                    "{\"resource\": \"memory://name\"} (in-memory resource)");
       return true;
     }
     out = godot::Variant(res.ptr());

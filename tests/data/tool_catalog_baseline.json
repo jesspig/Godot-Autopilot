@@ -113,11 +113,11 @@
     "WritesScene": 29,
     "Destructive": 7,
     "ModifiesWindow": 20,
-    "WritesFile": 14,
+    "WritesFile": 16,
     "WritesConfig": 8,
     "CodeExecute": 6,
     "ShowsAlert": 4,
-    "Process": 7,
+    "Process": 5,
     "GameRuntime": 7
   },
   "domain_by_side_effect": {
@@ -125,11 +125,11 @@
     "WritesScene": 29,
     "Destructive": 7,
     "ModifiesWindow": 20,
-    "WritesFile": 14,
+    "WritesFile": 16,
     "WritesConfig": 8,
     "CodeExecute": 4,
     "ShowsAlert": 4,
-    "Process": 7,
+    "Process": 5,
     "GameRuntime": 7
   },
   "strict_redundant_count": 32,
