@@ -74,7 +74,7 @@ void prune_persist_dir(const std::string &dir_path, const char *prefix, const ch
       godot::String full = godot::String::utf8(dir_path.c_str()).path_join(entry);
       PruneEntry item;
       item.mtime = godot::FileAccess::get_modified_time(full);
-      item.name = entry;
+      item.name = std::string(entry.utf8().get_data());
       godot::Ref<godot::FileAccess> probe =
           godot::FileAccess::open(full, godot::FileAccess::READ);
       if (!probe.is_null()) {
