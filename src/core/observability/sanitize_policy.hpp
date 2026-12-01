@@ -59,7 +59,10 @@ inline bool has_key_token(const std::string &key, std::string_view token) {
     }
     start = end;
   }
-  return false;
+  const bool suffix_token = token == "token" || token == "secret" ||
+                            token == "password";
+  return suffix_token && key.size() > token.size() &&
+         key.compare(key.size() - token.size(), token.size(), token) == 0;
 }
 
 inline std::string lowercase_trimmed(std::string_view raw) {
