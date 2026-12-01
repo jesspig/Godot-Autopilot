@@ -39,13 +39,13 @@ Requires **Godot 4.7+** and a graphical editor session.
      ```
 
    The script installs the `gda` CLI, detects `project.godot`, installs the plugin, and optionally installs skill books.
-2. **Open your project** — in a graphical editor session the plugin registers the project with the CLI automatically and binds a free loopback port on first launch (persisted per project, chosen from `20000–29999`). Headless/cmdline editor sessions do not make the project available.
-3. **Connect through the CLI** — run `gda ping` and `gda status --format json`; the JSON connection record confirms the live project and its local endpoint. No client configuration is needed: every operation is a `gda` command that prints a JSON envelope. Claude Code, Codex, Cursor, OpenCode, and Copilot can all drive the CLI.
+2. **Open your project** — in a graphical editor session the plugin registers the project with the CLI automatically and starts a local IPC endpoint (loopback TCP or a Unix socket) with a token. The registration may also carry a legacy port field, but no HTTP service listens on it. Headless/cmdline editor sessions do not make the project available.
+3. **Connect through the CLI** — run `gda ping` and `gda status --format json`; the JSON connection record confirms the live project and its local `ipc_kind` / `ipc_endpoint`. No client configuration or port number is needed: every operation is a `gda` command that prints a JSON envelope. Claude Code, Codex, Cursor, OpenCode, and Copilot can all drive the CLI.
 4. **Ask for something** — e.g. “create a player character that can run and jump, then playtest it and fix what looks wrong.”
 
 ## Safety notes
 
-The CLI only reaches a loopback instance (a per-project port chosen by the plugin and addressed by the CLI automatically) and refuses non-local addresses. High-risk tools (`destructive`, `process`, `code_execute`, `game_runtime`) require `--confirm` — there is no global allow list. Details: [docs/wiki/security_contract.md](docs/wiki/security_contract.md).
+The CLI only reaches a loopback IPC endpoint discovered from the local registration and refuses non-local addresses; there is no HTTP port service. High-risk tools (`destructive`, `process`, `code_execute`, `game_runtime`) require `--confirm` — there is no global allow list. CLI exit codes are seven-valued: `0` success, `1` tool failure, `2` transport/environment failure, `3` usage error, `4` confirmation required, `5` user declined, `130` interrupted (`gda --help`). Details: [docs/wiki/security_contract.md](docs/wiki/security_contract.md).
 
 ## Documentation
 
