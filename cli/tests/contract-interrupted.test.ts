@@ -161,7 +161,12 @@ describe("中断契约一致性：进程级退出码与文案", () => {
   });
 
   test("gda call code_execute 退出 4，不发送请求且摘要风险 high", async () => {
-    const result = await runCli(["call", "code_execute", "--port", "1"]);
+    const { registerNativeServer } = await import("./support/native-ipc");
+    const savedHome = process.env.GODOT_AUTOPILOT_HOME;
+    process.env.GODOT_AUTOPILOT_HOME = path.join(ROOT, "cli", "tests", ".tmp-contract-contract");
+    registerNativeServer(1);
+    const result = await runCli(["call", "code_execute"]);
+    if (savedHome === undefined) delete process.env.GODOT_AUTOPILOT_HOME; else process.env.GODOT_AUTOPILOT_HOME = savedHome;
     expect(result.status).toBe(ExitCode.ConfirmationRequired);
     const envelope = parseEnvelope(result.stdout);
     expect(envelope.ok).toBe(false);

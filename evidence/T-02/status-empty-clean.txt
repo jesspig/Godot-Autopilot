@@ -1,0 +1,2 @@
+exit=2
+{"schema_version":1,"ok":false,"command":"editor.status","data":{"cli_version":"0.3.7-dev","port":null,"port_source":"","ipc_kind":"","toolset_hash":""},"error":{"code":"TOOL_FAILURE","message":"no running Godot Autopilot instance for <cwd>","retryable":false,"request_sent":false},"meta":{"request_id":"","instance_id":"","project":"","duration_ms":0},"warnings":[]}

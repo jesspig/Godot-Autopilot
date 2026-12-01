@@ -199,7 +199,7 @@ function writePluginIndex(tmp: string, port: number): void {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
     instances: [{
-      instance_id: "catalog-1",
+      instance_id: `gda-test-native-${port}`,
       port,
       pid: process.pid,
       project_path: path.join(tmp, "proj"),
@@ -260,7 +260,7 @@ describe("tool 子命令与离线 catalog", () => {
     const native = await serveNativeCatalog(OFFLINE_TOOLS);
     try {
       writePluginIndex(tmpHome, native.port);
-      const result = await runToolCaptured(["list"], { portText: String(native.port) });
+      const result = await runToolCaptured(["list"], { id: "gda-test-native-" + String(native.port) });
       expect(result.code).toBe(ExitCode.Success);
       const body = JSON.parse(result.stdout);
       expect(body.data.source).toBe("live");
@@ -291,7 +291,7 @@ describe("tools list (live)", () => {
     const { port, requests } = await recordingServer(() =>
       envelope(searchEnvelope(["create_scene_node", "ping", "batch_execute", "call_tool", "code_execute"])),
     );
-    const result = await runCaptured(["list"], { portText: String(port) });
+    const result = await runCaptured(["list"], { id: "gda-test-native-" + String(port) });
     expect(result.code).toBe(ExitCode.Success);
     expect(requests[0].params).toEqual({
       name: "search_tools",
@@ -308,7 +308,7 @@ describe("tools list (live)", () => {
       envelope(searchEnvelope(["create_scene_node"])),
     );
     const result = await runCaptured(["list"], {
-      portText: String(port),
+      id: "gda-test-native-" + String(port),
       category: "Scene",
       tagsText: "node, ,create",
     });

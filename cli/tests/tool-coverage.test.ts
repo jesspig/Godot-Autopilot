@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { registerNativeServer, unregisterNativeServer } from "./support/native-ipc";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -59,8 +60,10 @@ async function serveNative(): Promise<FakeNative> {
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const boundPort = (server.address() as net.AddressInfo).port;
+  registerNativeServer(boundPort);
   return {
-    port: (server.address() as net.AddressInfo).port,
+    port: boundPort,
     requests,
     close: async () => {
       for (const socket of sockets) socket.destroy();
@@ -151,7 +154,7 @@ describe("T-09 工具覆盖", () => {
     process.stdout.write = (() => true) as typeof process.stdout.write;
     try {
       const code = await runGenericToolCall(GENERIC_TOOL, {
-        portText: String(native.port),
+        id: "gda-test-native-" + String(native.port),
         argsJson: '{"action":"ray"}',
       });
       expect(code).toBe(ExitCode.Success);

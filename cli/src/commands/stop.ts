@@ -1,12 +1,11 @@
 import type { GlobalOptions } from "../args";
 import { CliError, ExitCode } from "../errors";
 import { err } from "../output";
-import { isAlive, processStartTime, stopDecision, stopForce, stopGraceful } from "../process";
-import { matchesProcessIdentity } from "../security-policy";
-import { cachedEndpointAlive } from "../probe";
+import { isAlive, processStartTime, stopDecision, stopForce, stopGraceful, stopIdentityDecision } from "../process";
+import { endpointAlive } from "../probe";
 import { findLiveByProject, withRegistryLock, type InstanceEntry } from "../registry";
-import { assertSingleSelector, parseTargetPort } from "../target";
-import { readRawEntries, readRawEntry } from "./registry-raw";
+import { assertSingleSelector } from "../target";
+import { readRawEntry } from "./registry-raw";
 import { collectTaskStorePoisoning, stopFailureHint } from "./stop-diagnosis";
 import { writeJson } from "./json-output";
 
@@ -37,27 +36,21 @@ async function stop(positional: string[], opts: GlobalOptions): Promise<number> 
   const entry = resolveTarget(positional, opts);
   const method = stopMethod(opts.force, entry.headless);
 
+  const alive = isAlive(entry.pid);
   const endpointPort = entry.instancePort ?? entry.port ?? null;
-  const endpointAlive = typeof endpointPort === "number" && endpointPort > 0
-    ? cachedEndpointAlive(endpointPort)
+  const endpointProbe = alive && typeof endpointPort === "number" && endpointPort > 0
+    ? await endpointAlive(endpointPort)
     : null;
-  const recordedStart = Number(entry.startedAt);
-  if (entry.pid !== null && Number.isFinite(recordedStart) && recordedStart > 0) {
-    const observedStart = processStartTime(entry.pid);
-    if (observedStart !== null &&
-        !matchesProcessIdentity(
-          { pid: entry.pid, started_at: recordedStart },
-          { pid: entry.pid, started_at: observedStart },
-        )) {
-      throw new CliError(
-        ExitCode.Transport,
-        `instance ${entry.id} (pid ${entry.pid}) no longer matches its recorded start time; refusing to stop a reused pid`,
-        "Run 'gda list' and select the current instance explicitly.",
-      );
-    }
+  const observedStart = alive ? processStartTime(entry.pid) : null;
+  if (alive && !stopIdentityDecision(entry.startedAt, observedStart, endpointProbe, opts.forceAny === true)) {
+    throw new CliError(
+      ExitCode.ConfirmationRequired,
+      `instance ${entry.id} (pid ${entry.pid}) cannot confirm process identity; refusing to signal it without --force-any`,
+      "Run 'gda list', confirm the pid manually, or rerun with --force-any.",
+    );
   }
-  const decision = stopDecision(isAlive(entry.pid), endpointPort, endpointAlive);
-  if (decision.identityWarning) {
+  const decision = stopDecision(alive, endpointPort, endpointProbe);
+  if (decision.identityWarning && observedStart === null) {
     err(`instance ${entry.id} (pid ${entry.pid}) endpoint on port ${endpointPort} did not confirm identity; falling back to pid-based stop`);
   }
   if (decision.stop) {
@@ -97,15 +90,11 @@ export function resolveTarget(positional: string[], opts: GlobalOptions, usageCo
   }
 
   if (opts.portText !== undefined) {
-    const port = parseTargetPort(opts.portText);
-    const entry = entryByPort(port);
-    if (entry === undefined) {
-      throw new CliError(
-        ExitCode.Transport,
-        `no registered instance on port ${port} (the CLI can only stop instances it started; run "gda list" to see running instances)`,
-      );
-    }
-    return entry;
+    throw new CliError(
+      ExitCode.Usage,
+      "--port 不再支持；请使用 --id 或 --project",
+      "Use --id or --project to select an instance to stop.",
+    );
   }
 
   if (opts.project !== undefined) {
@@ -118,8 +107,7 @@ export function resolveTarget(positional: string[], opts: GlobalOptions, usageCo
 
   throw new CliError(
     ExitCode.Usage,
-    `usage: gda ${usageCommand} <id> [--force-stop] [--wait <sec>] | gda ${usageCommand} (--id <id> | --port <port> | --project <dir>) [--force-stop] [--wait <sec>]`,
-  );
+    `usage: gda ${usageCommand} <id> [--force-stop] [--force-any] [--wait <sec>] | gda ${usageCommand} (--id <id> | --project <dir>) [--force-stop] [--force-any] [--wait <sec>]`,  );
 }
 
 function registeredEntry(id: string): InstanceEntry {
@@ -128,11 +116,6 @@ function registeredEntry(id: string): InstanceEntry {
     throw new CliError(ExitCode.Transport, `unknown instance: ${id} (run "gda list" to see running instances)`);
   }
   return entry;
-}
-
-function entryByPort(port: number): InstanceEntry | undefined {
-  const entries = readRawEntries().filter((e) => e.port === port);
-  return entries.find((e) => isAlive(e.pid)) ?? entries[0];
 }
 
 export function removeFromRegistry(id: string): void {

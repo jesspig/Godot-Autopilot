@@ -32,6 +32,7 @@ export interface GlobalOptions {
   noImport?: boolean;
   force?: boolean;
   forceStop?: boolean;
+  forceAny?: boolean;
   forceClear?: boolean;
   forceInstall?: boolean;
   probe?: string;
@@ -145,6 +146,7 @@ const BOOLEAN_FLAGS: Record<string, keyof GlobalOptions> = {
   "--play": "play",
   "--no-import": "noImport",
   "--force-stop": "force",
+  "--force-any": "forceAny",
   "--force-clear": "force",
   "--force-install": "force",
   "--all-projects": "all",
@@ -298,7 +300,7 @@ Commands:
   tools list          List canonical tools from a live instance (--category/--tag)
   projects            List known Godot projects (offline)
   start               Start a Godot editor
-  stop                Stop a Godot editor (<id> | --id | --port | --project)
+  stop                Stop a Godot editor (<id> | --id | --project)
   restart             Restart a Godot editor with the same port and settings
   logs                Show an instance log
   cache list          List cache manifests
@@ -319,7 +321,7 @@ Commands:
   update <target>     Update cli, skills, plugin, or all (--check for status)
 
 Global options:
-  --port <text>       Target connection port (never a listen port)
+  --port <text>       Removed; use --id or --project
   --id <text>         Target instance id from the registry
   --project <text>    Project directory
   --socket <path>     Connect through the plugin's local IPC socket
@@ -347,6 +349,7 @@ Global options:
   --no-import         Skip the asset import pre-step (start/restart)
   --wait <sec>        Readiness/stop wait in seconds, 0 = do not wait (start/stop/restart)
   --force-stop        Force-stop the process (stop/restart)
+  --force-any         Confirm stopping without verifiable identity (stop)
   --force-clear       Confirm an explicit clear (docs clear, cache clear)
   --force-install     Overwrite existing managed files (install)
   --all-projects      Include projects with no running instance (list)

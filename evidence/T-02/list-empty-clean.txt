@@ -1,0 +1,2 @@
+exit=0
+{"schema_version":1,"ok":true,"command":"list","data":[],"error":null,"meta":{"request_id":"","instance_id":"","project":"","duration_ms":0},"warnings":[]}
