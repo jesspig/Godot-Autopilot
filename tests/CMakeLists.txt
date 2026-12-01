@@ -259,6 +259,13 @@ add_test(NAME install_docs_guard_self_test
 add_test(NAME zip_layout_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/zip_layout_guard.ts")
 
+# ── ctest 注册: 知识库漂移守卫（现行 wiki 页与技能书的路径引用 + 数值核算总表）──
+add_test(NAME wiki_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/wiki_guard.ts"
+            --root "${CMAKE_SOURCE_DIR}")
+add_test(NAME wiki_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/wiki_guard.ts" --self-test)
+
 # ── ctest 注册: CLI 契约 mock conformance（Bun 驱动 gda.ts 与进程内 mock server）──
 add_test(NAME cli_contract
     COMMAND "${GDA_BUN_EXECUTABLE}" test cli/tests/contract.test.ts)
@@ -345,6 +352,8 @@ set_tests_properties(
     install_docs_guard
     install_docs_guard_self_test
     zip_layout_guard
+    wiki_guard
+    wiki_guard_self_test
     migration_guard_self_test
     comment_guard_self_test
     no_python_guard_self_test
