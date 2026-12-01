@@ -16,7 +16,7 @@ gda tool search scene
 gda tool describe get_scene_tree
 gda project list
 gda editor list --all-projects
-gda skill list
+gda skills list
 gda docs status
 ```
 Pass complex arguments from a file or stdin instead of guessing a tool name:
