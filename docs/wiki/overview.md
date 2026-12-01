@@ -68,7 +68,7 @@ Godot-Autopilot 是一个 **MCP（Model Context Protocol）服务器**，以 **G
 
 （`System` 5 = 3 个元工具（`call_tool`/`batch_execute`/`code_execute`）+ `system_status` + `get_game_log_entries`（Log 域，归 System 类），`Meta` 2 = `search_tools`/`get_tool_detail`；域文件口径的 36 个域计数见 [tool_surface_report.md](./tool_surface_report.md)「按域计数」。）
 
-**生产别名 325** 不占 catalog、不进 `search_tools`，只经 `call_tool` / `batch_execute` 解析到 canonical，统一 `deprecated_since="0.4.0"`、`removal_version="0.6.0"`；schema 统计 236 非空 + 17 空（空 = 无参数且无 action schema）；能力矩阵 562 域行 / 567 catalog 行，mapped 315、kept 253、missing 0。`system_status`（端口/版本/运行时长，`SpecTool`）经 `call_tool` 调用，不直接注册为 MCP 工具。`ping` 是 `system_status` 的别名。只读工具回显 `"none"`（`side_effect_name(SideEffect::None)`）；`code_execute`/`batch_execute` 声明为 `code_execute`（`SideEffect::CodeExecute`）。
+**生产别名 317** 不占 catalog、不进 `search_tools`，只经 `call_tool` / `batch_execute` 解析到 canonical，统一 `deprecated_since="0.4.0"`、`removal_version="0.6.0"`；schema 统计 236 非空 + 17 空（空 = 无参数且无 action schema）；能力矩阵 562 域行 / 568 catalog 行，mapped 315、kept 253、missing 0。`system_status`（端口/版本/运行时长，`SpecTool`）经 `call_tool` 调用，不直接注册为 MCP 工具。`ping` 是 `system_status` 的别名。只读工具回显 `"none"`（`side_effect_name(SideEffect::None)`）；`code_execute`/`batch_execute` 声明为 `code_execute`（`SideEffect::CodeExecute`）。
 
 
 
@@ -127,8 +127,8 @@ Godot-Autopilot/
 │   ├── main.cpp                # GDExtension 入口 + GodotAutopilotPlugin(EditorPlugin) 生命周期
 │   ├── core/                   # 基础设施：CommandQueue(header-only)、config、LogSystem、ModeDetector、
 │   │                           #   ResourceRegistry、SceneDirtyTracker、ExportGuard、ServerContext、PluginConfig、EditorReadiness、ErrorWatermark、EditorCoords、LogPersist、TraceRecorder、SanitizePolicy、Monitor、MonitorEnv、PerfSampler
-│   ├── tools/                  # 领域工具：62 个 .cpp（domains/*/*_ops + base/register_all、dispatch、tool_args、tool_pipeline 等）、
-│   │                           #   36 个域 _tools.hpp（247 条 ToolSpec，325 个别名）+ tool_spec.hpp / tool_registry.hpp / dynamic_spec_store.hpp /
+│   ├── tools/                  # 领域工具：当前按 `Get-ChildItem src/tools -Recurse -File -Filter *.cpp | Measure-Object` 复算（domains/*/*_ops + base/register_all、dispatch、tool_args、tool_pipeline 等）、
+│   │                           #   36 个域 _tools.hpp（247 条 ToolSpec，317 个别名）+ tool_spec.hpp / tool_registry.hpp / dynamic_spec_store.hpp /
 │   │                           #   ready_policy.hpp（游戏通道就绪决策，header-only）/ autopilot_tools.{hpp,cpp}（用户脚本动态工具 API）；本轮新增 header-only helper：batch_verdict（批量结果判定）、call_depth_guard（调用深度）、call_tool_elicitation（高风险 elicitation 判定）
 │   ├── resources/              # MCP Resources：resource_handlers + debugger_resources + skill_resources（skills 资源组，12 个资源）
 │   ├── runtime/                # 游戏运行时桥接：game_bridge(±input/eval/verify) + gda_protocol.hpp

@@ -173,16 +173,14 @@ macOS runner 为 ARM64，preset 设 `CMAKE_OSX_ARCHITECTURES=x86_64;arm64` 编�
 
 ## CMake 目标
 
-`add_library(godot-autopilot SHARED ...)` 共 **117 个 .cpp**（115 个由 `cmake/sources/*.cmake` 清单聚合 + 根 `add_library()` 直列 2，见下）：
+`add_library(godot-autopilot SHARED ...)` 共 **116 个 .cpp**（114 个由 `cmake/sources/*.cmake` 清单聚合 + 根 `add_library()` 直列 2，见下）：
 
-| 目录 | 数量 | 目录 | 数量 |
-|---|---:|---|---:|
-| `src/main.cpp` | 1 | `src/tools/` | 61 |
-| `src/core/` | 31（含 editor_readiness / editor_coords / log_persist / trace_recorder / sanitize_policy / monitor / monitor_env / perf_sampler / gda_home / project_store / instance_registry / storage_paths / legacy_store / port_resolver / api_token / http_transport / http_route_table / http_stream_registry / godot_transport / mcp_http_shim / ipc_endpoint / ipc_framing / ipc_transport） | `src/util/` | 7（含 scene_verify；skill_gen + skill_content_generated 构建期嵌入薄胶水） |
-| `src/resources/` | 3 | `src/ui/` | 1 |
-| `src/prompts/` | 9 | `src/runtime/` | 4（含 09-18 新增 game_bridge_verify） |
+| 复算方式 | 命令 |
+|---|---|
+| 磁盘 `.cpp` 总数 | `Get-ChildItem src -Recurse -File -Filter *.cpp | Measure-Object` |
+| 登记并集 | `bun tests/guard/source_manifest_guard.ts` |
 
-（分项求和 1 + 61 + 31 + 7 + 3 + 1 + 9 + 4 = 117，与磁盘逐行核对一致；`src/**/*.cpp` 共 117 个且全部已登记——`image_ops.cpp` / `mesh_ops.cpp` 两个新域实现直接列在根 `CMakeLists.txt` 的 `add_library()` 里，未走清单文件。）
+（复算命令：`Get-ChildItem src -Recurse -File -Filter *.cpp | Measure-Object` 与 `bun tests/guard/source_manifest_guard.ts`；当前 116 个且全部已登记——`image_ops.cpp` / `mesh_ops.cpp` 两个新域实现直接列在根 `CMakeLists.txt` 的 `add_library()` 里，未走清单文件。分项手抄已删除，避免过期。）
 
 - **源清单聚合机制（10-21 引入）**：`add_library` 的源清单拆到 `cmake/sources/` 下的若干清单文件，由根 `CMakeLists.txt` 依次 `include` 拼成目标源列表——`gda_core.cmake`（基础业务源）、`api_core.cmake` / `api_contract.cmake` / `api_storage.cmake` / `api_transport.cmake` / `api_cli.cmake`（各并行分支独占维护新增编译单元；0.3.2 移除 REST 面后多数已清空，文件保留以维持登记位）；`tests/CMakeLists.txt` 侧对应 `gda_unit_sources.cmake` 与 `api_unit_*.cmake`。目的是让并行开发同一插件的分支各自登记新增 `.cpp`，避免在同一文件里产生归并冲突。`cmake/sources/api_probe.cmake` 另定义一个可运行的传输探针目标 `gda_mcp_transport_probe`（**不注册为 ctest 用例**，由验收阶段按需执行）。
 
@@ -312,7 +310,7 @@ version 8，**6 个 configure 预设**（2 个 hidden 基座 + 4 个可直接 `-
 
 CLI 载体（`cli/`）为 Bun + TypeScript 源码直跑，**不参与 `gda-dev-tools build`/`deploy`/`package` 构建流水线**。本地开发只需 Bun：
 
-- 跑测试：`bun test cli/tests`（2026-11-23 实测 47 文件 418 项：395 pass / 23 skip / 0 fail，约 90 秒；权威口径见 [tests.md](./tests.md)「数值核算总表」）
+- 跑测试：`bun test cli/tests`（文件数与通过/跳过项以本次输出为准；权威口径见 [tests.md](./tests.md)「数值核算总表」）
 - 类型检查：`bun x tsc -p cli/tsconfig.json --noEmit`
 - 手动调用：`bun cli/bin/gda.ts --help`
 

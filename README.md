@@ -17,7 +17,7 @@ Godot Autopilot (GDA) is a plugin that lives **inside the Godot editor** and exp
 
 ![Demo 001](assets/demo-001.gif)
 
-**253 tools** cover the editor-to-game loop: 247 domain tools, 5 meta tools, and `system_status` (the exact count grows with each version; ask the agent to check with `gda tool list`). 325 deprecated tool-name aliases stay resolvable with `gda tool describe` and callable with `gda tool call` until 0.6.0 (names still exposed as real tools win). Skill books (**1 entry card + 9 references**) teach the CLI calling protocol. References: [tool surface](docs/wiki/tool_surface_baseline.md), [skills](docs/wiki/modules/skills.md), [CLI](docs/wiki/modules/cli.md).
+**253 tools** cover the editor-to-game loop: 247 domain tools, 5 meta tools, and `system_status` (the exact count grows with each version; ask the agent to check with `gda tool list`). 317 deprecated tool-name aliases stay resolvable with `gda tool describe` and callable with `gda tool call` until 0.6.0 (names still exposed as real tools win). Skill books (**24 Markdown files: 1 entry card + 23 references/recipes**) teach the CLI calling protocol. References: [tool surface](docs/wiki/tool_surface_baseline.md), [skills](docs/wiki/modules/skills.md), [CLI](docs/wiki/modules/cli.md).
 
 ## Quick start
 

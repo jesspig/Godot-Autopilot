@@ -136,6 +136,12 @@ jobs:
       - name: Test inventory guard
         run: bun tests/guard/test_inventory_guard.ts --preset debug
 
+      - name: Reconcile numeric baseline
+        run: |
+          test "$(bun -e 'const f=await Bun.file("tests/data/tool_catalog_baseline.json").json();console.log(f.alias_count)')" = "317"
+          test "$(bun -e 'const f=await Bun.file("tests/data/capability_matrix.json").json();console.log(f.catalog_row_count)')" = "568"
+          test "$(git ls-files 'src/**/*.cpp' | wc -l)" = "116"
+
   gcp-contract:
     runs-on: ubuntu-latest
     timeout-minutes: 20
