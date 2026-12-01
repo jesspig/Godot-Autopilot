@@ -199,6 +199,7 @@ const std::vector<std::string> &all_methods() {
       "task.cancel",
       "events.subscribe",
       "events.resume",
+      "events.unsubscribe",
       "trace.get",
   };
   return methods;
