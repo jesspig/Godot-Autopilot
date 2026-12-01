@@ -217,8 +217,8 @@ TEST(GdscriptWrapTest, WholeScriptMissingEntryPointFails) {
   EXPECT_EQ(r.header_lines, 0);
   EXPECT_TRUE(r.wrapped.empty());
   EXPECT_EQ(r.error,
-            "multi-function mode requires a func _run() entry point（或将函数"
-            "改为 lambda 变量）");
+             "multi-function mode requires a func _run() entry point (or convert the "
+             "function to a lambda variable)");
 }
 
 TEST(GdscriptWrapTest, MapErrorLineNumbersSubtractsOffset) {

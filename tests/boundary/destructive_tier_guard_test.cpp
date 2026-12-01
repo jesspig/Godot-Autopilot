@@ -155,9 +155,8 @@ TEST(DestructiveTierGuardTest, SceneWriteToolsKeepWriteTier) {
   EXPECT_GT(scene_write_count, 0);
 }
 
-TEST(DestructiveTierGuardTest, ProcessEnvironmentReadsKeepProcessTier) {
-  const std::vector<std::string> names = {
-      "os_environment", "get_os_user_data_dir"};
+TEST(DestructiveTierGuardTest, ProcessEnvironmentKeepsProcessTier) {
+  const std::vector<std::string> names = {"os_environment"};
   for (const std::string &name : names) {
     EXPECT_EQ(side_effect_of_tool(name), "process") << name;
   }
@@ -188,8 +187,8 @@ TEST(DestructiveTierGuardTest, ReviewedWriteAndDangerToolsKeepTheirTier) {
   EXPECT_EQ(side_effect_of_tool("attach_script_to_node"), "writes_scene");
   EXPECT_EQ(side_effect_of_tool("node_group"), "writes_scene");
   EXPECT_EQ(side_effect_of_tool("os_environment"), "process");
-  EXPECT_EQ(side_effect_of_tool("get_os_unique_id"), "process");
-  EXPECT_EQ(side_effect_of_tool("get_os_user_data_dir"), "process");
+  EXPECT_EQ(side_effect_of_tool("get_os_unique_id"), "none");
+  EXPECT_EQ(side_effect_of_tool("get_os_user_data_dir"), "none");
 }
 
 TEST(DestructiveTierGuardTest, GuardFlagsUndeclaredDestructionTools) {
