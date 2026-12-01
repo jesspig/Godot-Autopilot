@@ -369,7 +369,7 @@ describe("gda batch", () => {
     }
   });
 
-  test("无可用 IPC endpoint：exit 2 (Transport)", async () => {
+  test("--port 不再支持：exit 3 (Usage)", async () => {
     const file = writeBatchFile([{ tool: "alpha" }]);
     let caught: unknown;
     try {
@@ -378,6 +378,8 @@ describe("gda batch", () => {
       caught = error;
     }
     expect(caught).toBeInstanceOf(CliError);
-    expect((caught as CliError).code).toBe(ExitCode.Transport);
+    expect((caught as CliError).code).toBe(ExitCode.Usage);
+    expect((caught as CliError).message).toContain("--port 不再支持");
   });
 });
+

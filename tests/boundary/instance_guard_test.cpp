@@ -78,14 +78,16 @@ int current_process_id() {
 
 InstanceCandidate make_candidate(const std::string &project_path, int pid,
                                   int port, bool process_alive,
-                                  bool port_in_use) {  InstanceCandidate candidate;
+                                  bool ipc_reachable) {
+  InstanceCandidate candidate;
   candidate.instance_id = "gda-test-instance";
   candidate.project_path = project_path;
   candidate.pid = pid;
   candidate.port = port;
   candidate.host = "127.0.0.1";
   candidate.process_alive = process_alive;
-  candidate.port_in_use = port_in_use;
+  candidate.port_in_use = !ipc_reachable;
+  candidate.ipc_reachable = ipc_reachable;
   return candidate;
 }
 
@@ -262,13 +264,13 @@ TEST(InstanceGuardTest, MultiInstanceEnvNameAndEnabledSetAreAnchored) {
   }
 }
 
-TEST(InstanceGuardTest, ConflictMessageNamesThePortAndTheExemption) {
+TEST(InstanceGuardTest, ConflictMessageNamesThePidAndTheExemption) {
   const InstanceConflict conflict{true,
                                    make_candidate("C:/projects/Demo", 4242, 9527,
                                                   true, true)};
   const std::string message = InstanceGuard::conflict_message(conflict);
-  EXPECT_NE(message.find("9527"), std::string::npos);
   EXPECT_NE(message.find("4242"), std::string::npos);
+  EXPECT_NE(message.find("IPC endpoint"), std::string::npos);
   EXPECT_NE(message.find(InstanceGuard::multi_instance_env_name()),
             std::string::npos);
   EXPECT_EQ(message.find("api_token"), std::string::npos);

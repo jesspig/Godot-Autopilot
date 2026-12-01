@@ -51,7 +51,7 @@ resource: src/core/
 | `LegacyStore` | `legacy_store.cpp/hpp`（10-21 新增） | 遗留数据兼容：旧目录 `user://godot_autopilot` 定位、配置项**回退选取**（新路径缺键时取旧路径并标记来源）、按相对路径分类（全局配置 / 日志 / 轨迹 / 截图）、**复制式**导入规划与执行（不覆盖已存在目标、不删除源） | `PluginConfig`（回退读取）；复制式导入入口已随 0.3.2 `McpConfigDock` 移除，`plan_import`/`import_legacy_data` 当前无调用点 |
 | `PortResolver` | `port_resolver.cpp/hpp`（10-21 新增） | 端口分配：显式（环境变量）/ 配置偏好 / 自动分配三级判定 + `[20000, 29999]` 随机候选序列（0.3.2 起不优先 9527） | `ServerContext::bind_transport` |
 | `InstanceGuard` | `instance_guard.cpp/hpp`（10-21 新增） | 同工程实例守卫：启动前（**绑定端口之前**）判定「同一工程是否已有存活实例」——进程存活（Windows `OpenProcess` + `GetExitCodeProcess`，权限不足时保守判存活；POSIX `kill(pid, 0)`）与端口占用（临时套接字 `bind`，不设 `SO_REUSEADDR`）**两条同时成立**才算冲突；命中即拒绝启动（不监听端口、不写登记）并给出含端口/进程号与豁免开关 `GODOT_AUTOPILOT_ALLOW_MULTI_INSTANCE=1` 的提示（`conflict_message`，不含令牌等敏感信息）；工程路径比较忽略分隔符风格与尾斜杠，Windows 下忽略大小写 | `ServerContext` 启动前检查 |
-| `TransportLifecycle` | `transport_lifecycle.hpp`（header-only，10-21 新增） | 线程退出契约的纯逻辑判定：阶段先判完成再执行、停止标志阻断新任务、预算比较为独占、超预算 worker 在优雅关闭时挂起、终态关闭改为 join 而非挂起、只收割已完成的 worker、挂起容器收割后清空 | `http_transport.cpp`（连接工作线程的有界等待与卸载前收割） |
+| `TransportLifecycle` | `transport_lifecycle.hpp`（header-only，10-21 新增） | 线程退出契约的纯逻辑判定：阶段先判完成再执行、停止标志阻断新任务、预算比较为独占、超预算 worker 在优雅关闭时挂起、终态关闭改为 join 而非挂起、只收割已完成的 worker、挂起容器收割后清空 | 纯逻辑判定，不再由 HTTP 传输层调用 |
 | `PortRecovery` | `port_recovery.hpp`（header-only，10-21 新增） | 同工程残留登记的甄别与提示：同工程路径比较（忽略分隔符风格）、区分陈旧与存活记录、跳过当前进程自己的记录、生成不含令牌的残留提示 | `InstanceGuard` 绑定前的残留清理 |
 | 版本宏 | `version.hpp.in`（configure_file 模板，生成 `<build>/generated/version.hpp`） | 定义 `GDA_VERSION` 字符串宏，取自根 `VERSION` 文件单一来源 | `server_context.cpp`（MCP `server_info`）、`register_all.cpp`（`system_status.version`）、`log_persist.cpp`（trace `session_start` 头的 `gda_version`） |
 

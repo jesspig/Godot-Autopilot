@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { registerNativeServer, unregisterNativeServer } from "./support/native-ipc";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -47,8 +48,10 @@ async function serveHello(): Promise<NativeServer> {
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const boundPort = (server.address() as net.AddressInfo).port;
+  registerNativeServer(boundPort);
   return {
-    port: (server.address() as net.AddressInfo).port,
+    port: boundPort,
     requests,
     close: async () => {
       for (const socket of sockets) socket.destroy();
@@ -62,7 +65,7 @@ function writePluginIndex(tmp: string, port: number, pid = process.pid): void {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
     instances: [{
-      instance_id: "doctor-1",
+      instance_id: `gda-test-native-${port}`,
       port,
       pid,
       project_path: path.join(tmp, "proj"),
@@ -81,7 +84,7 @@ function writeRegistry(tmp: string, pid: number): void {
   fs.writeFileSync(path.join(tmp, "instances.json"), JSON.stringify({
     version: 1,
     instances: [{
-      id: "doctor-1",
+      id: `gda-test-native-${6100}`,
       project: path.join(tmp, "proj"),
       port: 6100,
       pid,
@@ -213,7 +216,7 @@ describe("diagnose", () => {
       writePluginIndex(tmp, native.port);
       writeRegistry(tmp, process.pid);
       const { code, stdout } = await captureRun(() =>
-        diagnose([], { portText: String(native.port), "--ci": true } as unknown as GlobalOptions),
+        diagnose([], { id: "gda-test-native-" + String(native.port), "--ci": true } as unknown as GlobalOptions),
       );
       expect(code).toBe(0);
       const body = JSON.parse(stdout) as { data: { checks: Array<{ code: string }> } };

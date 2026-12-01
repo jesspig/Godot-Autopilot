@@ -807,6 +807,9 @@ godot_autopilot::util::JsonValue file_write_failure_json(
       godot_autopilot::util::JsonValue(static_cast<int64_t>(result.expected_bytes));
   details["created"] = godot_autopilot::util::JsonValue(result.created);
   details["append_created"] = godot_autopilot::util::JsonValue(result.append_created);
+  details["rolled_back"] = godot_autopilot::util::JsonValue(result.rolled_back);
+  details["restore_failed"] = godot_autopilot::util::JsonValue(result.restore_failed);
+  details["failure_stage"] = godot_autopilot::util::JsonValue(result.failure_stage);
   if (result.actual_bytes >= 0) {
     details["actual_bytes"] =
         godot_autopilot::util::JsonValue(static_cast<int64_t>(result.actual_bytes));
@@ -848,6 +851,8 @@ JV handle_file_write(const JV &args) {
                               "write only inside the project namespaces");
   const std::string normalized_path = checked.value;
   const godot::String gs_path(normalized_path.c_str());
+  if (is_import_in_progress())
+    return busy_error();
   resource_fs::GodotTextWriteFs file_system;
   const resource_fs::TextWriteResult written =
       resource_fs::write_text_verified(normalized_path, cp->GetString(),
@@ -874,8 +879,6 @@ JV handle_file_write(const JV &args) {
                           gs_path + godot::String(".import")) ||
                       is_import_type_extension(ext);
       if (imported) {
-        if (is_import_in_progress())
-          return busy_error();
         godot::PackedStringArray files;
         files.append(gs_path);
         efs->reimport_files(files);

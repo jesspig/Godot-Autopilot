@@ -101,7 +101,7 @@ describe("请求形状", () => {
   test("ping 直发 tools/call name=ping，由服务端别名兜底解析", async () => {
     const { port, requests } = await recordingServer(() => envelope(okEnvelope([textContent('{"ok":true}')])));
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port) });
+    const code = await ping([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     const toolCall = requests.find((request) => request.method === "tools/call");
@@ -113,7 +113,7 @@ describe("请求形状", () => {
   test("status 经 call_tool 包装调 system_status", async () => {
     const { port, requests } = await recordingServer(() => envelope(okEnvelope([textContent('{"status":"ready"}')])));
     const cap = captureOutput();
-    const code = await status([], { portText: String(port) });
+    const code = await status([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     const toolCall = requests.find((request) => request.method === "tools/call");
@@ -134,7 +134,7 @@ describe("请求形状", () => {
   test("categories 直达 list_categories", async () => {
     const { port, requests } = await recordingServer(() => envelope(okEnvelope([textContent('{"categories":["scene"]}')])));
     const cap = captureOutput();
-    const code = await categories([], { portText: String(port) });
+    const code = await categories([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     expect(requests[0].params).toEqual({ name: "list_categories", arguments: {} });
@@ -143,7 +143,7 @@ describe("请求形状", () => {
   test("search 直达 search_tools，args 含 query/category/tags", async () => {
     const { port, requests } = await recordingServer(() => envelope(okEnvelope([textContent('{"results":[]}')])));
     const cap = captureOutput();
-    const code = await search(["spawn"], { portText: String(port), category: "scene", tagsText: "a,,b" });
+    const code = await search(["spawn"], { id: "gda-test-native-" + String(port), category: "scene", tagsText: "a,,b" });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     expect(requests[0].params).toEqual({
@@ -157,7 +157,7 @@ describe("请求形状", () => {
       envelope(okEnvelope([textContent('{"categories":[{"id":"Scene"}]}')])),
     );
     const cap = captureOutput();
-    const code = await search([], { portText: String(port) });
+    const code = await search([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     expect(requests[0].params).toEqual({ name: "list_categories", arguments: {} });
@@ -167,7 +167,7 @@ describe("请求形状", () => {
   test("call 忽略已删除的 --direct，仍经 call_tool 包装", async () => {
     const { port, requests } = await recordingServer(() => envelope(okEnvelope([textContent("{}")])));
     const cap = captureOutput();
-    const code = await call(["move_agent"], { portText: String(port) });
+    const code = await call(["move_agent"], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     const toolCall = requests.find((request) => request.method === "tools/call");
@@ -180,7 +180,7 @@ describe("请求形状", () => {
   test("describe 直达 get_tool_detail", async () => {
     const { port, requests } = await recordingServer(() => envelope(okEnvelope([textContent('{"name":"move_agent"}')])));
     const cap = captureOutput();
-    const code = await runDescribe(["move_agent"], { portText: String(port) });
+    const code = await runDescribe(["move_agent"], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     expect(requests[0].params).toEqual({ name: "get_tool_detail", arguments: { name: "move_agent" } });
@@ -189,7 +189,7 @@ describe("请求形状", () => {
   test("call 元工具直达", async () => {
     const { port, requests } = await recordingServer(() => envelope(okEnvelope([textContent("{}")])));
     const cap = captureOutput();
-    const code = await call(["ping"], { portText: String(port) });
+    const code = await call(["ping"], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     const toolCall = requests.find((request) => request.method === "tools/call");
@@ -199,7 +199,7 @@ describe("请求形状", () => {
   test("call 领域工具经 call_tool 包装", async () => {
     const { port, requests } = await recordingServer(() => envelope(okEnvelope([textContent("{}")])));
     const cap = captureOutput();
-    const code = await call(["move_agent"], { portText: String(port), argsJson: '{"x":1}' });
+    const code = await call(["move_agent"], { id: "gda-test-native-" + String(port), argsJson: '{"x":1}' });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     const toolCall = requests.find((request) => request.method === "tools/call");
@@ -209,7 +209,7 @@ describe("请求形状", () => {
   test("call --confirm 将 confirm 写入工具参数", async () => {
     const { port, requests } = await recordingServer(() => envelope(okEnvelope([textContent("{}")])));
     const cap = captureOutput();
-    const code = await call(["delete_scene_node"], { portText: String(port), confirm: true });
+    const code = await call(["delete_scene_node"], { id: "gda-test-native-" + String(port), confirm: true });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     const toolCall = requests.find((request) => request.method === "tools/call");
@@ -222,7 +222,7 @@ describe("请求形状", () => {
   test("call 默认 args 为 {}", async () => {
     const { port, requests } = await recordingServer(() => envelope(okEnvelope([textContent("{}")])));
     const cap = captureOutput();
-    const code = await call(["move_agent"], { portText: String(port) });
+    const code = await call(["move_agent"], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     const toolCall = requests.find((request) => request.method === "tools/call");
@@ -234,7 +234,7 @@ describe("请求形状", () => {
     fs.writeFileSync(file, JSON.stringify({ x: 2 }));
     const { port, requests } = await recordingServer(() => envelope(okEnvelope([textContent("{}")])));
     const cap = captureOutput();
-    const code = await call(["move_agent"], { portText: String(port), argsFile: file });
+    const code = await call(["move_agent"], { id: "gda-test-native-" + String(port), argsFile: file });
     cap.restore();
     fs.rmSync(file, { force: true });
     expect(code).toBe(ExitCode.Success);
@@ -247,7 +247,7 @@ describe("载荷提取", () => {
   test("多 text 载荷输出数组", async () => {
     const { port } = await recordingServer(() => envelope(okEnvelope([textContent('{"a":1}'), textContent('{"b":2}')])));
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port) });
+    const code = await ping([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     expect(JSON.parse(cap.stdout()).data).toEqual([{ a: 1 }, { b: 2 }]);
@@ -259,7 +259,7 @@ describe("载荷提取", () => {
       envelope(okEnvelope([{ type: "image", mimeType: "image/png", data: png.toString("base64") }])),
     );
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port) });
+    const code = await ping([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     const display = JSON.parse(cap.stdout()).data;
@@ -272,7 +272,7 @@ describe("载荷提取", () => {
       envelope(okEnvelope([textContent('{"ok":true}'), { type: "image", mimeType: "image/png", data: png.toString("base64") }])),
     );
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port) });
+    const code = await ping([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     const display = JSON.parse(cap.stdout()).data;
@@ -287,7 +287,7 @@ describe("载荷提取", () => {
       envelope(okEnvelope([{ type: "image", mimeType: "image/png", data: png.toString("base64") }])),
     );
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port), saveImages: dir } as GlobalOptions);
+    const code = await ping([], { id: "gda-test-native-" + String(port), saveImages: dir } as GlobalOptions);
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     const display = JSON.parse(cap.stdout()).data;
@@ -301,7 +301,7 @@ describe("载荷提取", () => {
   test("--pretty 缩进 2 空格", async () => {
     const { port } = await recordingServer(() => okEnvelope([textContent('{"a":1}')]));
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port), pretty: true });
+    const code = await ping([], { id: "gda-test-native-" + String(port), pretty: true });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     const envelope = JSON.parse(cap.stdout());
@@ -319,7 +319,7 @@ describe("载荷提取", () => {
       }),
     );
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port), raw: true });
+    const code = await ping([], { id: "gda-test-native-" + String(port), raw: true });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     const display = JSON.parse(cap.stdout()).data;
@@ -330,14 +330,14 @@ describe("载荷提取", () => {
 
   test("text 非 JSON 报传输错误", async () => {
     const { port } = await recordingServer(() => envelope(okEnvelope([textContent("not-json")])));
-    const e = await catchCliError(ping([], { portText: String(port) }));
+    const e = await catchCliError(ping([], { id: "gda-test-native-" + String(port) }));
     expect(e.code).toBe(ExitCode.Transport);
     expect(e.message).toContain("not valid JSON");
   });
 
   test("content 为空报传输错误", async () => {
     const { port } = await recordingServer(() => envelope(okEnvelope([])));
-    const e = await catchCliError(ping([], { portText: String(port) }));
+    const e = await catchCliError(ping([], { id: "gda-test-native-" + String(port) }));
     expect(e.code).toBe(ExitCode.Transport);
     expect(e.message).toContain("no result.content");
   });
@@ -360,7 +360,7 @@ describe("search 投影", () => {
       ),
     );
     const cap = captureOutput();
-    const code = await search(["spawn"], { portText: String(port) });
+    const code = await search(["spawn"], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     expect(JSON.parse(cap.stdout()).data).toEqual({ results: [{ name: "move_agent", score: 0.9 }] });
@@ -373,7 +373,7 @@ describe("toolFailed", () => {
       envelope({ jsonrpc: "2.0", id: 1, result: { isError: true, content: [textContent('{"error":"boom"}')] } }),
     );
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port) });
+    const code = await ping([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.ToolFailure);
     expect(cap.stderr()).toContain("tool-level failure");
@@ -382,7 +382,7 @@ describe("toolFailed", () => {
   test("载荷顶层含 error 键导致 exit 1", async () => {
     const { port } = await recordingServer(() => envelope(okEnvelope([textContent('{"error":"boom"}')])));
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port) });
+    const code = await ping([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.ToolFailure);
     expect(cap.stderr()).toContain("tool-level failure");
@@ -391,7 +391,7 @@ describe("toolFailed", () => {
   test("载荷内层 result 含 error 键导致 exit 1", async () => {
     const { port } = await recordingServer(() => envelope(okEnvelope([textContent('{"result":{"error":"x"}}')])));
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port) });
+    const code = await ping([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.ToolFailure);
   });
@@ -399,7 +399,7 @@ describe("toolFailed", () => {
   test("results 数组项 status=error 导致 exit 1", async () => {
     const { port } = await recordingServer(() => envelope(okEnvelope([textContent('{"results":[{"status":"error"}]}')])));
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port) });
+    const code = await ping([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.ToolFailure);
   });
@@ -411,7 +411,7 @@ describe("toolFailed", () => {
       ),
     );
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port) });
+    const code = await ping([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.ToolFailure);
     expect(cap.stderr()).toContain("tool-level failure");
@@ -422,7 +422,7 @@ describe("toolFailed", () => {
       envelope(okEnvelope([textContent('{"structured_error":{"code":"when_timeout","timeout_ms":4000}}')])),
     );
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port) });
+    const code = await ping([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.ToolFailure);
   });
@@ -432,7 +432,7 @@ describe("toolFailed", () => {
       envelope(okEnvelope([textContent('{"structured_error":{"action":"retry"},"result":{"value":1}}')])),
     );
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port) });
+    const code = await ping([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
   });
@@ -442,7 +442,7 @@ describe("toolFailed", () => {
       envelope(okEnvelope([textContent('{"runtime_error":"true","result":{"value":1}}')])),
     );
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port) });
+    const code = await ping([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
   });
@@ -452,7 +452,7 @@ describe("toolFailed", () => {
       envelope(okEnvelope([textContent('{"result":{"value":1}}')])),
     );
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port) });
+    const code = await ping([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
   });
@@ -462,7 +462,7 @@ describe("toolFailed", () => {
       envelope({ jsonrpc: "2.0", id: 1, error: { code: -32602, message: "mock top-level error" } }),
     );
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port) });
+    const code = await ping([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.ToolFailure);
     expect(cap.stderr()).toContain("mock top-level error");
@@ -483,7 +483,7 @@ describe("toolFailed", () => {
       envelope({ jsonrpc: "2.0", id: 7, error: { code: -32602, message: "mock top-level error" } }),
     );
     const cap = captureOutput();
-    const code = await ping([], { portText: String(port), raw: true });
+    const code = await ping([], { id: "gda-test-native-" + String(port), raw: true });
     cap.restore();
     expect(code).toBe(ExitCode.ToolFailure);
     const parsed = JSON.parse(cap.stdout()) as {
@@ -581,10 +581,10 @@ describe("连接与端口", () => {
     const server = await startNativeServer(() => {});
     const port = server.port;
     await server.close();
-    const e = await catchCliError(ping([], { portText: String(port) }));
+    const e = await catchCliError(ping([], { id: "gda-test-native-" + String(port) }));
     expect(e.code).toBe(ExitCode.Transport);
     expect(e.suggestion).toBeDefined();
-    expect(e.suggestion).toContain("--port");
+    expect(e.suggestion).toContain("--id");
   });
 
   test("GODOT_AUTOPILOT_PORT 指向 stub", async () => {

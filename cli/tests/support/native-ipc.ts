@@ -1,4 +1,9 @@
+import fs from "node:fs";
 import net from "node:net";
+import path from "node:path";
+
+import { gdaRoot } from "../../src/platform";
+import { stateDir } from "../../src/registry";
 
 export type NativeRequest = Record<string, unknown> & {
   jsonrpc?: string;
@@ -13,6 +18,83 @@ export interface NativeServer {
   port: number;
   requests: NativeRequest[];
   close(): Promise<void>;
+}
+
+export function registerNativeServer(port: number, token = "test-token"): void {
+  const root = gdaRoot();
+  fs.mkdirSync(root, { recursive: true });
+  const id = "gda-test-native-" + String(port);
+  const record = {
+    instance_id: id,
+    pid: process.pid,
+    project_path: process.cwd(),
+    endpoints: {
+      ipc: {
+        kind: "tcp",
+        host: "127.0.0.1",
+        port,
+        token,
+        protocol: "gcp-native",
+        framing: "length-prefixed-json",
+        auth: "token",
+        version: 1,
+      },
+    },
+    gda_home: root,
+    started_at: Math.floor(Date.now() / 1000),
+    version: "0.3.3-dev",
+  };
+  const indexFile = path.join(root, "instances.json");
+  const doc = fs.existsSync(indexFile)
+    ? JSON.parse(fs.readFileSync(indexFile, "utf8"))
+    : { instances: [] };
+  doc.instances = (doc.instances ?? []).filter(
+    (item: { instance_id?: string }) => item.instance_id !== id,
+  );
+  doc.instances.push(record);
+  doc.instances.push({
+    instance_id: id,
+    pid: record.pid,
+    port,
+    project_path: record.project_path,
+    started_at: record.started_at,
+  });
+  fs.writeFileSync(indexFile, JSON.stringify(doc, null, 2));
+  const cliDir = stateDir();
+  fs.mkdirSync(cliDir, { recursive: true });
+  const cliFile = path.join(cliDir, "instances.json");
+  const cliDoc = fs.existsSync(cliFile)
+    ? JSON.parse(fs.readFileSync(cliFile, "utf8"))
+    : { instances: [] };
+  cliDoc.instances = (cliDoc.instances ?? []).filter(
+    (item: { id?: string }) => item.id !== id,
+  );
+  cliDoc.instances.push({
+    id,
+    project: record.project_path,
+    port,
+    pid: record.pid,
+    startedAt: "",
+    headless: true,
+    godot: "",
+    log: "",
+  });
+  fs.writeFileSync(cliFile, JSON.stringify(cliDoc, null, 2));
+}
+
+export function unregisterNativeServer(port: number): void {
+  const indexFile = path.join(gdaRoot(), "instances.json");
+  if (fs.existsSync(indexFile)) {
+    const doc = JSON.parse(fs.readFileSync(indexFile, "utf8"));
+    const id = "gda-test-native-" + String(port);
+    doc.instances = (doc.instances ?? []).filter(
+      (item: { instance_id?: string | number }) =>
+        item.instance_id !== id && item.instance_id !== port,
+    );
+    fs.writeFileSync(indexFile, JSON.stringify(doc, null, 2));
+  }
+  const cliDir = path.join(gdaRoot(), "cli-test-" + String(port));
+  fs.rmSync(cliDir, { recursive: true, force: true });
 }
 
 function encodeFrame(value: unknown): Buffer {
@@ -62,10 +144,12 @@ export async function startNativeServer(
     await new Promise<void>((resolve) => server.close(() => resolve()));
     throw new Error("native test server did not expose a port");
   }
+  registerNativeServer(address.port);
   return {
     port: address.port,
     requests,
-    close: () => {
+    close: async () => {
+      unregisterNativeServer(address.port);
       for (const socket of Array.from(sockets)) socket.destroy();
       return new Promise<void>((resolve) => server.close(() => resolve()));
     },

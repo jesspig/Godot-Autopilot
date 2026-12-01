@@ -201,7 +201,7 @@ export async function request(
     throw new CliError(
       ExitCode.Transport,
       "a native TCP endpoint requires a valid port.",
-      "Pass --port, --id, --project or --socket to select a running instance.",
+      "Pass --id, --project or --socket to select a running instance.",
     );
   }
   const timeoutMs = (opts.timeoutSec ?? DEFAULT_TIMEOUT_SEC) * 1000;

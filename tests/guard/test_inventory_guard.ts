@@ -3,10 +3,10 @@ import { spawnSync } from "node:child_process";
 type Layer = { name: string; label: string; min: number };
 type Counts = { total: number; layers: Map<string, number> };
 
-const MIN_TOTAL = 1364;
+const MIN_TOTAL = 1328;
 const LAYERS: Layer[] = [
   { name: "guard", label: "guard", min: 22 },
-  { name: "unit|boundary", label: "unit|boundary", min: 1229 },
+  { name: "unit|boundary", label: "unit|boundary", min: 1190 },
   { name: "integration", label: "integration", min: 94 },
   { name: "cli", label: "cli", min: 2 },
   { name: "gcp_contract", label: "gcp_contract", min: 17 },

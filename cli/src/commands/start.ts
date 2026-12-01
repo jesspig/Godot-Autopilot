@@ -16,7 +16,7 @@ import {
   resolveProbeLevel,
   type ActiveInstance,
 } from "../preflight";
-import { isAlive, resolveGodotBin, spawnEditor, terminateProcess, terminationNote } from "../process";
+import { isAlive, processStartTime, resolveGodotBin, spawnEditor, terminateProcess, terminationNote } from "../process";
 import { withRegistryLock, stateDir, type InstanceEntry } from "../registry";
 import { parseWaitSec } from "./stop";
 import { writeJson } from "./json-output";
@@ -53,8 +53,8 @@ export async function start(opts: GlobalOptions, runOpts: StartRunOptions = {}):
   if (opts.portText !== undefined) {
     throw new CliError(
       ExitCode.Usage,
-      "gda start no longer selects or injects a port; the plugin owns the control-plane port.",
-      "Remove --port. Use --port only on connection commands such as gda call/status.",
+      "--port 不再支持；请使用 --id 或 --project",
+      "Remove --port; instances are addressed by --id or --project only.",
     );
   }
 
@@ -103,7 +103,7 @@ export async function start(opts: GlobalOptions, runOpts: StartRunOptions = {}):
     project: projectDir,
     port,
     pid,
-    startedAt: new Date().toISOString(),
+    startedAt: new Date(processStartTime(pid) ?? Date.now()).toISOString(),
     headless,
     godot: bin,
     log: finalLogPath,

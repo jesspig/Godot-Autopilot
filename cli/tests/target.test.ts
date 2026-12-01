@@ -17,6 +17,7 @@ beforeEach(() => {
   originalUserData = process.env.GODOT_AUTOPILOT_USERDATA;
   process.env.GODOT_AUTOPILOT_USERDATA = userData;
   delete process.env.GODOT_AUTOPILOT_PORT;
+  process.env.GODOT_AUTOPILOT_HOME = work;
 });
 
 afterEach(() => {
@@ -26,6 +27,7 @@ afterEach(() => {
     process.env.GODOT_AUTOPILOT_USERDATA = originalUserData;
   }
   delete process.env.GODOT_AUTOPILOT_PORT;
+  delete process.env.GODOT_AUTOPILOT_HOME;
   fs.rmSync(work, { recursive: true, force: true });
 });
 
@@ -107,16 +109,11 @@ describe("resolveTarget", () => {
     expect(err.message).toContain("unknown instance: dead");
   });
 
-  test("--port 合法值直连", () => {
-    const t = resolveTarget({ portText: "9527" }, mockCtx([]));
-    expect(t.port).toBe(9527);
-    expect(t.source).toBe("cli");
-  });
-
-  test("--port 非法值报用法错误", () => {
-    for (const bad of ["abc", "0", "65536", "-1", "1.5"]) {
-      const err = catchUsage(() => resolveTarget({ portText: bad }, mockCtx([])));
+  test("--port 不再支持并给出明确错误", () => {
+    for (const value of ["9527", "abc", "0", "65536", "-1", "1.5"]) {
+      const err = catchUsage(() => resolveTarget({ portText: value }, mockCtx([])));
       expect(err.code).toBe(ExitCode.Usage);
+      expect(err.message).toContain("--port 不再支持；请使用 --id 或 --project");
     }
   });
 
@@ -240,12 +237,11 @@ describe("resolveNativeTarget", () => {
     expect(target.ipcEndpoint?.path).toBe(socket);
   });
 
-  test("--port 返回 port 链并保留原生 endpoint", () => {
+  test("原生寻址 --port 不再支持并给出明确错误", () => {
     writeIndex([pluginRecord("native-1", path.join(nativeHome, "proj"), 6102, process.pid)]);
-    const target = resolveNativeTarget({ portText: "6102" }, mockCtx([]));
-    expect(target.chain).toBe("port");
-    expect(target.port).toBe(6102);
-    expect(target.instanceId).toBe("native-1");
+    const err = catchUsage(() => resolveNativeTarget({ portText: "6102" }, mockCtx([])));
+    expect(err.code).toBe(ExitCode.Usage);
+    expect(err.message).toContain("--port 不再支持；请使用 --id 或 --project");
   });
 
   test("--project 多实例产生 candidates 歧义错误", () => {

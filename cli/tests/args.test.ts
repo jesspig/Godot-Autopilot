@@ -19,6 +19,15 @@ describe("全局选项", () => {
     expect(err.message).toContain("unknown option: --quiet");
   });
 
+  test("--force-any 被识别且 --force 仍给出迁移提示", () => {
+    const { opts } = parseArgv(["--force-any", "stop", "p1"]);
+    expect(opts.forceAny).toBe(true);
+    const err = catchUsage(["--force", "stop", "p1"]);
+    expect(err.code).toBe(ExitCode.Usage);
+    expect(err.message).toContain("--force-stop");
+    expect(err.message).toContain("renamed");
+  });
+
   test("帮助文本不含 --quiet", () => {
     expect(usageText()).not.toContain("--quiet");
   });
