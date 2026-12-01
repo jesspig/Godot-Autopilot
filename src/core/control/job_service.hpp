@@ -43,7 +43,8 @@ public:
                     std::int64_t ttl_ms = 0, std::int64_t now_ms = 0);
 
   bool exists(const TaskKey &key) const;
-  std::optional<TaskRecord> get(const TaskKey &key) const;
+  std::optional<TaskRecord> get(const TaskKey &key,
+                                std::int64_t now_ms = 0) const;
 
   bool advance(const TaskKey &key, gcp::TaskState to, std::int64_t now_ms);
   bool set_progress(const TaskKey &key, int progress,
@@ -58,7 +59,8 @@ public:
 
   std::size_t expire(std::int64_t now_ms);
   std::vector<TaskRecord> list(const std::string &instance_id,
-                               std::int64_t generation) const;
+                               std::int64_t generation,
+                               std::int64_t now_ms = 0) const;
 
   void set_generation(const std::string &instance_id, std::int64_t generation);
   std::int64_t generation(const std::string &instance_id) const;
