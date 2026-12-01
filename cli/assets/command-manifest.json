@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "generated_by": "cli/src/command-spec.ts",
-  "group_count": 24,
-  "command_count": 129,
+  "group_count": 20,
+  "command_count": 112,
   "groups": [
     {
       "name": "editor",
@@ -15,10 +15,6 @@
     {
       "name": "tool",
       "description": "Tool discovery and generic tool calls"
-    },
-    {
-      "name": "workflow",
-      "description": "Saved multi-step workflows"
     },
     {
       "name": "docs",
@@ -65,18 +61,6 @@
       "description": "Game monitor sessions and reports"
     },
     {
-      "name": "setup",
-      "description": "Environment and installation setup"
-    },
-    {
-      "name": "skill",
-      "description": "Bundled skill books"
-    },
-    {
-      "name": "plugin",
-      "description": "Godot addon management"
-    },
-    {
       "name": "cache",
       "description": "Local cache manifests and entries"
     },
@@ -89,16 +73,16 @@
       "description": "Environment diagnostics"
     },
     {
-      "name": "config",
-      "description": "CLI configuration"
-    },
-    {
       "name": "shell",
       "description": "Shell-level execution"
     },
     {
-      "name": "completion",
-      "description": "Shell completion generation"
+      "name": "skills",
+      "description": "Bundled skill books"
+    },
+    {
+      "name": "install",
+      "description": "Install skills and the Godot plugin"
     }
   ],
   "commands": [
@@ -189,188 +173,6 @@
         }
       ],
       "invoke": "gda cache list"
-    },
-    {
-      "name": "bash",
-      "path": "completion.bash",
-      "group": "completion",
-      "subcommand": "bash",
-      "description": "Print bash completion from the command spec",
-      "tools": [
-        "completion_bash"
-      ],
-      "action": "gcp.completion.bash",
-      "positional": [],
-      "flags": [],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "none",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda completion bash",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda completion bash"
-    },
-    {
-      "name": "fish",
-      "path": "completion.fish",
-      "group": "completion",
-      "subcommand": "fish",
-      "description": "Print fish completion from the command spec",
-      "tools": [
-        "completion_fish"
-      ],
-      "action": "gcp.completion.fish",
-      "positional": [],
-      "flags": [],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "none",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda completion fish",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda completion fish"
-    },
-    {
-      "name": "zsh",
-      "path": "completion.zsh",
-      "group": "completion",
-      "subcommand": "zsh",
-      "description": "Print zsh completion from the command spec",
-      "tools": [
-        "completion_zsh"
-      ],
-      "action": "gcp.completion.zsh",
-      "positional": [],
-      "flags": [],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "none",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda completion zsh",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda completion zsh"
-    },
-    {
-      "name": "get",
-      "path": "config.get",
-      "group": "config",
-      "subcommand": "get",
-      "description": "Read one configuration key",
-      "tools": [
-        "config_get"
-      ],
-      "action": "gcp.config.get",
-      "positional": [
-        {
-          "name": "key",
-          "type": "string",
-          "required": true,
-          "description": "Configuration key"
-        }
-      ],
-      "flags": [],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "none",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda config get",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda config get"
-    },
-    {
-      "name": "list",
-      "path": "config.list",
-      "group": "config",
-      "subcommand": "list",
-      "description": "List CLI configuration",
-      "tools": [
-        "config_list"
-      ],
-      "action": "gcp.config.list",
-      "positional": [],
-      "flags": [],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "none",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda config list",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda config list"
-    },
-    {
-      "name": "set",
-      "path": "config.set",
-      "group": "config",
-      "subcommand": "set",
-      "description": "Write one configuration key",
-      "tools": [
-        "config_set"
-      ],
-      "action": "gcp.config.set",
-      "positional": [
-        {
-          "name": "key",
-          "type": "string",
-          "required": true,
-          "description": "Configuration key"
-        },
-        {
-          "name": "value",
-          "type": "string",
-          "required": true,
-          "description": "New value"
-        }
-      ],
-      "flags": [],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "low",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda config set",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda config set"
     },
     {
       "name": "attach",
@@ -1444,6 +1246,12 @@
           ]
         },
         {
+          "name": "--force-any",
+          "type": "boolean",
+          "scope": "command",
+          "description": "Confirm stopping without verifiable identity"
+        },
+        {
           "name": "--wait",
           "type": "string",
           "scope": "command",
@@ -2069,6 +1877,87 @@
         }
       ],
       "invoke": "gda game stop"
+    },
+    {
+      "name": "plugin",
+      "path": "install.plugin",
+      "group": "install",
+      "subcommand": "plugin",
+      "description": "Install the Godot addon",
+      "tools": [
+        "plugin_install"
+      ],
+      "action": "gcp.install.plugin",
+      "positional": [
+        {
+          "name": "dir",
+          "type": "string",
+          "required": false,
+          "description": "Project directory"
+        }
+      ],
+      "flags": [
+        {
+          "name": "--with-csharp-runtime",
+          "type": "boolean",
+          "scope": "command",
+          "description": "Add the C# runtime autoload"
+        }
+      ],
+      "output": {
+        "schema": "gda.result.v1",
+        "envelope": true,
+        "description": "CLI envelope v1"
+      },
+      "risk": "high",
+      "long_running": false,
+      "examples": [
+        {
+          "argv": "gda install plugin",
+          "description": "Example invocation"
+        }
+      ],
+      "invoke": "gda install plugin"
+    },
+    {
+      "name": "skills",
+      "path": "install.skills",
+      "group": "install",
+      "subcommand": "skills",
+      "description": "Install skill books",
+      "tools": [
+        "skill_install"
+      ],
+      "action": "gcp.install.skills",
+      "positional": [],
+      "flags": [
+        {
+          "name": "--path",
+          "type": "string",
+          "scope": "command",
+          "description": "Install target directory"
+        },
+        {
+          "name": "--prune",
+          "type": "boolean",
+          "scope": "command",
+          "description": "Remove retired books"
+        }
+      ],
+      "output": {
+        "schema": "gda.result.v1",
+        "envelope": true,
+        "description": "CLI envelope v1"
+      },
+      "risk": "high",
+      "long_running": false,
+      "examples": [
+        {
+          "argv": "gda install skills",
+          "description": "Example invocation"
+        }
+      ],
+      "invoke": "gda install skills"
     },
     {
       "name": "cancel",
@@ -3191,108 +3080,6 @@
       "invoke": "gda monitor status"
     },
     {
-      "name": "enable",
-      "path": "plugin.enable",
-      "group": "plugin",
-      "subcommand": "enable",
-      "description": "Enable a plugin",
-      "tools": [
-        "plugin_enable"
-      ],
-      "action": "gcp.plugin.enable",
-      "positional": [
-        {
-          "name": "name",
-          "type": "string",
-          "required": true,
-          "description": "Plugin name"
-        }
-      ],
-      "flags": [],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "low",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda plugin enable",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda plugin enable"
-    },
-    {
-      "name": "install",
-      "path": "plugin.install",
-      "group": "plugin",
-      "subcommand": "install",
-      "description": "Install the Godot addon",
-      "tools": [
-        "plugin_install"
-      ],
-      "action": "gcp.plugin.install",
-      "positional": [
-        {
-          "name": "dir",
-          "type": "string",
-          "required": false,
-          "description": "Project directory"
-        }
-      ],
-      "flags": [
-        {
-          "name": "--with-csharp-runtime",
-          "type": "boolean",
-          "scope": "command",
-          "description": "Add the C# runtime autoload"
-        }
-      ],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "high",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda plugin install",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda plugin install"
-    },
-    {
-      "name": "list",
-      "path": "plugin.list",
-      "group": "plugin",
-      "subcommand": "list",
-      "description": "List installed plugins",
-      "tools": [
-        "plugin_list"
-      ],
-      "action": "gcp.plugin.list",
-      "positional": [],
-      "flags": [],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "none",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda plugin list",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda plugin list"
-    },
-    {
       "name": "info",
       "path": "project.info",
       "group": "project",
@@ -3599,47 +3386,6 @@
         }
       ],
       "invoke": "gda resource move"
-    },
-    {
-      "name": "prompts",
-      "path": "resource.prompts",
-      "group": "resource",
-      "subcommand": "prompts",
-      "description": "List or render prompt templates",
-      "tools": [
-        "os_file_text"
-      ],
-      "action": "gcp.resource.prompts",
-      "positional": [
-        {
-          "name": "name",
-          "type": "string",
-          "required": false,
-          "description": "Prompt name"
-        }
-      ],
-      "flags": [
-        {
-          "name": "--args",
-          "type": "string",
-          "scope": "command",
-          "description": "Prompt arguments as JSON"
-        }
-      ],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "none",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda resource prompts",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda resource prompts"
     },
     {
       "name": "read",
@@ -4867,126 +4613,6 @@
       "invoke": "gda script test"
     },
     {
-      "name": "init",
-      "path": "setup.init",
-      "group": "setup",
-      "subcommand": "init",
-      "description": "Initialize GDA in a project",
-      "tools": [
-        "setup_init"
-      ],
-      "action": "gcp.setup.init",
-      "positional": [
-        {
-          "name": "dir",
-          "type": "string",
-          "required": false,
-          "description": "Project directory"
-        }
-      ],
-      "flags": [
-        {
-          "name": "--with-csharp-runtime",
-          "type": "boolean",
-          "scope": "command",
-          "description": "Add the C# runtime autoload"
-        }
-      ],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "low",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda setup init",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda setup init"
-    },
-    {
-      "name": "install",
-      "path": "setup.install",
-      "group": "setup",
-      "subcommand": "install",
-      "description": "Install skills or the Godot plugin",
-      "tools": [
-        "setup_install"
-      ],
-      "action": "gcp.setup.install",
-      "positional": [],
-      "flags": [
-        {
-          "name": "--artifact",
-          "type": "string",
-          "scope": "command",
-          "description": "Artifact to install: cli, plugin, or skills"
-        },
-        {
-          "name": "--path",
-          "type": "string",
-          "scope": "command",
-          "description": "Install target directory"
-        },
-        {
-          "name": "--prune",
-          "type": "boolean",
-          "scope": "command",
-          "description": "Remove retired skill directories"
-        },
-        {
-          "name": "--with-csharp-runtime",
-          "type": "boolean",
-          "scope": "command",
-          "description": "Add the C# runtime autoload"
-        }
-      ],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "high",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda setup install",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda setup install"
-    },
-    {
-      "name": "status",
-      "path": "setup.status",
-      "group": "setup",
-      "subcommand": "status",
-      "description": "Show setup state",
-      "tools": [
-        "setup_status"
-      ],
-      "action": "gcp.setup.status",
-      "positional": [],
-      "flags": [],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "none",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda setup status",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda setup status"
-    },
-    {
       "name": "run",
       "path": "shell.run",
       "group": "shell",
@@ -5034,55 +4660,15 @@
       "invoke": "gda shell run"
     },
     {
-      "name": "install",
-      "path": "skill.install",
-      "group": "skill",
-      "subcommand": "install",
-      "description": "Install skill books",
-      "tools": [
-        "skill_install"
-      ],
-      "action": "gcp.skill.install",
-      "positional": [],
-      "flags": [
-        {
-          "name": "--path",
-          "type": "string",
-          "scope": "command",
-          "description": "Install target directory"
-        },
-        {
-          "name": "--prune",
-          "type": "boolean",
-          "scope": "command",
-          "description": "Remove retired books"
-        }
-      ],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "high",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda skill install",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda skill install"
-    },
-    {
       "name": "list",
-      "path": "skill.list",
-      "group": "skill",
+      "path": "skills.list",
+      "group": "skills",
       "subcommand": "list",
       "description": "List bundled skill books",
       "tools": [
         "skill_list"
       ],
-      "action": "gcp.skill.list",
+      "action": "gcp.skills.list",
       "positional": [],
       "flags": [
         {
@@ -5101,22 +4687,22 @@
       "long_running": false,
       "examples": [
         {
-          "argv": "gda skill list",
+          "argv": "gda skills list",
           "description": "Example invocation"
         }
       ],
-      "invoke": "gda skill list"
+      "invoke": "gda skills list"
     },
     {
       "name": "show",
-      "path": "skill.show",
-      "group": "skill",
+      "path": "skills.show",
+      "group": "skills",
       "subcommand": "show",
       "description": "Print one skill book",
       "tools": [
         "skill_show"
       ],
-      "action": "gcp.skill.show",
+      "action": "gcp.skills.show",
       "positional": [
         {
           "name": "name",
@@ -5142,63 +4728,11 @@
       "long_running": false,
       "examples": [
         {
-          "argv": "gda skill show",
+          "argv": "gda skills show",
           "description": "Example invocation"
         }
       ],
-      "invoke": "gda skill show"
-    },
-    {
-      "name": "sync",
-      "path": "skill.sync",
-      "group": "skill",
-      "subcommand": "sync",
-      "description": "Preview or apply managed skill-tree upgrades",
-      "tools": [
-        "skill_sync"
-      ],
-      "action": "gcp.skill.sync",
-      "positional": [],
-      "flags": [
-        {
-          "name": "--path",
-          "type": "string",
-          "scope": "command",
-          "description": "Install target directory"
-        },
-        {
-          "name": "--dry-run",
-          "type": "boolean",
-          "scope": "command",
-          "description": "Preview changes without writing"
-        },
-        {
-          "name": "--force-install",
-          "type": "boolean",
-          "scope": "command",
-          "description": "Force a managed repair"
-        },
-        {
-          "name": "--prune",
-          "type": "boolean",
-          "scope": "command",
-          "description": "Remove retired books"
-        }
-      ],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "high",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda skill sync",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda skill sync"
+      "invoke": "gda skills show"
     },
     {
       "name": "list",
@@ -5597,40 +5131,6 @@
         }
       ],
       "invoke": "gda test watch"
-    },
-    {
-      "name": "batch",
-      "path": "tool.batch",
-      "group": "tool",
-      "subcommand": "batch",
-      "description": "Run multiple tool calls in one process",
-      "tools": [
-        "tool_batch"
-      ],
-      "action": "gcp.tool.batch",
-      "positional": [],
-      "flags": [
-        {
-          "name": "--args-file",
-          "type": "string",
-          "scope": "command",
-          "description": "Batch arguments from a JSON file"
-        }
-      ],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "high",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda tool batch",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda tool batch"
     },
     {
       "name": "call",
@@ -6314,115 +5814,9 @@
         }
       ],
       "invoke": "gda update run"
-    },
-    {
-      "name": "list",
-      "path": "workflow.list",
-      "group": "workflow",
-      "subcommand": "list",
-      "description": "List saved workflows",
-      "tools": [
-        "workflow_list"
-      ],
-      "action": "gcp.workflow.list",
-      "positional": [],
-      "flags": [],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "none",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda workflow list",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda workflow list"
-    },
-    {
-      "name": "run",
-      "path": "workflow.run",
-      "group": "workflow",
-      "subcommand": "run",
-      "description": "Run a saved workflow",
-      "tools": [
-        "workflow_run"
-      ],
-      "action": "gcp.workflow.run",
-      "positional": [
-        {
-          "name": "name",
-          "type": "string",
-          "required": true,
-          "description": "Workflow name"
-        }
-      ],
-      "flags": [
-        {
-          "name": "--args",
-          "type": "string",
-          "scope": "command",
-          "description": "Workflow arguments as JSON"
-        }
-      ],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "high",
-      "long_running": true,
-      "examples": [
-        {
-          "argv": "gda workflow run",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda workflow run"
-    },
-    {
-      "name": "status",
-      "path": "workflow.status",
-      "group": "workflow",
-      "subcommand": "status",
-      "description": "Show a workflow run",
-      "tools": [
-        "workflow_status"
-      ],
-      "action": "gcp.workflow.status",
-      "positional": [
-        {
-          "name": "id",
-          "type": "string",
-          "required": true,
-          "description": "Workflow run id"
-        }
-      ],
-      "flags": [],
-      "output": {
-        "schema": "gda.result.v1",
-        "envelope": true,
-        "description": "CLI envelope v1"
-      },
-      "risk": "none",
-      "long_running": false,
-      "examples": [
-        {
-          "argv": "gda workflow status",
-          "description": "Example invocation"
-        }
-      ],
-      "invoke": "gda workflow status"
     }
   ],
   "aliases": [
-    {
-      "from": "batch",
-      "to": "tool.batch"
-    },
     {
       "from": "cache",
       "to": "cache.list"
@@ -6449,15 +5843,15 @@
     },
     {
       "from": "install",
-      "to": "setup.install"
+      "to": "install.skills"
     },
     {
       "from": "install plugin",
-      "to": "plugin.install"
+      "to": "install.plugin"
     },
     {
       "from": "install skills",
-      "to": "skill.install"
+      "to": "install.skills"
     },
     {
       "from": "list",
@@ -6489,15 +5883,15 @@
     },
     {
       "from": "skills",
-      "to": "skill.list"
+      "to": "skills.list"
     },
     {
       "from": "skills list",
-      "to": "skill.list"
+      "to": "skills.list"
     },
     {
       "from": "skills show",
-      "to": "skill.show"
+      "to": "skills.show"
     },
     {
       "from": "start",

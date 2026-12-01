@@ -1,53 +1,38 @@
 # Workflows
 
+Long-running work is tracked through jobs. There are no saved workflows; use tool calls and job commands instead.
+
 ## 前置检查
 
 ```bash
-gda workflow list
+gda job list
 ```
 
-List saved workflows before running one. Confirm the name and its arguments
-from the manifest; do not guess a workflow name.
+List active jobs before starting new work. Confirm no duplicate long task is already running.
 
-## 操作：运行工作流
+## 操作：长任务与外壳
 
 ```bash
-gda workflow run <name> --args '<json>'
-gda workflow status <id>
-```
-
-Run a saved multi-step workflow with explicit arguments, then read its status.
-A workflow is high risk because it executes several steps in sequence; review
-what it does before starting it.
-
-```json
-{"name": "bootstrap", "args_file": "res://wf.json"}
-```
-
-## 操作：批量与外壳
-
-```bash
-gda tool batch --args-file <path>
+gda test run --detach
 echo '{"type":"argv","id":"wf-1","argv":["godot","--version"]}' | gda shell --protocol ndjson --confirm --timeout <sec>
 ```
 
-A batch runs several tool calls in one process; shell executes an argv array
-(with no shell interpretation) and is high risk. Confirm each high-risk item
-in a batch individually rather than bulk-confirming.
+Long-running commands return a job id and stream progress to stderr. Shell executes
+an argv array (with no shell interpretation) and is high risk. Confirm each high-risk
+item individually rather than bulk-confirming.
 
 ## 操作：任务管理
 
 ```bash
 gda job list
-gda job get <id>
+gda job status <id>
 gda job wait <id> --timeout <sec>
 gda job cancel <id> --confirm
 gda job logs <id> --cursor <n>
-gda job clean --force-clear
 ```
 
 List and inspect jobs, wait for one with reconnect, and resume its events from a
-cursor. Cancelling and cleaning are high risk and require explicit confirmation.
+cursor. Cancelling is high risk and requires explicit confirmation.
 
 ## 观察
 
@@ -60,8 +45,7 @@ should preserve its preserved terminal state.
 
 ## 验证
 
-Confirm every step of the workflow reached its expected state and no job is
-left running before finishing.
+Confirm every step reached its expected state and no job is left running before finishing.
 
 ## 失败分支
 

@@ -18,7 +18,6 @@ const EXPECTED_GROUPS = [
   "editor",
   "project",
   "tool",
-  "workflow",
   "docs",
   "debug",
   "logs",
@@ -30,15 +29,12 @@ const EXPECTED_GROUPS = [
   "job",
   "trace",
   "monitor",
-  "setup",
-  "skill",
-  "plugin",
   "cache",
   "update",
   "doctor",
-  "config",
   "shell",
-  "completion",
+  "skills",
+  "install",
 ];
 
 function spec(path: string) {
@@ -58,9 +54,9 @@ function usageError(path: string, argv: string[]): CliError {
 }
 
 describe("命令树与 D-03", () => {
-  test("一级领域恰好是 D-03 的 24 项", () => {
+  test("一级领域与当前命令面一致", () => {
     expect(COMMAND_GROUPS.map((group) => group.name)).toEqual(EXPECTED_GROUPS);
-    expect(buildManifest().group_count).toBe(24);
+  expect(buildManifest().group_count).toBe(EXPECTED_GROUPS.length);
   });
 
   test("search/filter/categories 只能作为二级动作或 flags", () => {

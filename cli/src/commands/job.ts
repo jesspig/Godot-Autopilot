@@ -446,7 +446,7 @@ async function runLogs(positional: string[], opts: GlobalOptions, target: Bindin
 export async function run(positional: string[], opts: GlobalOptions): Promise<number> {
   const sub = positional[0];
   if (sub === undefined || sub === "get" || sub === "clean") {
-    throw new CliError(ExitCode.Usage, "job requires list, status, wait, cancel, or logs (legacy get/clean use gda tasks)");
+    throw new CliError(ExitCode.Usage, "job requires list, status, wait, cancel, or logs");
   }
   const target = binding(opts);
   if (sub === "list") return runList(opts, target);
