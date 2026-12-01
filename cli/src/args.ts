@@ -68,6 +68,31 @@ export interface ValueAlias {
   value: string;
 }
 
+export interface FlagMigration {
+  from: string;
+  to: string;
+  reason: string;
+}
+
+export const FLAG_MIGRATIONS: ReadonlyArray<FlagMigration> = [
+  { from: "--direct", to: "gda tool call", reason: "one generic call surface" },
+  { from: "--input", to: "--confirm", reason: "business confirmation replaces interactive input responses" },
+  { from: "--async", to: "gda job", reason: "jobs are a first-class command group" },
+  { from: "--json", to: "--format json", reason: "one output format flag with a compatibility alias" },
+  { from: "--force", to: "--force-stop / --force-clear / --force-install", reason: "one meaning per command" },
+  { from: "--all", to: "--all-projects / --all-buckets", reason: "one meaning per command" },
+  { from: "--file", to: "--report-file / --skill-file / --input-file", reason: "one meaning per command" },
+  { from: "--probe", to: "--probe-level / --probe-port", reason: "one meaning per command" },
+  { from: "--format (trace export)", to: "--export-format", reason: "output format and export format separated" },
+];
+
+export function flagMigrationMessage(name: string): string | undefined {
+  const entry = FLAG_MIGRATIONS.find((migration) => migration.from === name);
+  return entry === undefined
+    ? undefined
+    : `${name} has been renamed to ${entry.to}; use ${entry.to} instead.`;
+}
+
 export const VALUE_ALIASES: Readonly<Record<string, ValueAlias>> = {
   "--json": { key: "formatText", value: "json" },
 };
@@ -186,7 +211,8 @@ export function parseArgv(argv: string[]): { opts: GlobalOptions; positionals: s
       const stringKey = STRING_FLAGS[name];
       const boolKey = BOOLEAN_FLAGS[name];
       if (alias === undefined && stringKey === undefined && boolKey === undefined) {
-        throw new CliError(ExitCode.Usage, `unknown option: ${name}`);
+        const migration = flagMigrationMessage(name);
+        throw new CliError(ExitCode.Usage, migration ?? `unknown option: ${name}`);
       }
       const repeatable = alias === undefined && repeatableFlag(name);
       if (!repeatable && seen.has(name)) {

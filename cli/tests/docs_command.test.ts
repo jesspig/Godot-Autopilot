@@ -190,7 +190,7 @@ describe("docs command", () => {
     expect(fs.existsSync(path.join(tmp, ".godot-autopilot", "docs"))).toBe(false);
   });
 
-  test("clear 需要明确范围，--all 需要 --force", async () => {
+  test("clear 需要明确范围，--all-buckets 需要 --force-clear", async () => {
     await expectUsage(() => runDocs(["clear"], {}));
     await expectUsage(() => runDocs(["clear"], { all: true }));
     await expectUsage(() => runDocs(["clear"], { engine: "bad" }));

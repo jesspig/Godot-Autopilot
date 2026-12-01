@@ -808,7 +808,7 @@ describe.serial("stop", () => {
     expect(code).toBe(ExitCode.Usage);
   });
 
-  test("优雅停止失败不静默升级，提示 --force 且保留登记", async () => {
+  test("优雅停止失败不静默升级，提示 --force-stop 且保留登记", async () => {
     // 平台无关的「杀不掉」进程：POSIX 上显式忽略 SIGTERM（Windows 上 taskkill 无 /F
     // 本就不终止控制台进程），两平台均稳定落入优雅停止失败分支
     const runner = { pid: await sigtermIgnoringPid() };
@@ -816,7 +816,7 @@ describe.serial("stop", () => {
       writeEntry(makeEntry({ id: `p${runner.pid}`, pid: runner.pid, project: makeProjectDir(), headless: false }));
       const { code, stderr, stdout } = await captureStdout(() => runStop([`p${runner.pid}`], { waitText: "1" }));
       expect(code).toBe(ExitCode.Transport);
-      expect(stderr).toContain("--force");
+      expect(stderr).toContain("--force-stop");
       expect((JSON.parse(stdout) as { data: { ok: boolean } }).data.ok).toBe(false);
       expect(isAlive(runner.pid)).toBe(true);
       expect(registeredInstances()).toHaveLength(1);
@@ -826,7 +826,7 @@ describe.serial("stop", () => {
     }
   }, TEST_TIMEOUT_MS);
 
-  test("--force 终止进程并清理登记", async () => {
+  test("--force-stop 终止进程并清理登记", async () => {
     const runner = spawn(process.execPath, ["-e", "setTimeout(()=>{},20000)"], { stdio: "ignore" });
     const pid = runner.pid!;
     writeEntry(makeEntry({ id: `p${pid}`, pid, project: makeProjectDir() }));
