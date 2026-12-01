@@ -139,7 +139,8 @@ public:
   InvocationResult invoke(const InvocationRequest &request);
   InvocationResult confirm(const std::string &request_id,
                            const InvocationRequest &original,
-                           const gcp::Params &params);
+                           const gcp::Params &params,
+                           const std::string &nonce);
   InvocationResult cancel(const std::string &instance_id,
                           std::int64_t generation, const std::string &task_id);
 

@@ -46,9 +46,9 @@ TEST(GcpEnvelopeTest, ResponseStatusSetAndTerminality) {
   EXPECT_FALSE(is_terminal_status(Status::needs_confirmation));
 }
 
-TEST(GcpEnvelopeTest, ErrorCodesE06ThroughE15) {
+TEST(GcpEnvelopeTest, ErrorCodesE06ThroughE16) {
   const std::vector<ErrorEntry> &table = error_table();
-  ASSERT_EQ(table.size(), 10u);
+  ASSERT_EQ(table.size(), 11u);
   const char *expected[] = {
       "unsupported_version",
       "auth_failed",
@@ -60,6 +60,7 @@ TEST(GcpEnvelopeTest, ErrorCodesE06ThroughE15) {
       "confirmation_required",
       "task_not_found",
       "backpressure_exceeded",
+      "digest_mismatch",
   };
   for (std::size_t index = 0; index < table.size(); ++index) {
     EXPECT_EQ(table[index].numeric, static_cast<int>(index + 6));
@@ -139,8 +140,12 @@ TEST(GcpEnvelopeTest, ChallengeCarriesTtlAndParamDigest) {
   EXPECT_EQ(challenge.issued_at_ms, 1000);
   EXPECT_EQ(challenge.nonce, "nonce-1");
   EXPECT_EQ(challenge.param_digest, param_digest(params));
-  EXPECT_TRUE(challenge_matches(challenge, reordered));
-  EXPECT_FALSE(challenge_matches(challenge, Params{{"a", "9"}}));
+  EXPECT_TRUE(challenge_matches(challenge, reordered, "nonce-1"));
+  EXPECT_FALSE(challenge_matches(challenge, Params{{"a", "9"}}, "nonce-1"));
+  EXPECT_FALSE(challenge_matches(challenge, reordered, ""));
+  EXPECT_FALSE(challenge_matches(challenge, reordered, "nonce-2"));
+  EXPECT_EQ(error_numeric(ErrorCode::digest_mismatch), 16);
+  EXPECT_STREQ(to_string(ErrorCode::digest_mismatch), "digest_mismatch");
   EXPECT_TRUE(challenge_fresh(challenge, 1099));
   EXPECT_FALSE(challenge_fresh(challenge, 1100));
   EXPECT_FALSE(challenge_fresh(challenge, 999));
