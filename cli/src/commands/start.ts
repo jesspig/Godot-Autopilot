@@ -16,7 +16,7 @@ import {
   resolveProbeLevel,
   type ActiveInstance,
 } from "../preflight";
-import { isAlive, resolveGodotBin, spawnEditor, terminateProcess, terminationNote } from "../process";
+import { isAlive, processStartTime, resolveGodotBin, spawnEditor, terminateProcess, terminationNote } from "../process";
 import { withRegistryLock, stateDir, type InstanceEntry } from "../registry";
 import { parseWaitSec } from "./stop";
 import { writeJson } from "./json-output";
@@ -103,7 +103,7 @@ export async function start(opts: GlobalOptions, runOpts: StartRunOptions = {}):
     project: projectDir,
     port,
     pid,
-    startedAt: new Date().toISOString(),
+    startedAt: new Date(processStartTime(pid) ?? Date.now()).toISOString(),
     headless,
     godot: bin,
     log: finalLogPath,
