@@ -1,7 +1,7 @@
 ---
 type: 基线文档
 title: 工具面基线
-description: 工具面最终静态基线：catalog 253（247 域 + 5 元 + system 1）、别名 325、schema 236/17、能力矩阵 562 行缺失 0
+description: 工具面最终静态基线：catalog 253（247 域 + 5 元 + system 1）、别名 317、schema 236/17、能力矩阵 562 行缺失 0
 tags:
   - 工具面
   - 基线
@@ -16,7 +16,7 @@ resource: devtools/commands/tool-audit.ts
 
 ## 数据来源与命令
 
-- 域工具：`src/tools/domains/*/*_tools.hpp` 的 247 个 `ToolSpec` 块，分布在 35 个域文件。
+- 域工具：`src/tools/domains/*/*_tools.hpp` 的 247 个 `ToolSpec` 块，分布在 36 个域文件。
 - 系统与元工具：`src/tools/base/register_all.cpp` 的 `system_status` 与 5 个 `kMeta` 工具。
 - 基线：`bun run gda-dev-tools audit-tools --baseline` → [tool_catalog_baseline.json](../../tests/data/tool_catalog_baseline.json)。
 - 目标：`bun run gda-dev-tools audit-tools --target` → [tool_surface_target.json](../../tests/data/tool_surface_target.json) 与 [capability_matrix.json](../../tests/data/capability_matrix.json)。
@@ -30,21 +30,21 @@ resource: devtools/commands/tool-audit.ts
 | 域工具 | 247 | `catalog.domain` / `domain_total` |
 | 元工具 | 5 | `catalog.meta` / `meta_total` |
 | `system_status` | 1 | `catalog.system` / `system_total` |
-| 域文件数 | 35 | `catalog.domain_count` / `domain_count` |
-| 生产别名 | 325 | `alias_count` |
+| 域文件数 | 36 | `catalog.domain_count` / `domain_count` |
+| 生产别名 | 317 | `alias_count` |
 | schema 非空 | 236 | `parameter_schema.non_empty` / `schema_non_empty` |
 | schema 空 | 17 | `parameter_schema.empty` / `schema_empty` |
 | 能力矩阵域行 | 562 | `capability_matrix.row_count` |
-| 含系统/元的 catalog 行 | 567 | `capability_matrix.catalog_row_count` |
+| 含系统/元的 catalog 行 | 568 | `capability_matrix.catalog_row_count` |
 | `mapped` | 315 | `capability_matrix.mapped_count` |
 | `kept` | 253 | `capability_matrix.kept_count` |
 | `missing` | 0 | `capability_matrix.missing_count` |
 
 - 253 落在验收区间 250–300 内；schema 空 = 未声明参数且无 action schema 的工具（17 个）。
-- 325 个别名不占 catalog、不进 `search_tools`，只经 `call_tool` / `batch_execute` 解析；契约见 [tool_surface_conventions.md](tool_surface_conventions.md)。其中 8 条与实名工具重名（Render 的 5 个 `create_render_*` 与 `get_particles_state`/`restart_particles`/`set_particles_params`），按冲突策略实名工具优先、别名被遮蔽；审计仍按 325 条定义计数。
+- 317 个别名不占 catalog、不进 `search_tools`，只经 `call_tool` / `batch_execute` 解析；契约见 [tool_surface_conventions.md](tool_surface_conventions.md)。旧 325 为含 8 条与实名工具重名的定义数，注册时实名优先遮蔽后运行时 `alias_count` 为 317。
 - 能力矩阵按“工具行”计数，别名按“别名条目”计数，两者口径不同，不可直接相减。
 
-## 域分布（35 个域文件，247 工具）
+## 域分布（36 个域文件，247 工具）
 
 | 域 | 工具数 |
 | --- | ---: |
