@@ -118,7 +118,7 @@ export function resolveTarget(positional: string[], opts: GlobalOptions, usageCo
 
   throw new CliError(
     ExitCode.Usage,
-    `usage: gda ${usageCommand} <id> [--force] [--wait <sec>] | gda ${usageCommand} (--id <id> | --port <port> | --project <dir>) [--force] [--wait <sec>]`,
+    `usage: gda ${usageCommand} <id> [--force-stop] [--wait <sec>] | gda ${usageCommand} (--id <id> | --port <port> | --project <dir>) [--force-stop] [--wait <sec>]`,
   );
 }
 
