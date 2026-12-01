@@ -115,22 +115,7 @@ const FOREIGN_MAIN_THREAD_SCOPES: ReadonlyMap<string, ReadonlySet<string>> = new
 ]);
 
 const GODOT_API_PATTERNS: ReadonlyArray<readonly [string, string]> = [
-  ["godot::FileAccess", "\\bgodot::FileAccess\\b"],
-  ["godot::DirAccess", "\\bgodot::DirAccess\\b"],
-  ["godot::EditorInterface", "\\bgodot::EditorInterface\\b"],
-  ["godot::Engine", "\\bgodot::Engine\\b"],
-  ["godot::SceneTree", "\\bgodot::SceneTree\\b"],
-  ["godot::ClassDB", "\\bgodot::ClassDB\\b"],
-  ["godot::ClassDBSingleton", "\\bgodot::ClassDBSingleton\\b"],
-  ["godot::ProjectSettings", "\\bgodot::ProjectSettings\\b"],
-  ["godot::Input", "\\bgodot::Input\\b"],
-  ["godot::DisplayServer", "\\bgodot::DisplayServer\\b"],
-  ["godot::OS", "\\bgodot::OS\\b"],
-  ["godot::Performance", "\\bgodot::Performance\\b"],
-  ["godot::Resource", "\\bgodot::Resource\\b"],
-  ["godot::ResourceLoader", "\\bgodot::ResourceLoader\\b"],
-  ["godot::ResourceSaver", "\\bgodot::ResourceSaver\\b"],
-  ["godot::Ref<godot::Resource>", "\\bgodot::Ref\\s*<\\s*godot::Resource\\b"],
+  ["godot::", "\\bgodot::[A-Za-z_]\\w*"],
 ];
 
 const CONTROL_KEYWORDS = new Set([
@@ -356,7 +341,11 @@ function buildScopes(text: string): Scope[] {
         if (!defName.includes("::") && parent !== null && parent.kind === "class") {
           defName = `${parent.name ?? ""}::${defName}`;
         }
-        qualified = prefix !== "" ? `${prefix}::${defName}` : defName;
+        if (prefix !== "" && defName.startsWith(`${prefix}::`)) {
+          qualified = defName;
+        } else {
+          qualified = prefix !== "" ? `${prefix}::${defName}` : defName;
+        }
       }
       const scope: Scope = {
         kind,
@@ -577,6 +566,32 @@ function runSelfTests(): number {
   const literalHits = scanFile(fixtureRel, 'auto* s = "godot::Engine";');
   if (literalHits.length > 0) {
     console.error(`self-test FAIL: 0 violations/${literalHits.length} hits: 字符串字面量未被词法剥离`);
+    return 1;
+  }
+  const nonWhitelisted = "namespace godot_autopilot {\nvoid f() { godot::TCPServer server; }\n}";
+  if (scanFile(fixtureRel, nonWhitelisted).length === 0) {
+    console.error("self-test FAIL: 白名单外 godot::TCPServer 未报违规");
+    return 1;
+  }
+  const declarationType = "namespace godot_autopilot {\nstruct Entry { godot::String name; };\n}";
+  if (scanFile(fixtureRel, declarationType).length === 0) {
+    console.error("self-test FAIL: 声明型 godot::String 未报违规");
+    return 1;
+  }
+  const nonExemptFn = "namespace godot_autopilot {\nvoid unregistered() { godot::Engine::get_singleton(); }\n}";
+  if (scanFile(allowedRel, nonExemptFn).length === 0) {
+    console.error("self-test FAIL: log_persist 非豁免函数未报违规");
+    return 1;
+  }
+  const multilineExempt = 'void godot_autopilot::prune_persist_dir() {\n  godot::String a;\n  godot::FileAccess::open("x", godot::FileAccess::READ);\n}';
+  if (scanFile(allowedRel, multilineExempt).length > 0) {
+    console.error("self-test FAIL: 多行豁免函数体被误报");
+    return 1;
+  }
+  const qualifiedText = "namespace godot_autopilot {\nvoid godot_autopilot::LogPersist::flush_trace_images() { godot::Engine::get_singleton(); }\n}";
+  const qualifiedHits = scanFile(allowedRel, qualifiedText);
+  if (qualifiedHits.length > 0) {
+    console.error(`self-test FAIL: 全限定定义被双前缀误判/${qualifiedHits.length} 条`);
     return 1;
   }
   console.log("main-thread-guard self-test OK");
