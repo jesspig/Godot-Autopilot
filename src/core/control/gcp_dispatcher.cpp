@@ -1,7 +1,6 @@
 #include "core/control/gcp_dispatcher.hpp"
 
 #include <chrono>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -59,30 +58,6 @@ std::string string_param(const gcp::Params &params, const std::string &key,
                          const std::string &fallback) {
   const std::string *value = gcp::find_param(params, key);
   return value == nullptr ? fallback : *value;
-}
-
-bool sensitive_key(const std::string &key) {
-  std::string lowered;
-  for (char character : key) {
-    lowered.push_back(
-        static_cast<char>(std::tolower(static_cast<unsigned char>(character))));
-  }
-  return lowered.find("token") != std::string::npos ||
-         lowered.find("secret") != std::string::npos ||
-         lowered.find("password") != std::string::npos ||
-         lowered.find("credential") != std::string::npos ||
-         lowered.find("api_key") != std::string::npos ||
-         lowered.find("apikey") != std::string::npos;
-}
-
-gcp::Params without_secrets(const gcp::Params &params) {
-  gcp::Params out;
-  for (const gcp::Param &param : params) {
-    if (!sensitive_key(param.key)) {
-      out.push_back(param);
-    }
-  }
-  return out;
 }
 
 std::vector<std::string> split_csv(const std::string &text) {
@@ -616,7 +591,7 @@ DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
     invocation.instance_id = request.instance_id;
     invocation.generation = param_int(request.params, "generation", 0);
     invocation.tool = string_param(request.params, "tool", std::string());
-    invocation.params = without_secrets(request.params);
+    invocation.params = request.params;
     invocation.traceparent = request.trace.traceparent;
     invocation.deadline_ms = request.deadline_ms;
     invocation.deferred = false;

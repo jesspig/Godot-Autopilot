@@ -8,6 +8,7 @@
 
 #include "core/control/control_service.hpp"
 #include "core/control/gcp_dispatcher.hpp"
+#include "core/control/gcp_tool_arguments.hpp"
 #include "core/protocol/gcp_envelope.hpp"
 #include "core/transport/ipc_framing.hpp"
 #include "core/transport/ipc_transport.hpp"
@@ -85,6 +86,37 @@ TEST(GcpIpcContractTest, AuthFrameIsSeparatedFromGcpEnvelope) {
   EXPECT_EQ(result.state, control::DispatchState::auth_ignored);
   EXPECT_TRUE(result.response_text.empty());
   EXPECT_EQ(result.response_text.find("ipc-secret-token"), std::string::npos);
+}
+
+TEST(GcpIpcContractTest, UnsubscribeTokenIsIntegerOnBothIpcAndGcpPaths) {
+  const std::string request_text =
+      R"({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"csharp_unsubscribe_event","arguments":{"action":"unsubscribe","token":7}}})";
+  const std::string wire = ipc_framing::encode_length_prefixed(request_text);
+  const ipc_framing::ExtractedFrames extracted =
+      ipc_framing::extract_length_prefixed(wire, ipc_framing::kMaxFrameBytes);
+  ASSERT_EQ(extracted.frames.size(), 1u);
+  const godot_autopilot::util::JsonValue ipc_request =
+      godot_autopilot::util::JsonValue::Parse(extracted.frames.front());
+  const godot_autopilot::util::JsonValue *ipc_params = ipc_request.Find("params");
+  ASSERT_NE(ipc_params, nullptr);
+  const godot_autopilot::util::JsonValue *ipc_args = ipc_params->Find("arguments");
+  ASSERT_NE(ipc_args, nullptr);
+  const godot_autopilot::util::JsonValue *ipc_token = ipc_args->Find("token");
+  ASSERT_NE(ipc_token, nullptr);
+  ASSERT_TRUE(ipc_token->IsInt());
+  EXPECT_EQ(ipc_token->GetInt(), 7);
+
+  const gcp::Params gcp_params = {{"action", "unsubscribe"},
+                                  {"token", "7"},
+                                  {"tool", "csharp_unsubscribe_event"}};
+  const godot_autopilot::control::GcpArgumentBuildResult built =
+      godot_autopilot::control::build_gcp_tool_arguments(
+          gcp_params, {{"token", "integer"}});
+  ASSERT_TRUE(built.ok) << built.error;
+  const godot_autopilot::util::JsonValue *gcp_token = built.arguments.Find("token");
+  ASSERT_NE(gcp_token, nullptr);
+  ASSERT_TRUE(gcp_token->IsInt());
+  EXPECT_EQ(gcp_token->GetInt(), ipc_token->GetInt());
 }
 
 TEST(GcpIpcContractTest, WrittenRequestIsNotRetriedAndMarksResultUnknown) {
