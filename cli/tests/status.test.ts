@@ -7,6 +7,7 @@ import path from "node:path";
 import type { GlobalOptions } from "../src/args";
 import { run as runEditor, editorPing, editorStatus } from "../src/commands/editor";
 import { CliError } from "../src/errors";
+import { registerNativeServer, unregisterNativeServer } from "./support/native-ipc";
 
 interface FakeNative {
   port: number;
@@ -47,9 +48,11 @@ async function serveNative(handler: (request: Record<string, unknown>) => unknow
       }
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const boundPort = (server.address() as net.AddressInfo).port;
+  registerNativeServer(boundPort);
   return {
-    port: (server.address() as net.AddressInfo).port,
+    port: boundPort,
     requests,
     close: async () => {
       for (const socket of sockets) socket.destroy();
@@ -130,8 +133,8 @@ describe("editor status 原生状态", () => {
       return [{ name: "scene_open", category: "Scene" }];
     });
     try {
-      writePluginIndex(tmp, native.port);
-      const opts: GlobalOptions = { portText: String(native.port) };
+      writePluginIndex(tmp, native.port, `gda-test-native-${native.port}`);
+      const opts: GlobalOptions = { id: "gda-test-native-" + String(native.port) };
       const { code, stdout } = await captureRun(() => editorStatus(opts));
       expect(code).toBe(0);
       const body = JSON.parse(stdout);
@@ -174,8 +177,8 @@ describe("editor status 原生状态", () => {
       request.method === "hello" ? { instance_id: "native-1", capabilities: {} } : {},
     );
     try {
-      writePluginIndex(tmp, native.port);
-      const { code, stdout } = await captureRun(() => editorPing({ portText: String(native.port) }));
+      writePluginIndex(tmp, native.port, `gda-test-native-${native.port}`);
+      const { code, stdout } = await captureRun(() => editorPing({ id: "gda-test-native-" + String(native.port) }));
       expect(code).toBe(0);
       expect(JSON.parse(stdout).data.pong).toBe(true);
       expect(native.requests.map((request) => request.method)).toEqual(["hello"]);

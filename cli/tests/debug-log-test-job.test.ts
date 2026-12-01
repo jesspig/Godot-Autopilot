@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { registerNativeServer, unregisterNativeServer } from "./support/native-ipc";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -69,8 +70,10 @@ async function serveNative(handler: (method: string, params: Record<string, stri
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const boundPort = (server.address() as net.AddressInfo).port;
+  registerNativeServer(boundPort);
   return {
-    port: (server.address() as net.AddressInfo).port,
+    port: boundPort,
     requests,
     close: async () => {
       for (const socket of sockets) socket.destroy();
@@ -123,7 +126,7 @@ const INVOCATION = (payload: unknown, taskId = ""): unknown => ({
 
 const TASK = (taskId: string, state: string, extra: Record<string, unknown> = {}): unknown => ({
   task_id: taskId,
-  instance_id: "t10-native",
+  instance_id: `gda-test-native-${native!.port}`,
   generation: 2,
   state,
   progress: 100,
@@ -196,8 +199,8 @@ afterEach(async () => {
 
 async function withNative(handler?: (method: string, params: Record<string, string>) => Answer): Promise<GlobalOptions> {
   native = await serveNative((method, params) => handler?.(method, params) ?? defaultValue(method, params));
-  writePluginIndex(tmp, native.port, "t10-native");
-  return { portText: String(native.port) } as unknown as GlobalOptions;
+  writePluginIndex(tmp, native.port, `gda-test-native-${native.port}`);
+  return { id: "gda-test-native-" + String(native.port) } as unknown as GlobalOptions;
 }
 
 async function captureRun(fn: () => Promise<number>): Promise<{ code: number; stdout: string; stderr: string; error?: CliError }> {
@@ -270,9 +273,9 @@ describe("T-10 命令契约", () => {
     const logFile = path.join(tmp, "editor.log");
     fs.writeFileSync(logFile, "old\nready\nerror: fail\n");
     fs.writeFileSync(path.join(tmp, "instances.json"), JSON.stringify({
-      instances: [{ id: "editor-1", log: logFile, project: tmp, port: native!.port, pid: process.pid, startedAt: String(Date.now()), headless: true, godot: "godot", latestStatus: "ok", statusTimestamp: 0 }],
+      instances: [{ id: `gda-test-native-${native!.port}`, log: logFile, project: tmp, port: native!.port, pid: process.pid, startedAt: String(Date.now()), headless: true, godot: "godot", latestStatus: "ok", statusTimestamp: 0 }],
     }));
-    const empty = await captureRun(() => runLogs(["editor", "editor-1"], {
+    const empty = await captureRun(() => runLogs(["editor", `gda-test-native-${native!.port}`], {
       ...opts, "--tail": 0,
     } as unknown as GlobalOptions));
     expect(empty.code).toBe(ExitCode.Success);
@@ -345,7 +348,7 @@ describe("T-10 测试报告与任务状态", () => {
     } as unknown as GlobalOptions));
     expect(status.code).toBe(ExitCode.Success);
     const body = JSON.parse(status.stdout);
-    expect(body.data).toMatchObject({ task_id: "job-1", instance_id: "t10-native", generation: 2, state: "succeeded" });
+    expect(body.data).toMatchObject({ task_id: "job-1", instance_id: `gda-test-native-${native!.port}`, generation: 2, state: "succeeded" });
     const storePath = path.join(tmp, "cli", "jobs.json");
     const stored = JSON.parse(fs.readFileSync(storePath, "utf8"));
     expect(Object.values(stored)[0]).toMatchObject({ terminal: true, cancel_stage: "" });

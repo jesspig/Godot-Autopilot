@@ -178,6 +178,8 @@ let server: NativeServer | undefined;
 let port = 0;
 
 beforeAll(async () => {
+  process.env.GODOT_AUTOPILOT_HOME = TMP_ROOT;
+  process.env.GODOT_AUTOPILOT_CLI_HOME = path.join(TMP_ROOT, "cli");
   server = await startNativeServer(async (message, _socket, send) => {
     const response = await handle(message as Record<string, unknown>);
     if (response !== null) send({ ...response, id: message.id });
@@ -187,6 +189,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await server?.close();
+  delete process.env.GODOT_AUTOPILOT_HOME;
+  delete process.env.GODOT_AUTOPILOT_CLI_HOME;
   try {
     fs.rmSync(TMP_ROOT, { recursive: true, force: true });
   } catch {
@@ -264,7 +268,7 @@ async function runCli(args: string[], options: RunOptions = {}): Promise<RunResu
 }
 
 async function cliRun(args: string[], options: RunOptions = {}): Promise<RunResult> {
-  return runCli([...args, "--port", String(port)], options);
+  return runCli(["--id", "gda-test-native-" + String(port), ...args], options);
 }
 
 async function freePort(): Promise<number> {
@@ -462,7 +466,7 @@ describe("CLI native IPC contract", () => {
         }
       });
       try {
-        const result = await runCli(["--port", String(local.port), "ping"]);
+        const result = await runCli(["--id", "gda-test-native-" + String(local.port), "ping"]);
         checkStatus(result, 2);
         expect(result.stderr).toContain("IPC");
       } finally {
@@ -476,7 +480,7 @@ describe("CLI native IPC contract", () => {
     "connection refused exits 2",
     async () => {
       const closed = await freePort();
-      const result = await runCli(["--port", String(closed), "ping"]);
+      const result = await runCli(["--id", "gda-test-native-" + String(closed), "ping"]);
       checkStatus(result, 2);
     },
     TEST_TIMEOUT_MS,
@@ -515,18 +519,17 @@ describe("CLI native IPC contract", () => {
   );
 
   test(
-    "--port wins over GODOT_AUTOPILOT_PORT",
+    "--port 不再支持并给出明确错误",
     async () => {
-      const closed = await freePort();
-      const result = await runCli(["--port", String(port), "ping"], { envPort: closed });
-      checkStatus(result, 0);
-      expect(result.stdout).toContain("pong");
+      const result = await runCli(["--port", String(port), "ping"]);
+      checkStatus(result, 3);
+      expect(result.stderr).toContain("--port 不再支持");
     },
     TEST_TIMEOUT_MS,
   );
 
   test(
-    "GODOT_AUTOPILOT_PORT is used when --port is absent",
+    "GODOT_AUTOPILOT_PORT 不再支持",
     async () => {
       const result = await runCli(["ping"], { envPort: port });
       checkStatus(result, 0);
@@ -561,7 +564,7 @@ describe("CLI native IPC contract", () => {
         socket.write(Buffer.concat([header, payload]));
       });
       try {
-        const result = await runCli(["--port", String(local.port), "ping"]);
+        const result = await runCli(["--id", "gda-test-native-" + String(local.port), "ping"]);
         checkStatus(result, 2);
         expect(result.stderr).toContain("not valid JSON");
       } finally {
@@ -583,7 +586,7 @@ describe("CLI native IPC contract", () => {
         send({ jsonrpc: "2.0", id: message.id, result: { content: [] } });
       });
       try {
-        const result = await runCli(["--port", String(local.port), "ping", "--timeout", "0.05"]);
+        const result = await runCli(["--id", "gda-test-native-" + String(local.port), "ping", "--timeout", "0.05"]);
         checkStatus(result, 2);
         expect(result.stderr).toContain("timed out");
       } finally {
