@@ -39,7 +39,8 @@ TEST(GcpContractTest, ConfirmationRoundTripUsesChallengeDigest) {
   EXPECT_EQ(challenge.status, Status::needs_confirmation);
   EXPECT_GT(challenge.confirmation.ttl_ms, 0);
   EXPECT_EQ(challenge.confirmation.param_digest, param_digest(request.params));
-  EXPECT_TRUE(challenge_matches(challenge.confirmation, request.params));
+  EXPECT_TRUE(challenge_matches(challenge.confirmation, request.params,
+                                challenge.confirmation.nonce));
   EXPECT_TRUE(challenge_fresh(
       challenge.confirmation, challenge.confirmation.issued_at_ms + 1));
   GcpEnvelope confirm = fixture::make_request("call.confirm", "req-3", "inst-2");

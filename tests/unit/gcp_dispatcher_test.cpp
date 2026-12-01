@@ -150,10 +150,12 @@ TEST(GcpDispatcherTest, HighRiskCallNeedsConfirmationThenDispatches) {
   EXPECT_FALSE(challenge_response.confirmation.param_digest.empty());
   EXPECT_EQ(sink.call_count(), 0u);
 
-  const gcp::Params confirm_params = {{"action", "drop"},
-                                      {"confirm", "true"},
-                                      {"request_id", "call-1"},
-                                      {"tool", "danger"}};
+  const gcp::Params confirm_params = {
+      {"action", "drop"},
+      {"nonce", challenge_response.confirmation.nonce},
+      {"request_id", "call-1"},
+      {"tool", "danger"},
+  };
   const DispatchResult second = dispatcher.handle_frame(
       9, fixture::make_request_json("call.confirm", "confirm-1", "inst-1",
                                     confirm_params));
@@ -163,6 +165,84 @@ TEST(GcpDispatcherTest, HighRiskCallNeedsConfirmationThenDispatches) {
   EXPECT_EQ(sink.call_count(), 1u);
   ASSERT_FALSE(sink.requests().empty());
   EXPECT_EQ(sink.requests().back().tool, "danger");
+}
+
+TEST(GcpDispatcherTest, CallConfirmRejectsChangedParamsMissingNonceAndReplay) {
+  ControlService service;
+  RecordingSink sink;
+  GcpDispatcher dispatcher(service, "inst-1", &sink);
+  StaticRiskProbe risk;
+  risk.add("danger");
+  service.invocation().set_risk_probe(&risk);
+
+  const gcp::Params params = {{"action", "drop"}, {"tool", "danger"}};
+  const DispatchResult first = dispatcher.handle_frame(
+      9, fixture::make_request_json("call.start", "call-3", "inst-1", params));
+  bool ok = false;
+  const gcp::GcpEnvelope challenge =
+      fixture::parse_response(first.response_text, ok);
+  ASSERT_TRUE(ok);
+  ASSERT_EQ(challenge.status, gcp::Status::needs_confirmation);
+  const std::string nonce = challenge.confirmation.nonce;
+  ASSERT_FALSE(nonce.empty());
+
+  const DispatchResult missing = dispatcher.handle_frame(
+      9, fixture::make_request_json(
+             "call.confirm", "confirm-missing", "inst-1",
+             {{"action", "drop"}, {"request_id", "call-3"},
+              {"tool", "danger"}}));
+  const gcp::GcpEnvelope missing_response =
+      fixture::parse_response(missing.response_text, ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(missing_response.status, gcp::Status::error);
+  EXPECT_EQ(missing_response.error, gcp::ErrorCode::confirmation_required);
+  EXPECT_NE(missing_response.error_message.find("nonce"), std::string::npos);
+  EXPECT_EQ(sink.call_count(), 0u);
+
+  const gcp::Params confirmed = {{"action", "drop"},
+                                 {"nonce", nonce},
+                                 {"request_id", "call-3"},
+                                 {"tool", "danger"}};
+  const DispatchResult accepted = dispatcher.handle_frame(
+      9, fixture::make_request_json("call.confirm", "confirm-ok", "inst-1",
+                                    confirmed));
+  const gcp::GcpEnvelope accepted_response =
+      fixture::parse_response(accepted.response_text, ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(accepted_response.status, gcp::Status::ok);
+  EXPECT_EQ(sink.call_count(), 1u);
+
+  const DispatchResult replay = dispatcher.handle_frame(
+      9, fixture::make_request_json("call.confirm", "confirm-replay", "inst-1",
+                                    confirmed));
+  const gcp::GcpEnvelope replay_response =
+      fixture::parse_response(replay.response_text, ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(replay_response.status, gcp::Status::error);
+  EXPECT_EQ(replay_response.error, gcp::ErrorCode::confirmation_required);
+  EXPECT_EQ(sink.call_count(), 1u);
+
+  const DispatchResult second_start = dispatcher.handle_frame(
+      9, fixture::make_request_json("call.start", "call-4", "inst-1", params));
+  const gcp::GcpEnvelope second_challenge =
+      fixture::parse_response(second_start.response_text, ok);
+  ASSERT_TRUE(ok);
+  ASSERT_EQ(second_challenge.status, gcp::Status::needs_confirmation);
+  const gcp::Params changed_params = {
+      {"action", "erase"},
+      {"nonce", second_challenge.confirmation.nonce},
+      {"request_id", "call-4"},
+      {"tool", "danger"},
+  };
+  const DispatchResult changed = dispatcher.handle_frame(
+      9, fixture::make_request_json("call.confirm", "confirm-changed",
+                                    "inst-1", changed_params));
+  const gcp::GcpEnvelope changed_response =
+      fixture::parse_response(changed.response_text, ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(changed_response.status, gcp::Status::error);
+  EXPECT_EQ(changed_response.error, gcp::ErrorCode::digest_mismatch);
+  EXPECT_EQ(sink.call_count(), 1u);
 }
 
 TEST(GcpDispatcherTest, DeferredCallReportsPendingAndCreatesTask) {
@@ -408,9 +488,15 @@ TEST(GcpDispatcherTest, CallConfirmRetryableAcrossExport) {
     EXPECT_EQ(sink.call_count(), 0u);
   }
 
+  const gcp::Params retry_params = {
+      {"action", "drop"},
+      {"nonce", challenge.confirmation.nonce},
+      {"request_id", "call-1"},
+      {"tool", "danger"},
+  };
   const DispatchResult retried = dispatcher.handle_frame(
       9, fixture::make_request_json("call.confirm", "confirm-2", "inst-1",
-                                    {{"request_id", "call-1"}}));
+                                    retry_params));
   const gcp::GcpEnvelope accepted =
       fixture::parse_response(retried.response_text, ok);
   ASSERT_TRUE(ok);
