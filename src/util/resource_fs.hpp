@@ -25,6 +25,7 @@ enum class TextWriteMode { kWrite, kAppend };
 
 enum class TextWriteFailure {
   kNone,
+  kRollbackFailed,
   kSizeOverflow,
   kOpenWriteFailed,
   kAppendOpenFailed,
@@ -42,10 +43,30 @@ enum class TextWriteFailure {
   kReadbackMismatch,
 };
 
+enum class TextWriteStage {
+  kNone,
+  kOpen,
+  kStore,
+  kFlush,
+  kClose,
+  kRename,
+};
+
+struct TextWriteReplaceResult {
+  bool ok = false;
+  TextWriteStage stage = TextWriteStage::kNone;
+  godot::Error error = godot::OK;
+  std::string message;
+};
+
 struct TextWriteResult {
   bool ok = false;
   bool created = false;
   bool append_created = false;
+  bool original_cached = false;
+  bool rolled_back = false;
+  bool restore_failed = false;
+  std::string failure_stage;
   TextWriteFailure failure = TextWriteFailure::kNone;
   godot::Error io_error = godot::OK;
   int64_t expected_bytes = 0;
@@ -58,6 +79,8 @@ inline const char *text_write_failure_code(TextWriteFailure failure) {
   switch (failure) {
   case TextWriteFailure::kNone:
     return "none";
+  case TextWriteFailure::kRollbackFailed:
+    return "file_write_rollback_failed";
   case TextWriteFailure::kSizeOverflow:
     return "file_write_size_overflow";
   case TextWriteFailure::kOpenWriteFailed:
@@ -96,6 +119,8 @@ class TextWriteFs {
  public:
   virtual ~TextWriteFs() = default;
   virtual bool file_exists(const std::string &path) const = 0;
+  virtual TextWriteReplaceResult replace(const std::string &path,
+                                         const std::string &content) = 0;
   virtual bool open(const std::string &path,
                     godot::FileAccess::ModeFlags mode) = 0;
   virtual bool is_open() const = 0;
@@ -108,10 +133,133 @@ class TextWriteFs {
   virtual godot::Error get_error() const = 0;
 };
 
+inline uint64_t next_text_write_serial() {
+  static std::atomic<uint64_t> serial{0};
+  return serial.fetch_add(1) + 1;
+}
+
+inline TextWriteReplaceResult stage_text_write(const std::string &staged,
+                                               const std::string &content) {
+  TextWriteReplaceResult result;
+  const godot::String staged_gs = godot::String::utf8(staged.c_str());
+  if (godot::FileAccess::file_exists(staged_gs)) {
+    result.stage = TextWriteStage::kOpen;
+    result.error = godot::ERR_FILE_ALREADY_IN_USE;
+    result.message = "staged write path already exists: " + staged;
+    return result;
+  }
+  godot::Ref<godot::FileAccess> file =
+      godot::FileAccess::open(staged_gs, godot::FileAccess::WRITE);
+  if (file.is_null() || !file->is_open()) {
+    result.stage = TextWriteStage::kOpen;
+    result.error = file.is_null() ? godot::ERR_FILE_CANT_OPEN : file->get_error();
+    result.message = "failed to open staged write path: " + staged;
+    return result;
+  }
+  const bool stored = file->store_string(
+      godot::String::utf8(content.c_str(), static_cast<int>(content.size())));
+  const godot::Error store_error = file->get_error();
+  if (!stored) {
+    result.stage = TextWriteStage::kStore;
+    result.error = store_error == godot::OK ? godot::ERR_FILE_CANT_WRITE
+                                            : store_error;
+    result.message = "failed to store staged content: " + staged;
+    file->close();
+    return result;
+  }
+  if (store_error != godot::OK) {
+    result.stage = TextWriteStage::kStore;
+    result.error = store_error;
+    result.message = "staged write returned an I/O error: " + staged;
+    file->close();
+    return result;
+  }
+  file->flush();
+  const godot::Error flush_error = file->get_error();
+  if (flush_error != godot::OK) {
+    result.stage = TextWriteStage::kFlush;
+    result.error = flush_error;
+    result.message = "failed to flush staged content: " + staged;
+    file->close();
+    return result;
+  }
+  file->close();
+  const godot::Error close_error = file->get_error();
+  if (close_error != godot::OK) {
+    result.stage = TextWriteStage::kClose;
+    result.error = close_error;
+    result.message = "failed to close staged write path: " + staged;
+    return result;
+  }
+  result.ok = true;
+  result.error = godot::OK;
+  return result;
+}
+
+inline void remove_text_write_path_best_effort(const std::string &path) {
+  godot::DirAccess::remove_absolute(godot::String::utf8(path.c_str()));
+}
+
 class GodotTextWriteFs final : public TextWriteFs {
  public:
   bool file_exists(const std::string &path) const override {
     return godot::FileAccess::file_exists(godot::String::utf8(path.c_str()));
+  }
+
+  TextWriteReplaceResult replace(const std::string &path,
+                                 const std::string &content) override {
+    TextWriteReplaceResult result;
+    const std::string staged =
+        path + ".gda-write-" + std::to_string(next_text_write_serial()) +
+        ".tmp";
+    result = stage_text_write(staged, content);
+    if (!result.ok) {
+      remove_text_write_path_best_effort(staged);
+      return result;
+    }
+    auto *settings = godot::ProjectSettings::get_singleton();
+    if (settings == nullptr) {
+      remove_text_write_path_best_effort(staged);
+      result.stage = TextWriteStage::kRename;
+      result.error = godot::ERR_FILE_CANT_WRITE;
+      result.message = "ProjectSettings is unavailable for text write";
+      return result;
+    }
+    const godot::String staged_global = settings->globalize_path(
+        godot::String::utf8(staged.c_str()));
+    const godot::String target_global =
+        settings->globalize_path(godot::String::utf8(path.c_str()));
+    std::error_code rename_error;
+    std::filesystem::rename(
+        std::filesystem::u8path(staged_global.utf8().get_data()),
+        std::filesystem::u8path(target_global.utf8().get_data()),
+        rename_error);
+    if (rename_error) {
+      const std::filesystem::path target_fs =
+          std::filesystem::u8path(target_global.utf8().get_data());
+      std::error_code target_exists;
+      if (std::filesystem::exists(target_fs, target_exists) && !target_exists) {
+        std::error_code remove_error;
+        std::filesystem::remove(target_fs, remove_error);
+        if (!remove_error) {
+          std::filesystem::rename(
+              std::filesystem::u8path(staged_global.utf8().get_data()),
+              target_fs, rename_error);
+        }
+      }
+    }
+    if (rename_error) {
+      remove_text_write_path_best_effort(staged);
+      result.stage = TextWriteStage::kRename;
+      result.error = godot::ERR_FILE_CANT_WRITE;
+      result.message = "failed to replace text write target: " + path;
+      return result;
+    }
+    result.ok = true;
+    result.stage = TextWriteStage::kNone;
+    result.error = godot::OK;
+    result.message.clear();
+    return result;
   }
 
   bool open(const std::string &path,
@@ -208,15 +356,17 @@ inline TextWriteResult verify_text_file_impl(
   if (expected.size() >
       static_cast<size_t>(std::numeric_limits<int>::max())) {
     result.failure = TextWriteFailure::kSizeOverflow;
+    result.failure_stage = "size_check";
     result.message = "expected file size exceeds the Godot string limit";
     return result;
   }
   result.expected_bytes = static_cast<int64_t>(expected.size());
   const auto fail = [&](TextWriteFailure failure, godot::Error error,
-                        std::string message) {
+                        std::string message, const char *stage) {
     result.failure = failure;
     result.io_error = error;
     result.message = std::move(message);
+    result.failure_stage = stage;
     if (fs.is_open()) {
       fs.close();
     }
@@ -225,18 +375,20 @@ inline TextWriteResult verify_text_file_impl(
 
   if (!fs.open(path, godot::FileAccess::READ)) {
     return fail(TextWriteFailure::kReadbackOpenFailed, fs.get_error(),
-                "failed to open file for readback: " + path);
+                "failed to open file for readback: " + path, "readback_open");
   }
   result.actual_bytes = fs.length();
   if (result.actual_bytes < 0) {
     return fail(TextWriteFailure::kReadbackSizeMismatch, fs.get_error(),
-                "failed to read file length during readback: " + path);
+                "failed to read file length during readback: " + path,
+                "readback_length");
   }
   if (result.actual_bytes != result.expected_bytes) {
     return fail(TextWriteFailure::kReadbackSizeMismatch, fs.get_error(),
                 "readback length mismatch for " + path + ": expected " +
                     std::to_string(result.expected_bytes) + " bytes, read " +
-                    std::to_string(result.actual_bytes) + " bytes");
+                    std::to_string(result.actual_bytes) + " bytes",
+                "readback_length");
   }
 
   std::string actual;
@@ -246,21 +398,24 @@ inline TextWriteResult verify_text_file_impl(
   const godot::Error close_error = fs.get_error();
   if (!read_ok || !acceptable_read_error(read_error)) {
     return fail(TextWriteFailure::kReadbackReadFailed, read_error,
-                "failed to read file during readback: " + path);
+                "failed to read file during readback: " + path,
+                "readback_read");
   }
   if (!acceptable_read_error(close_error)) {
     return fail(TextWriteFailure::kReadbackCloseFailed, close_error,
-                "failed to close file after readback: " + path);
+                "failed to close file after readback: " + path,
+                "readback_close");
   }
   if (actual.size() != expected.size()) {
     return fail(TextWriteFailure::kReadbackMismatch, godot::OK,
                 "readback content length mismatch for " + path + ": expected " +
                     std::to_string(expected.size()) + " bytes, read " +
-                    std::to_string(actual.size()) + " bytes");
+                    std::to_string(actual.size()) + " bytes",
+                "readback_compare");
   }
   if (actual != expected) {
     return fail(TextWriteFailure::kReadbackMismatch, godot::OK,
-                "readback content mismatch for " + path);
+                "readback content mismatch for " + path, "readback_compare");
   }
   result.ok = true;
   result.readback_content = std::move(actual);
@@ -273,6 +428,24 @@ inline TextWriteResult verify_text_file(const std::string &path,
   return verify_text_file_impl(path, expected, fs);
 }
 
+inline TextWriteFailure failure_for_stage(TextWriteStage stage) {
+  switch (stage) {
+  case TextWriteStage::kOpen:
+    return TextWriteFailure::kOpenWriteFailed;
+  case TextWriteStage::kStore:
+    return TextWriteFailure::kStoreFailed;
+  case TextWriteStage::kFlush:
+    return TextWriteFailure::kFlushFailed;
+  case TextWriteStage::kClose:
+    return TextWriteFailure::kCloseFailed;
+  case TextWriteStage::kRename:
+    return TextWriteFailure::kStoreFailed;
+  case TextWriteStage::kNone:
+    break;
+  }
+  return TextWriteFailure::kStoreFailed;
+}
+
 inline TextWriteResult write_text_verified(const std::string &path,
                                            const std::string &content,
                                            TextWriteMode mode,
@@ -281,15 +454,17 @@ inline TextWriteResult write_text_verified(const std::string &path,
   if (content.size() >
       static_cast<size_t>(std::numeric_limits<int>::max())) {
     result.failure = TextWriteFailure::kSizeOverflow;
+    result.failure_stage = "size_check";
     result.message = "content size exceeds the Godot string limit";
     return result;
   }
   result.expected_bytes = static_cast<int64_t>(content.size());
   const auto fail = [&](TextWriteFailure failure, godot::Error error,
-                        std::string message) {
+                        std::string message, const char *stage) {
     result.failure = failure;
     result.io_error = error;
     result.message = std::move(message);
+    result.failure_stage = stage;
     if (fs.is_open()) {
       fs.close();
     }
@@ -298,21 +473,40 @@ inline TextWriteResult write_text_verified(const std::string &path,
 
   const bool existed = fs.file_exists(path);
   std::string expected_content = content;
+  std::string original_content;
+  if (mode == TextWriteMode::kWrite && existed) {
+    if (!fs.open(path, godot::FileAccess::READ)) {
+      return fail(TextWriteFailure::kExistingReadFailed, fs.get_error(),
+                  "failed to open original file before WRITE: " + path,
+                  "cache_original");
+    }
+    const bool original_read = fs.read_all(original_content);
+    const godot::Error original_error = fs.get_error();
+    fs.close();
+    if (!original_read || !acceptable_read_error(original_error)) {
+      return fail(TextWriteFailure::kExistingReadFailed, original_error,
+                  "failed to cache original file before WRITE: " + path,
+                  "cache_original");
+    }
+    result.original_cached = true;
+  }
   if (mode == TextWriteMode::kAppend) {
     const bool append_opened = fs.open(path, godot::FileAccess::READ_WRITE);
     if (!append_opened) {
       const godot::Error open_error = fs.get_error();
       if (existed) {
         return fail(TextWriteFailure::kAppendOpenFailed, open_error,
-                    "failed to open existing file for APPEND: " + path);
+                    "failed to open existing file for APPEND: " + path,
+                    "append_open");
       }
       if (fs.file_exists(path)) {
         return fail(TextWriteFailure::kAppendTargetAppeared, open_error,
-                    "APPEND target appeared before creation: " + path);
+                    "APPEND target appeared before creation: " + path,
+                    "append_open");
       }
       if (!fs.open(path, godot::FileAccess::WRITE)) {
         return fail(TextWriteFailure::kOpenWriteFailed, fs.get_error(),
-                    "failed to create APPEND target: " + path);
+                    "failed to create APPEND target: " + path, "append_open");
       }
       result.created = true;
       result.append_created = true;
@@ -320,75 +514,133 @@ inline TextWriteResult write_text_verified(const std::string &path,
       const int64_t original_length = fs.length();
       if (original_length < 0) {
         return fail(TextWriteFailure::kExistingReadFailed, fs.get_error(),
-                    "failed to read existing file length for APPEND: " + path);
+                    "failed to read existing file length for APPEND: " + path,
+                    "append_existing_read");
       }
       if (original_length > std::numeric_limits<int>::max()) {
         return fail(TextWriteFailure::kSizeOverflow, godot::OK,
-                    "existing file exceeds the Godot string limit");
+                    "existing file exceeds the Godot string limit",
+                    "append_existing_read");
       }
       std::string original;
       const bool read_ok = fs.read_all(original);
       const godot::Error read_error = fs.get_error();
       if (!read_ok || !acceptable_read_error(read_error)) {
         return fail(TextWriteFailure::kExistingReadFailed, read_error,
-                    "failed to read existing file for APPEND: " + path);
+                    "failed to read existing file for APPEND: " + path,
+                    "append_existing_read");
       }
       if (original.size() != static_cast<size_t>(original_length)) {
         return fail(TextWriteFailure::kExistingSizeMismatch, read_error,
-                    "existing file length mismatch before APPEND: " + path);
+                    "existing file length mismatch before APPEND: " + path,
+                    "append_existing_read");
       }
       if (content.size() >
           static_cast<size_t>(std::numeric_limits<int>::max() -
                               original_length)) {
         return fail(TextWriteFailure::kSizeOverflow, godot::OK,
-                    "APPEND result exceeds the supported file length");
+                    "APPEND result exceeds the supported file length",
+                    "append_existing_read");
       }
       expected_content = original + content;
       result.expected_bytes =
           static_cast<int64_t>(expected_content.size());
       if (!fs.seek_end()) {
         return fail(TextWriteFailure::kSeekFailed, fs.get_error(),
-                    "failed to seek to end before APPEND: " + path);
+                    "failed to seek to end before APPEND: " + path,
+                    "append_seek");
       }
     }
-  } else if (!fs.open(path, godot::FileAccess::WRITE)) {
-    return fail(TextWriteFailure::kOpenWriteFailed, fs.get_error(),
-                "failed to open file for WRITE: " + path);
   } else {
     result.created = !existed;
+    const TextWriteReplaceResult replaced = fs.replace(path, content);
+    if (!replaced.ok) {
+      const auto restore = [&](TextWriteFailure failure, godot::Error error,
+                               std::string message) {
+        if (!result.original_cached) {
+          return fail(failure, error, std::move(message), "replace");
+        }
+        const TextWriteReplaceResult restored =
+            fs.replace(path, original_content);
+        if (restored.ok) {
+          result.rolled_back = true;
+          return fail(failure, error, std::move(message), "replace");
+        }
+        result.restore_failed = true;
+        return fail(TextWriteFailure::kRollbackFailed,
+                    restored.error == godot::OK ? error : restored.error,
+                    "failed to restore original content for " + path +
+                        " after replace failure",
+                    "rollback");
+      };
+      const godot::Error replace_error =
+          replaced.error == godot::OK ? godot::ERR_FILE_CANT_WRITE
+                                      : replaced.error;
+      return restore(failure_for_stage(replaced.stage), replace_error,
+                     replaced.message.empty()
+                         ? "failed to replace file content: " + path
+                         : replaced.message);
+    }
+
+    TextWriteResult verified = verify_text_file_impl(path, expected_content, fs);
+    if (!verified.ok && result.original_cached) {
+      const TextWriteReplaceResult restored =
+          fs.replace(path, original_content);
+      if (restored.ok) {
+        result.rolled_back = true;
+      } else {
+        result.restore_failed = true;
+        verified.failure = TextWriteFailure::kRollbackFailed;
+        verified.io_error = restored.error == godot::OK
+                                ? verified.io_error
+                                : restored.error;
+        verified.message = "failed to restore original content for " + path +
+                           " after readback failure";
+        verified.failure_stage = "rollback";
+      }
+    }
+    verified.created = result.created;
+    verified.append_created = result.append_created;
+    verified.original_cached = result.original_cached;
+    verified.rolled_back = result.rolled_back;
+    verified.restore_failed = result.restore_failed;
+    return verified;
   }
 
   if (!fs.is_open()) {
     return fail(TextWriteFailure::kOpenWriteFailed, fs.get_error(),
-                "file is not open for writing: " + path);
+                "file is not open for writing: " + path, "open_write");
   }
   if (!fs.store_string(content)) {
     const godot::Error write_error = fs.get_error();
     return fail(TextWriteFailure::kStoreFailed,
                 write_error == godot::OK ? godot::ERR_FILE_CANT_WRITE
                                          : write_error,
-                "failed to store file content: " + path);
+                "failed to store file content: " + path, "store");
   }
   const godot::Error write_error = fs.get_error();
   if (write_error != godot::OK) {
     return fail(TextWriteFailure::kStoreFailed, write_error,
-                "file write returned an I/O error: " + path);
+                "file write returned an I/O error: " + path, "store");
   }
   const godot::Error flush_error = fs.flush();
   if (flush_error != godot::OK) {
     return fail(TextWriteFailure::kFlushFailed, flush_error,
-                "failed to flush file: " + path);
+                "failed to flush file: " + path, "flush");
   }
   fs.close();
   const godot::Error close_error = fs.get_error();
   if (close_error != godot::OK) {
     return fail(TextWriteFailure::kCloseFailed, close_error,
-                "failed to close file after writing: " + path);
+                "failed to close file after writing: " + path, "close");
   }
 
   TextWriteResult verified = verify_text_file_impl(path, expected_content, fs);
   verified.created = result.created;
   verified.append_created = result.append_created;
+  verified.original_cached = result.original_cached;
+  verified.rolled_back = result.rolled_back;
+  verified.restore_failed = result.restore_failed;
   return verified;
 }
 
