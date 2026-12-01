@@ -87,6 +87,43 @@ describe("applyManagedTree 受管文件同步", () => {
     expect(fs.readFileSync(path.join(target, "godot-autopilot", "old.md"), "utf8")).toBe("old");
   });
 
+  test("越界写入被拒绝且不落盘", () => {
+    const root = makeTemp();
+    const target = path.join(root, "skills");
+    fs.mkdirSync(target, { recursive: true });
+    const outside = path.join(root, "outside.md");
+    fs.writeFileSync(outside, "keep", "utf8");
+
+    let caught: unknown;
+    try {
+      applyManagedTree(target, { writes: { "../outside.md": "oops" }, deletes: [] });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(CliError);
+    expect((caught as CliError).code).toBe(ExitCode.Transport);
+    expect(fs.readFileSync(outside, "utf8")).toBe("keep");
+  });
+
+  test("反斜杠与点段路径被拒绝", () => {
+    const root = makeTemp();
+    const target = path.join(root, "skills");
+    fs.mkdirSync(target, { recursive: true });
+
+    for (const relative of ["a\\b.md", "a/../b.md", "/abs.md"]) {
+      let caught: unknown;
+      try {
+        applyManagedTree(target, { writes: { [relative]: "x" }, deletes: [] });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(CliError);
+      expect((caught as CliError).code).toBe(ExitCode.Transport);
+    }
+    expect(fs.readdirSync(target)).toEqual([]);
+  });
+
   test("越界删除被拒绝", () => {
     const root = makeTemp();
     const outside = path.join(root, "outside.md");

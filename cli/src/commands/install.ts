@@ -7,6 +7,7 @@ import { extractZip, readTree } from "../archive";
 import { cacheRoot, cacheAssetPath, selectLatest, verifyManifest } from "../cache";
 import { CliError, ExitCode } from "../errors";
 import { readPluginInstanceIndex } from "../instances";
+import { projectPathKey } from "../platform";
 import { isAlive, terminateGraceful } from "../process";
 import {
   applySkillSync,
@@ -26,6 +27,10 @@ type Source = "auto" | "online" | "cache" | "builtin" | "offline";
 
 export function shouldStopRunningForInstall(archiveReady: boolean): boolean {
   return archiveReady;
+}
+
+export function matchesProjectPath(recordPath: string, project: string): boolean {
+  return recordPath !== "" && projectPathKey(recordPath) === projectPathKey(project);
 }
 
 function parseSource(text: string | undefined): Source {
@@ -241,7 +246,8 @@ async function installPlugin(opts: GlobalOptions): Promise<number> {
   const project = path.resolve(opts.project ?? process.cwd());
   const target = path.join(project, "addons", "godot-autopilot");
   const running = readPluginInstanceIndex().filter(
-    (record) => record.projectPath === project && record.pid !== null && isAlive(record.pid),
+    (record) =>
+      matchesProjectPath(record.projectPath, project) && record.pid !== null && isAlive(record.pid),
   );
   const temp = fs.mkdtempSync(path.join(cacheRoot(), "plugin-install-"));
   try {
