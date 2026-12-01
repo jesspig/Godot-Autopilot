@@ -133,6 +133,16 @@ bool send_all(test_socket socket, const std::string &data) {
   return true;
 }
 
+void shrink_recv_buffer(test_socket socket) {
+#ifdef _WIN32
+  int size = 1024;
+#else
+  int size = 2048;
+#endif
+  setsockopt(socket, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char *>(&size),
+             sizeof(size));
+}
+
 std::string recv_frame(test_socket socket) {
   unsigned char header[4];
   std::size_t offset = 0;
@@ -353,4 +363,97 @@ TEST(IpcTransportTest, RejectsMissingTokenInInitialize) {
   pump.join();
   transport.stop();
   EXPECT_EQ(handled.load(), 0);
+}
+
+TEST(IpcTransportTest, SlowReaderIsDisconnectedWithoutAffectingOtherConnections) {
+  namespace ipc = godot_autopilot::ipc_transport;
+  ipc::IpcTransport transport;
+  std::string error;
+  ASSERT_TRUE(transport.listen_tcp("127.0.0.1", 0, "slow-token", error))
+      << error;
+  std::atomic<bool> running{true};
+  std::atomic<std::uint64_t> slow_id{0};
+  std::atomic<std::uint64_t> fast_id{0};
+  std::atomic<int> fast_handled{0};
+  transport.set_line_handler([&](std::uint64_t connection_id,
+                                 const std::string &frame) {
+    if (frame.find("\"method\":\"slow\"") != std::string::npos) {
+      slow_id.store(connection_id);
+      return;
+    }
+    if (frame.find("\"method\":\"fast\"") != std::string::npos) {
+      fast_id.store(connection_id);
+      transport.queue_line(connection_id, "fast-ok");
+      fast_handled.fetch_add(1);
+      return;
+    }
+    const std::uint64_t known_slow = slow_id.load();
+    if (known_slow == 0) {
+      slow_id.store(connection_id);
+    } else if (fast_id.load() == 0) {
+      fast_id.store(connection_id);
+      transport.queue_line(connection_id, "fast-ok");
+      fast_handled.fetch_add(1);
+    }
+  });
+  std::thread pump([&]() {
+    while (running.load()) {
+      transport.pump();
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  });
+
+  const std::string init =
+      "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
+      "\"params\":{\"_meta\":{\"gda_token\":\"slow-token\"}}}";
+  const test_socket slow = connect_tcp(transport.port());
+  ASSERT_NE(slow, kInvalidTestSocket);
+  shrink_recv_buffer(slow);
+  const test_socket fast = connect_tcp(transport.port());
+  ASSERT_NE(fast, kInvalidTestSocket);
+  ASSERT_TRUE(send_all(slow, godot_autopilot::ipc_framing::encode_length_prefixed(init)));
+  const std::string fast_init =
+      "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"initialize\","
+      "\"params\":{\"_meta\":{\"gda_token\":\"slow-token\"}}}";
+  ASSERT_TRUE(send_all(fast, godot_autopilot::ipc_framing::encode_length_prefixed(fast_init)));
+  for (int attempt = 0; attempt < 200 && (slow_id.load() == 0 || fast_id.load() == 0);
+       ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  ASSERT_NE(slow_id.load(), 0u);
+  ASSERT_NE(fast_id.load(), 0u);
+  ASSERT_TRUE(send_all(slow, godot_autopilot::ipc_framing::encode_length_prefixed(
+                                "{\"id\":3,\"method\":\"slow\"}")));
+  ASSERT_TRUE(send_all(fast, godot_autopilot::ipc_framing::encode_length_prefixed(
+                                "{\"id\":4,\"method\":\"fast\"}")));
+  for (int attempt = 0; attempt < 200 && fast_handled.load() < 2; ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_GE(fast_handled.load(), 2);
+  EXPECT_EQ(recv_frame(fast), "fast-ok");
+
+  const std::string payload(256 * 1024, 'z');
+  const std::uint64_t closed_before = transport.stats().closed;
+  for (int batch = 0;
+       batch < 32 && transport.stats().closed == closed_before; ++batch) {
+    transport.queue_line(slow_id.load(), payload);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  for (int attempt = 0;
+       attempt < 200 && transport.stats().closed == closed_before; ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_GT(transport.stats().closed, closed_before);
+
+  transport.queue_line(fast_id.load(), "fast-after");
+  for (int attempt = 0; attempt < 200; ++attempt) {
+    const std::string frame = recv_frame(fast);
+    if (frame == "fast-after") break;
+  }
+
+  running.store(false);
+  pump.join();
+  close_test_socket(slow);
+  close_test_socket(fast);
+  transport.stop();
 }
