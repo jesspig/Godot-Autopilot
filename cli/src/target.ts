@@ -137,9 +137,7 @@ function resolved(
 export function resolveTarget(opts: TargetSelector, ctx: TargetContext): ResolvedTarget {
   assertSingleSelector(opts);
 
-  if (opts.portText !== undefined) {
-    return resolved(parseTargetPort(opts.portText), "cli", "port");
-  }
+  if (opts.portText !== undefined) rejectPortSelector();
 
   if (opts.id !== undefined) {
     const entry = ctx.findById(opts.id);
@@ -176,6 +174,14 @@ export function resolveTarget(opts: TargetSelector, ctx: TargetContext): Resolve
     ExitCode.Transport,
     `no running Godot Autopilot instance for ${projectPath}`,
     "open the editor with the plugin enabled, or run 'gda start' and then 'gda list' to confirm the instance.",
+  );
+}
+
+function rejectPortSelector(): never {
+  throw new CliError(
+    ExitCode.Usage,
+    "--port 不再支持；请使用 --id 或 --project",
+    "Use --id or --project to select a running instance.",
   );
 }
 
@@ -238,19 +244,6 @@ function nativeBySocket(socketText: string): ResolvedTarget {
   return pin({ ...result, ipcEndpoint: endpoint }, record?.instanceId);
 }
 
-function nativeByPort(port: number): ResolvedTarget {
-  const records = readPluginInstanceIndex().filter((record) => record.port === port || record.ipcEndpoint?.port === port);
-  const live = records.filter((record) => record.pid !== null && isAlive(record.pid));
-  rejectAmbiguous(`--port ${port}`, live.map((record) => ({
-    id: record.instanceId,
-    project: record.projectPath,
-    port: record.port ?? port,
-    pid: record.pid ?? 0,
-  })).filter((candidate) => candidate.id !== ""));
-  const record = findPluginRecordByPort(port);
-  return pin(resolved(port, "cli", "port", record), record?.instanceId);
-}
-
 export function resolveNativeTarget(opts: TargetSelector, ctx: TargetContext): ResolvedTarget {
   assertSingleSelector(opts);
 
@@ -266,7 +259,7 @@ export function resolveNativeTarget(opts: TargetSelector, ctx: TargetContext): R
 
   if (opts.socketText !== undefined) return nativeBySocket(opts.socketText);
 
-  if (opts.portText !== undefined) return nativeByPort(parseTargetPort(opts.portText));
+  if (opts.portText !== undefined) rejectPortSelector();
 
   const target = resolveTarget(opts, ctx);
   const usesProjectScope = opts.project !== undefined || target.chain === "plugin-index" ||

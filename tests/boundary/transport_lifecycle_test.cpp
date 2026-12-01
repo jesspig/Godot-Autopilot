@@ -1,7 +1,6 @@
 #include "core/command_queue.hpp"
 #include "core/server_context.hpp"
 #include "tools/base/dispatch.hpp"
-#include "core/transport/http_transport_ext.hpp"
 #include "core/transport/ipc_transport.hpp"
 #include "core/transport/ipc_waiters.hpp"
 #include "core/transport/port_recovery.hpp"
@@ -252,7 +251,6 @@ TEST(ServerContextRollbackTest, NativeBindFailureRollsBackAndAllowsRetry) {
   ScopedEnv host_env("GODOT_AUTOPILOT_HOST", "127.0.0.1");
   ScopedEnv port_env("GODOT_AUTOPILOT_PORT", "9527");
 
-  godot_autopilot::http_transport_instance().stop();
   godot_autopilot::ipc_transport::ipc_transport_instance().stop();
   godot_autopilot::dispatch::clear_handlers();
   godot_autopilot::clear_active_registry();
@@ -264,7 +262,6 @@ TEST(ServerContextRollbackTest, NativeBindFailureRollsBackAndAllowsRetry) {
   EXPECT_FALSE(context.is_running());
   EXPECT_NE(context.last_error().find("native control plane bind failed"),
             std::string::npos);
-  EXPECT_FALSE(godot_autopilot::http_transport_is_listening());
   EXPECT_FALSE(
       godot_autopilot::ipc_transport::ipc_transport_instance().is_listening());
   EXPECT_TRUE(godot_autopilot::get_active_registry()->all_any().empty());
@@ -272,7 +269,6 @@ TEST(ServerContextRollbackTest, NativeBindFailureRollsBackAndAllowsRetry) {
   EXPECT_FALSE(context.start());
   EXPECT_EQ(context.bind_calls(), 2);
   EXPECT_FALSE(context.is_running());
-  EXPECT_FALSE(godot_autopilot::http_transport_is_listening());
   EXPECT_FALSE(
       godot_autopilot::ipc_transport::ipc_transport_instance().is_listening());
   EXPECT_TRUE(godot_autopilot::get_active_registry()->all_any().empty());
@@ -386,120 +382,4 @@ TEST(TransportLifecycleTest, InflightReleaseIsExactlyOnce) {
   EXPECT_FALSE(claim());
   EXPECT_FALSE(claim());
   EXPECT_EQ(releases, 1u);
-}
-
-TEST(TransportLifecycleTest, ForcedAbandonIsBoundedAndReleasesBudget) {
-  godot_autopilot::http_transport_instance().stop();
-  auto started = std::make_shared<std::promise<void>>();
-  auto started_future = started->get_future().share();
-  auto release = std::make_shared<std::promise<void>>();
-  auto release_future = release->get_future().share();
-  ASSERT_TRUE(godot_autopilot::http_transport_test_park_worker(
-      1, [started, release_future](const godot_autopilot::HttpRequest &,
-                                   godot_autopilot::HttpResponse &) {
-        started->set_value();
-        release_future.wait();
-      }));
-  ASSERT_TRUE(wait_until([&] {
-    return started_future.wait_for(std::chrono::milliseconds(0)) ==
-           std::future_status::ready;
-  }));
-  ASSERT_EQ(godot_autopilot::http_transport_global_pending_count(), 1u);
-  const size_t baseline =
-      godot_autopilot::http_transport_force_abandoned_count();
-  godot_autopilot::http_transport_instance().stop();
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 1u);
-  const auto reap_start = std::chrono::steady_clock::now();
-  const size_t joined = godot_autopilot::http_transport_reap_parked_workers();
-  const int64_t reap_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(
-          std::chrono::steady_clock::now() - reap_start)
-          .count();
-  EXPECT_LT(reap_ms, 2500);
-  EXPECT_EQ(joined, 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_bytes(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_force_abandoned_count(),
-            baseline + 1);
-  const auto second_start = std::chrono::steady_clock::now();
-  EXPECT_EQ(godot_autopilot::http_transport_reap_parked_workers(), 0u);
-  const int64_t second_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(
-          std::chrono::steady_clock::now() - second_start)
-          .count();
-  EXPECT_LT(second_ms, 100);
-  release->set_value();
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_bytes(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_force_abandoned_count(),
-            baseline + 1);
-}
-
-TEST(TransportLifecycleTest, ForcedAbandonDoesNotDoubleReleaseOtherJobs) {
-  godot_autopilot::http_transport_instance().stop();
-  auto started = std::make_shared<std::promise<void>>();
-  auto started_future = started->get_future().share();
-  auto release = std::make_shared<std::promise<void>>();
-  auto release_future = release->get_future().share();
-  ASSERT_TRUE(godot_autopilot::http_transport_test_park_worker(
-      3, [started, release_future](const godot_autopilot::HttpRequest &,
-                                   godot_autopilot::HttpResponse &) {
-        started->set_value();
-        release_future.wait();
-      }));
-  ASSERT_TRUE(wait_until([&] {
-    return started_future.wait_for(std::chrono::milliseconds(0)) ==
-               std::future_status::ready &&
-           godot_autopilot::http_transport_global_pending_count() == 3u;
-  }));
-  ASSERT_EQ(godot_autopilot::http_transport_global_pending_count(), 3u);
-  const size_t baseline =
-      godot_autopilot::http_transport_force_abandoned_count();
-  godot_autopilot::http_transport_instance().stop();
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 3u);
-  EXPECT_EQ(godot_autopilot::http_transport_reap_parked_workers(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_bytes(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_force_abandoned_count(),
-            baseline + 1);
-  release->set_value();
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_bytes(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_force_abandoned_count(),
-            baseline + 1);
-}
-
-TEST(TransportLifecycleTest, GracefulStopStillJoinsWithinBudget) {
-  godot_autopilot::http_transport_instance().stop();
-  std::atomic<bool> handled{false};
-  ASSERT_TRUE(godot_autopilot::http_transport_test_park_worker(
-      1, [&](const godot_autopilot::HttpRequest &,
-             godot_autopilot::HttpResponse &response) {
-        response.body = "ok";
-        handled.store(true, std::memory_order_release);
-      }));
-  ASSERT_TRUE(wait_until(
-      [&] { return handled.load(std::memory_order_acquire); }));
-  const size_t baseline =
-      godot_autopilot::http_transport_force_abandoned_count();
-  godot_autopilot::http_transport_test_close_parked_channels();
-  const auto stop_start = std::chrono::steady_clock::now();
-  godot_autopilot::http_transport_instance().stop();
-  const int64_t stop_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(
-          std::chrono::steady_clock::now() - stop_start)
-          .count();
-  EXPECT_LT(stop_ms, 2500);
-  EXPECT_EQ(godot_autopilot::http_transport_force_abandoned_count(), baseline);
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_bytes(), 0u);
-  const auto reap_start = std::chrono::steady_clock::now();
-  EXPECT_EQ(godot_autopilot::http_transport_reap_parked_workers(), 0u);
-  const int64_t reap_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(
-          std::chrono::steady_clock::now() - reap_start)
-          .count();
-  EXPECT_LT(reap_ms, 100);
 }
