@@ -79,13 +79,13 @@ TEST(InstanceRegistryTest, RecordRoundTripsThroughJson) {
   InstanceRecord parsed;
   ASSERT_TRUE(godot_autopilot::record_from_json(doc, parsed));
   EXPECT_EQ(parsed.instance_id, original.instance_id);
-  EXPECT_EQ(parsed.port, original.port);
+  EXPECT_EQ(parsed.port, 0);
   EXPECT_EQ(parsed.pid, original.pid);
   EXPECT_EQ(parsed.project_path, original.project_path);
   EXPECT_EQ(parsed.gda_home, original.gda_home);
   EXPECT_EQ(parsed.started_at, original.started_at);
   EXPECT_EQ(parsed.version, original.version);
-  EXPECT_EQ(parsed.port_source, original.port_source);
+  EXPECT_EQ(parsed.port_source, "");
   EXPECT_EQ(parsed.endpoints.mcp.host, original.endpoints.mcp.host);
   EXPECT_EQ(parsed.endpoints.mcp.port, original.endpoints.mcp.port);
   EXPECT_EQ(parsed.endpoints.mcp.path, original.endpoints.mcp.path);
@@ -96,6 +96,19 @@ TEST(InstanceRegistryTest, RecordRoundTripsThroughJson) {
   EXPECT_EQ(parsed.endpoints.api.path, original.endpoints.api.path);
   EXPECT_EQ(parsed.endpoints.api.protocol, original.endpoints.api.protocol);
   EXPECT_EQ(parsed.endpoints.api.auth, original.endpoints.api.auth);
+}
+
+TEST(InstanceRegistryTest, SerializedRecordHasNoTopLevelPortFields) {
+  const godot_autopilot::util::JsonValue doc =
+      godot_autopilot::record_to_json(sample_record());
+  EXPECT_EQ(doc.Find("port"), nullptr);
+  EXPECT_EQ(doc.Find("port_source"), nullptr);
+  const godot_autopilot::util::JsonValue *endpoints = doc.Find("endpoints");
+  ASSERT_NE(endpoints, nullptr);
+  const godot_autopilot::util::JsonValue *ipc = endpoints->Find("ipc");
+  ASSERT_NE(ipc, nullptr);
+  EXPECT_NE(ipc->Find("host"), nullptr);
+  EXPECT_NE(ipc->Find("port"), nullptr);
 }
 
 TEST(InstanceRegistryTest, RecordRoundTripsThroughJsonText) {

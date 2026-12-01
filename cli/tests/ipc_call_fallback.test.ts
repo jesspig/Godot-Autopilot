@@ -109,7 +109,7 @@ describe("call 原生通道安全语义", () => {
     const output = captureOutput();
     let code: number = ExitCode.Success;
     try {
-      code = await runCall(["ping"], { portText: String(server.port) });
+      code = await runCall(["ping"], { id: "gda-test-native-" + String(server.port) });
     } finally {
       output.restore();
       await server.close();
@@ -120,3 +120,4 @@ describe("call 原生通道安全语义", () => {
     expect(output.stderr()).not.toContain("falling back");
   });
 });
+

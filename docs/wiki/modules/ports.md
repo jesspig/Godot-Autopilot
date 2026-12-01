@@ -31,7 +31,7 @@ resource:
 插件**只监听一个 TCP 端口**，该端口承载本机 HTTP 路由（`GDA_MCP_PATH`，Streamable HTTP / JSON-RPC / SSE）。0.3.2 起 REST `/api` 与 API token 已移除，端口只承载 CLI 连接与插件本机 IPC 通道。
 
 - 端点路径是常量，不可配置；端口是唯一可配项。
-- 所有 HTTP 请求经同一个自建 HTTP 传输层（[`src/core/transport/http_transport.cpp`](../../../src/core/transport/http_transport.cpp)）与同一把 `CommandQueue`。
+- IPC 请求经 `src/core/transport/ipc_transport.cpp` 与同一把 `CommandQueue`；自建 HTTP 传输层已删除。
 - 监听地址仍**只允许环回**（`127.0.0.1` / `::1`），非环回地址在 `ServerContext::start()` 被拒绝；见 [T0 安全边界与并发契约](../security_contract.md) §2。
 
 ## 端口解析优先级
@@ -191,7 +191,7 @@ CLI 的目标解析是一条**五级优先链**，每一级都记录来源（`so
 - **令牌**：每个实例启动时经 `api_token::generate_token()` 生成 32 字节随机值的十六进制令牌，只写实例索引 `endpoints.ipc.token`；空令牌时 `listen_unix()`/`listen_tcp()` 拒绝监听（消息 `IPC token is empty; refusing to listen`）。首帧必须是 `initialize` 且 `params._meta.gda_token` 经 `constant_time_equals()` 恒定时间比较匹配，否则返回 `-32001 IPC token rejected` 并关闭；令牌不可用时返回 `-32003 IPC token unavailable`。令牌不写日志、不写 trace。
 - **边界**：最大连接 8、在途请求 16、请求超时 60 秒、空闲 10 分钟关闭；超限返回 `-32003 too many in-flight IPC requests`。
 - **回退**：仅当请求**尚未发出**时，IPC 连接不可达才回退 HTTP，`--no-fallback` 可禁止回退；请求已写入 socket 后超时或断连不回退重发（结果未知）；`-32001`/`-32002` 认证失败在 auto 模式下也拒绝降级到无认证 HTTP（见 [T0 安全边界与并发契约](../security_contract.md) §3.4）。
-- **HTTP 写回上限**：每连接 outbox 上限 `max_outbox_bytes_per_connection = 1 MiB`（`src/core/transport/http_transport_ext.hpp`）；追加后超限则置 `close_after_write`/`dead` 并停止后续入列，避免响应无界堆积。
+- **IPC 写回上限**：每连接 outbox 上限 1 MiB（`src/core/transport/ipc_transport.hpp` 的 `kMaxIpcOutboxBytes`）；超限关闭连接，避免响应无界堆积。
 
 ## 已知限制
 
@@ -219,7 +219,7 @@ CLI 的目标解析是一条**五级优先链**，每一级都记录来源（`so
 
 ### 传输层工作线程的退出契约
 
-自建 HTTP 传输层为每个连接开一个工作线程（见 [`src/core/transport/http_transport.cpp`](../../../src/core/transport/http_transport.cpp)）。线程退出契约由 [`src/core/transport/transport_lifecycle.hpp`](../../../src/core/transport/transport_lifecycle.hpp) 的纯逻辑判定：
+线程退出契约由 [`src/core/transport/transport_lifecycle.hpp`](../../../src/core/transport/transport_lifecycle.hpp) 的纯逻辑判定（HTTP 传输层已删除）：
 
 - **停止标志**：连接通道的 `closed` 置位后，工作线程不再取新任务，取到任务也直接丢弃退出。
 - **等待预算**：正常停止按 `GDA_RESPONSE_GRACE_MS`（2 秒）有界等待；超时未结束的任务线程被**挂起**（移入堆上容器暂不 join）。

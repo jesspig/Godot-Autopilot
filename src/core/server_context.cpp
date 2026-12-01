@@ -38,6 +38,7 @@
 #include "core/storage/storage_paths.hpp"
 #include "core/storage/instance_guard.hpp"
 #include "core/storage/instance_registry.hpp"
+#include "core/transport/port_recovery.hpp"
 #include "util/api_host_context.hpp"
 
 namespace godot_autopilot {
@@ -697,6 +698,8 @@ bool ServerContext::start() {
     if (!InstanceGuard::multi_instance_allowed()) {
       cleanup_stale_instance_records();
     }
+    port_recovery::cleanup_stale_for_start(util::api_host_project_root(),
+                                           util::api_host_process_id());
     write_instance_record();
 
     running_ = true;
@@ -770,7 +773,6 @@ void ServerContext::write_instance_record() {
   record.instance_id = "gda-" + ProjectStore::project_path_hash(project_path) +
                         "-" + std::to_string(pid) + "-" +
                         std::to_string(started_at);
-  record.port = port_;
   record.pid = pid;
   record.project_path = project_path;
   if (ipc_transport::ipc_transport_instance().is_listening()) {
@@ -789,11 +791,10 @@ void ServerContext::write_instance_record() {
   record.gda_home = HomeResolver::gda_home();
   record.started_at = started_at;
   record.version = GDA_VERSION;
-  record.port_source = port_source_name(port_assignment_.source);
   if (!InstanceRegistry::write(record)) {
     LogSystem::instance().log(LogLevel::Error, LogCategory::System,
-                              "Instance registry write failed for port " +
-                                  std::to_string(port_));
+                              "Instance registry write failed for instance " +
+                                  record.instance_id);
     return;
   }
   instance_id_ = record.instance_id;

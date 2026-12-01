@@ -19,7 +19,7 @@ resource: tests/
 
 测试由根 `CMakeLists.txt` 的 `GDA_ENABLE_TESTS` 引入（`CMakeLists.txt:100`）。该开关固化在 `CMakePresets.json` 的 `base-debug`/`base-release` 基座（cacheVariables 默认 `ON`），经 `inherits` 下发给全部 4 个可执行 configure 预设（`debug`/`debug-portable`/`release`/`release-portable`）：重建 `build/` 后重新配置（`bun run gda-dev-tools build` 或 `cmake --preset debug`）自动恢复测试目标，无需手动传参；裸 `cmake`（不带 preset）配置仍默认 OFF。
 
-**三层 + 守卫与脚本项**（全部零引擎、零 Godot 进程；当前源码静态核算 **1364 = 888 + 355 + 100 + 22 + 2 + 17（gcp_contract）**，复算命令见「数值核算总表」；本任务未运行 ctest）：
+**三层 + 守卫与脚本项**（全部零引擎、零 Godot 进程；当前源码静态核算 **1328 = 851 + 355 + 100 + 24 + 2 + 17（gcp_contract + guard 含新增）**，复算命令见「数值核算总表」；本任务未运行 ctest）：
 
 | 层 | ctest 载体 | 数量 | 标签 | 判定方式 | 验证对象 |
 |---|---|---|---|---|---|
@@ -124,8 +124,6 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 | `gdscript_autoload_hint_test.cpp` | 6 | GDScript 编译错误的 autoload 名提示：命中已注册 autoload、非 autoload/其他错误不提示、重复名去重、裸标识符匹配、空输入不提示 |
 | `gdscript_wrap_test.cpp` | 29 | GDScript 包装层纯逻辑（`src/util/gdscript_wrap.hpp`）：裸语句包装（多行/注释与 `extends` 剥离/tab 缩进保持/混用缩进拒绝/顶层函数定义拒绝）、单表达式自动 return 与入口名、`wrap_whole_script` 入口校验、`map_error_line_numbers` 偏移映射与多命中、`strip_extends_lines` 行数保持 |
 | `godot_transport_pending_test.cpp` | 13 | Godot 传输 pending 键纯逻辑（`src/core/godot_transport.{hpp,cpp}`）：复合键区分连接与请求 id、同输入键稳定（幂等）、int 与 string 请求 id 前后缀区分不串扰 |
-| `http_stream_registry_test.cpp` | 3 | HTTP 流式注册表纯逻辑（`src/core/http_stream_registry.{hpp,cpp}`）：Sink 帧数超上限拒绝写入、close 后不再接收帧、多连接广播的拒绝计数 |
-| `http_transport_test.cpp` | 46 | 自建 HTTP 传输纯逻辑（`src/core/http_transport.{hpp,cpp}` + `http_parse.hpp`）：请求行/头块解析上限、查询串解析、`Content-Length` 与请求体上限（4 MiB → 413）、路由表匹配、百分号解码；传输轮转公平性与流式收口用例 |
 | `inline_resource_json_test.cpp` | 12 | 资源属性内联描述解析：`{"type": ..., "properties": {...}}` 一步创建 `[sub_resource]` 的解析/校验与错误路径 |
 | `input_key_parse_test.cpp` | 7 | 键名解析（`input_key_parse`）：标点映射 ASCII 键码、空格/波浪号原样、字母数字与命名键、F1–F12 解析与越界拒绝、Ctrl-主键组合、未知命名键返回 None |
 | `input_key_unification_test.cpp` | 4 | 键名口径统一：解析器共用同一权威表、函数键用权威裸名表、裸函数名不进通用解析器、未知与畸形名解析为 None |
@@ -171,7 +169,7 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 | **合计** | **734** | |
 
 
-**链接来源**（`tests/CMakeLists.txt` 的 `GDA_UNIT_BUSINESS_SOURCES`，由 `cmake/sources/` 清单聚合：`gda_unit_sources.cmake` 30 业务源（含 `tests/support/config_loader.cpp` 与 `tests/support/tool_catalog_baseline.cpp`）+ 4 个测试本体 + 1 组 `GDA_TOOLS_OPS_SOURCES` glob；`api_unit_transport.cmake` 10 业务源 + 5 测试本体；`api_unit_contract.cmake` 2 测试本体；`api_unit_storage.cmake` 2 业务源 + 2 测试本体；`api_unit_instance_guard.cmake` 1 业务源 + 1 测试本体；`api_unit_cli.cmake` / `api_unit_docs.cmake` 无登记项。合计显式业务源 43 + 1 组 glob、测试本体 14）：`src/core/`：`log_system`、`log_persist`、`resource_registry`、`scene_dirty_tracker`、`export_guard`、`editor_readiness`、`editor_coords`、`trace_recorder`、`monitor`、`gda_home`、`project_store`、`instance_registry`、`storage_paths`、`legacy_store`、`instance_guard`；`src/util/`：`bm25_index`、`error_util`、`readback_util`、`scene_verify`、`variant_json`、`skill_gen`、`skill_content_generated`（构建期嵌入薄胶水）；`src/tools/`：`tool_catalog`、`schema_builder`、`register_all`、`dispatch`、`debugger_access`、`editor_ui_actions`、`tool_args`、`tool_pipeline`、`tool_invoke`；传输面 `src/core/port_resolver`、`http_route_table`、`http_stream_registry`、`godot_transport`、`mcp_http_shim`、`api_token`、`ipc_endpoint`、`ipc_transport`、`ipc_framing`；`src/resources/resource_error_mapping`；`src/tools/domains/*/*_ops.cpp`（glob，`register_all.cpp` 引用全部 `handle_xxx` 符号故必须链接）。`gdscript_wrap`/`ready_policy` 等 header-only 头由对应测试直接 include，无需源登记。
+**链接来源**（`tests/CMakeLists.txt` 的 `GDA_UNIT_BUSINESS_SOURCES`，由 `cmake/sources/` 清单聚合：`gda_unit_sources.cmake` 30 业务源（含 `tests/support/config_loader.cpp` 与 `tests/support/tool_catalog_baseline.cpp`）+ 4 个测试本体 + 1 组 `GDA_TOOLS_OPS_SOURCES` glob；`api_unit_transport.cmake` 10 业务源 + 5 测试本体；`api_unit_contract.cmake` 2 测试本体；`api_unit_storage.cmake` 2 业务源 + 2 测试本体；`api_unit_instance_guard.cmake` 1 业务源 + 1 测试本体；`api_unit_cli.cmake` / `api_unit_docs.cmake` 无登记项。合计显式业务源 43 + 1 组 glob、测试本体 14）：`src/core/`：`log_system`、`log_persist`、`resource_registry`、`scene_dirty_tracker`、`export_guard`、`editor_readiness`、`editor_coords`、`trace_recorder`、`monitor`、`gda_home`、`project_store`、`instance_registry`、`storage_paths`、`legacy_store`、`instance_guard`；`src/util/`：`bm25_index`、`error_util`、`readback_util`、`scene_verify`、`variant_json`、`skill_gen`、`skill_content_generated`（构建期嵌入薄胶水）；`src/tools/`：`tool_catalog`、`schema_builder`、`register_all`、`dispatch`、`debugger_access`、`editor_ui_actions`、`tool_args`、`tool_pipeline`、`tool_invoke`；传输面 `src/core/port_resolver`、`godot_transport`、`mcp_http_shim`、`api_token`、`ipc_endpoint`、`ipc_transport`、`ipc_framing`；`src/resources/resource_error_mapping`；`src/tools/domains/*/*_ops.cpp`（glob，`register_all.cpp` 引用全部 `handle_xxx` 符号故必须链接）。`gdscript_wrap`/`ready_policy` 等 header-only 头由对应测试直接 include，无需源登记。
 
 **约束**：单元测试禁止调用任何已注册工具 handler（无引擎时 godot-cpp 接口指针为 nullptr 会崩溃；handler 契约由集成层在受控边界内覆盖）。`register_all_test` 仅测注册/分发/未知工具错误路径。`SchemaStatisticsBaseline`（`register_all_test.cpp`）为运行时统计：`tests/support/tool_catalog_baseline.cpp` 读取 `tests/data/tool_catalog_baseline.json` 的 `catalog_total`、`schema_non_empty`、`schema_empty`，测试源码不硬编码计数；工具集变化时用 `bun run gda-dev-tools audit-tools --baseline` 更新 JSON。`sanitize_policy.cpp` 未列入单元与边界业务源——`enabled()`/`set_enabled()` 为 header 内联原子缓存（单元测试经 `TraceRecorder::sanitize_args(text, bool)` 直接传参断言脱敏口径），`initialize()` 仅入口调用、不参与单元测试链接。`monitor.cpp` 显式列入单元与边界业务源（`monitor_test` 覆盖）；`monitor_env.cpp` 仅主线程调用、`perf_sampler.cpp` 依赖引擎 tick，二者不进单元测试。
 
@@ -349,12 +347,11 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 | CLI TS 单测 | 68 个测试文件（数量由命令输出复核）；通过/跳过项以实测输出为准 | `bun test cli/tests`；文件数：`Get-ChildItem cli/tests -File \| Where-Object {$_.Name -like "*.test.ts" -or $_.Name -like "*_test.ts"} \| Measure-Object` | 一致 |
 | 技能卡 | 24 文件（1 张入口卡 SKILL.md + 23 篇 references，含 8 个 recipe） | PowerShell：`Get-ChildItem skills -Recurse -File -Filter *.md \| Measure-Object`；目录数：`Get-ChildItem skills -Directory \| Measure-Object` | 一致 |
 | MCP skills 资源 | 12（1 目录 + 1 技能 + 10 文件） | `register_skill_resources` 按 `skills/` 内嵌文件动态注册 | 一致 |
-| add_library 源文件 | 116 个 `.cpp` | `Get-ChildItem src -Recurse -File -Filter *.cpp \| Measure-Object`；`bun tests/guard/source_manifest_guard.ts` 复核 plugin sources 与磁盘一致；根 `CMakeLists.txt` 另直列 `image_ops.cpp` / `mesh_ops.cpp` | 一致 |
+| add_library 源文件 | 113 个 `.cpp` | `Get-ChildItem src -Recurse -File -Filter *.cpp \| Measure-Object`；`bun tests/guard/source_manifest_guard.ts` 复核 plugin sources 与磁盘一致；根 `CMakeLists.txt` 另直列 `image_ops.cpp` / `mesh_ops.cpp` | 一致 |
 | 传输探针 | 1 个构建目标（`gda_mcp_transport_probe`），非 ctest、不计入 1364 | `cmake/sources/api_probe.cmake`；诊断工具，验收阶段按需执行 | 一致 |
 | 客户端配置 | 0（0.3.2 已移除） | `client_config_gen` 已删除；CLI-only，连接由 `gda status --format json` 的连接记录确认，不再生成客户端配置 | 已移除 |
 | 端口 | `GDA_DEFAULT_PORT = 9527` 常量仍在；首次在 20000–29999 随机分配并持久化，探测上限 256 | `Select-String -Path src/core/config.hpp -Pattern "GDA_DEFAULT_PORT|GDA_PORT_CANDIDATE_BASE|GDA_PORT_CANDIDATE_LIMIT|GDA_PORT_PROBE_LIMIT"`；候选序列见 `src/core/transport/port_resolver.cpp`；现行源码无 `GDA_CONTROL_PORT_*` / `GDA_PRIVATE_PORT_*` 常量 | 一致 |
 | REST 端点数 | 0（0.3.2 已移除） | `api_surface` / `api_endpoints` / `api_server` / `api_server_routes` / `api_auth` / `api_envelope` 编译单元已删除，全仓无调用点 | 已移除 |
-| 请求体上限 | 4 MiB | `src/core/transport/http_parse.hpp` 的 `kMaxBodyBytes`（超限由传输层直接 413） | 一致 |
 | 授权档位与能力名 | 0（0.3.2 已移除授权门） | `authorization.hpp` 与 `GODOT_AUTOPILOT_ALLOW` 已删除；高风险工具改由 `confirm=true` 控制 | 已移除 |
 | 破坏类档位 | 7 个声明者 + 4 档判据；高风险四类合计 27（Destructive 7 + Process 7 + CodeExecute 6 + GameRuntime 7） | `src/tools/base/side_effect_policy.hpp` 的 `kTierCriteria` 四档判据与边界规则、`kDestructiveExemptions` 3 条豁免白名单（每条带理由）；声明 `destructive` 的工具 7 个（`delete_scene_node` / `delete_display_window` / `remove_animation` / `remove_animation_track` / `remove_audio_bus_effect` / `remove_debug_custom_monitor` / `free_render_rid`）；0.3.2 起判据保留但不再驱动授权门，高风险工具由 `confirm` 控制；单元测试 `destructive_tier_guard_test`（15 项）防漂移 | 判据保留 |
 | 授权模式 | 0（0.3.2 已移除） | `AuthMode` / `GODOT_AUTOPILOT_AUTH_MODE` 已删除 | 已移除 |

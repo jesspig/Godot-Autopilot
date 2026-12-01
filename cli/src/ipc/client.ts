@@ -29,8 +29,22 @@ function endpointLabel(endpoint: IpcEndpoint): string {
   return `socket ${endpoint.path ?? ""}`;
 }
 
+function assertLoopbackEndpoint(endpoint: IpcEndpoint): void {
+  if (endpoint.kind !== "tcp") return;
+  const host = (endpoint.host ?? "127.0.0.1").trim();
+  const loopback = host === "" || host === "127.0.0.1" || host === "localhost" ||
+    host === "::1" || host === "[::1]";
+  if (!loopback) {
+    throw new CliError(
+      ExitCode.Transport,
+      "refusing non-loopback IPC endpoint " + endpointLabel(endpoint) + "; only local instances are allowed.",
+    );
+  }
+}
+
 function connectOptions(endpoint: IpcEndpoint): net.NetConnectOpts {
   if (endpoint.kind === "tcp") {
+    assertLoopbackEndpoint(endpoint);
     return { host: endpoint.host ?? "127.0.0.1", port: endpoint.port ?? 0 };
   }
   if (endpoint.kind === "pipe") {
@@ -76,13 +90,13 @@ function mapSocketError(error: NodeJS.ErrnoException, endpoint: IpcEndpoint): Cl
       return new CliError(
         ExitCode.Transport,
         `the IPC endpoint does not exist${suffix}; the editor may be closed or the plugin did not bind the channel.`,
-        "Retry with --port or check that the editor is running with the plugin enabled.",
+        "Retry with --id or --project, or check that the editor is running with the plugin enabled.",
       );
     case "ECONNREFUSED":
       return new CliError(
         ExitCode.Transport,
         `the IPC endpoint refused the connection${suffix}; the editor may be shutting down.`,
-        "Retry after confirming the instance is still running with --port."
+        "Retry after confirming the instance is still running with --id."
       );
     case "EACCES":
       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);

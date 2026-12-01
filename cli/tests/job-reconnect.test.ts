@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { registerNativeServer, unregisterNativeServer } from "./support/native-ipc";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -76,8 +77,10 @@ async function serveNative(
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const boundPort = (server.address() as net.AddressInfo).port;
+  registerNativeServer(boundPort);
   return {
-    port: (server.address() as net.AddressInfo).port,
+    port: boundPort,
     requests,
     get closes() { return closes; },
     close: async () => {
@@ -131,7 +134,7 @@ async function captureRun(fn: () => Promise<number>): Promise<{ code: number; st
 
 const TASK = (taskId: string): unknown => ({
   task_id: taskId,
-  instance_id: "t10-reconnect",
+  instance_id: `gda-test-native-${native!.port}`,
   generation: 3,
   state: "succeeded",
   progress: 100,
@@ -178,7 +181,7 @@ async function withNative(
 ): Promise<GlobalOptions> {
   native = await serveNative(handler);
   writePluginIndex(tmp, native.port, "t10-reconnect");
-  return { portText: String(native.port) } as unknown as GlobalOptions;
+  return { id: "gda-test-native-" + String(native.port) } as unknown as GlobalOptions;
 }
 
 describe("T-10 断线重连与过期", () => {

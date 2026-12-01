@@ -7,7 +7,6 @@
 
 #include "core/error_watermark.hpp"
 #include "core/observability/trace_recorder.hpp"
-#include "core/transport/http_transport_ext.hpp"
 
 namespace {
 
@@ -21,14 +20,6 @@ godot_autopilot::util::JsonValue parse(const std::string &text) {
 }
 
 } // namespace
-
-TEST(CodeQualityA3Test, OutboxAppendRespectsCap) {
-  EXPECT_TRUE(godot_autopilot::http_outbox_can_append(0, 100, 100));
-  EXPECT_TRUE(godot_autopilot::http_outbox_can_append(40, 60, 100));
-  EXPECT_FALSE(godot_autopilot::http_outbox_can_append(41, 60, 100));
-  EXPECT_FALSE(godot_autopilot::http_outbox_can_append(0, 101, 100));
-  EXPECT_TRUE(godot_autopilot::http_outbox_can_append(0, 0, 0));
-}
 
 TEST(CodeQualityA5Test, CountsTopLevelStringError) {
   EXPECT_EQ(count_response_errors(parse(R"({"error":"boom"})")), 1);

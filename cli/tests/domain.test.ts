@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { registerNativeServer, unregisterNativeServer } from "./support/native-ipc";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -43,7 +44,7 @@ async function serveNative(handler: (request: Record<string, unknown>) => Native
         const request = JSON.parse(text) as Record<string, unknown>;
         requests.push(request);
         const answer = handler(request) ?? {};
-        const params = Array.isArray(request.params) ? request.params as Array<{ key: string; value: string }> : [];
+        const params = Array.isArray(request?.params) ? request.params as Array<{ key: string; value: string }> : [];
         const fromRequest = (key: string): string => params.find((entry) => entry.key === key)?.value ?? "";
         const body = Buffer.from(JSON.stringify({
           v: 1,
@@ -65,8 +66,10 @@ async function serveNative(handler: (request: Record<string, unknown>) => Native
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const boundPort = (server.address() as net.AddressInfo).port;
+  registerNativeServer(boundPort);
   return {
-    port: (server.address() as net.AddressInfo).port,
+    port: boundPort,
     requests,
     close: async () => {
       for (const socket of sockets) socket.destroy();
@@ -80,7 +83,7 @@ function writePluginIndex(tmp: string, port: number): void {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
     instances: [{
-      instance_id: "native-domain",
+      instance_id: `gda-test-native-${port}`,
       port,
       pid: process.pid,
       project_path: path.join(tmp, "proj"),
@@ -163,7 +166,7 @@ afterEach(async () => {
 async function withNative(handler: (request: Record<string, unknown>) => NativeResponse) {
   native = await serveNative(handler);
   writePluginIndex(tmp, native.port);
-  return { port: native.port, opts: { portText: String(native.port) } as GlobalOptions, requests: native.requests };
+  return { port: native.port, opts: { id: "gda-test-native-" + String(native.port) } as GlobalOptions, requests: native.requests };
 }
 
 async function spawnCli(args: string[], home: string): Promise<{ status: number | null; stdout: string }> {
@@ -363,7 +366,7 @@ describe("T-09 领域命令映射", () => {
   test("CLI 端到端: gda scene tree 经领域路由到原生 call.start", async () => {
     const ctx = await withNative(() => ({ result: invocation({ ok: true }) }));
     const result = await spawnCli(
-      ["scene", "tree", "--port", String(ctx.port)], tmp,
+      ["scene", "tree", "--id", "gda-test-native-" + String(ctx.port)], tmp,
     );
     expect(result.status).toBe(ExitCode.Success);
     expect(JSON.parse(result.stdout).data.tool).toBe("get_scene_tree");
@@ -374,7 +377,7 @@ describe("T-09 领域命令映射", () => {
   test("CLI 端到端: gda tool call 可达未提升工具", async () => {
     const ctx = await withNative(() => ({ result: invocation({ ok: true }) }));
     const result = await spawnCli(
-      ["tool", "call", "physics_query", "--args", '{"action":"ray"}', "--port", String(ctx.port)], tmp,
+      ["tool", "call", "physics_query", "--args", '{"action":"ray"}', "--id", "gda-test-native-" + String(ctx.port)], tmp,
     );
     expect(result.status).toBe(ExitCode.Success);
     const params = gcpParams(ctx.requests.find((request) => request.method === "call.start")!);
@@ -385,7 +388,7 @@ describe("T-09 领域命令映射", () => {
   test("CLI 端到端: 高危命令缺 --confirm 时不建立原生连接", async () => {
     const ctx = await withNative(() => ({ result: invocation({ ok: true }) }));
     const result = spawnSync(process.execPath, [
-      "cli/bin/gda.ts", "game", "eval", "--source", "return 1", "--port", String(ctx.port),
+      "cli/bin/gda.ts", "game", "eval", "--source", "return 1", "--id", "gda-test-native-" + String(ctx.port),
     ], {
       cwd: path.resolve(import.meta.dir, "..", ".."),
       env: { ...process.env, GODOT_AUTOPILOT_CLI_HOME: tmp, GODOT_AUTOPILOT_HOME: tmp },

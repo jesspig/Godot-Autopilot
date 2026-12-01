@@ -279,7 +279,7 @@ describe("ipc session and socket channel", () => {
     const port = await unusedPort();
     let caught: unknown;
     try {
-      await runCall(["ping"], { portText: String(port) } as unknown as GlobalOptions);
+      await runCall(["ping"], { id: "gda-test-native-" + String(port) } as unknown as GlobalOptions);
     } catch (error) {
       caught = error;
     }
