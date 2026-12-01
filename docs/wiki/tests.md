@@ -19,7 +19,7 @@ resource: tests/
 
 测试由根 `CMakeLists.txt` 的 `GDA_ENABLE_TESTS` 引入（`CMakeLists.txt:100`）。该开关固化在 `CMakePresets.json` 的 `base-debug`/`base-release` 基座（cacheVariables 默认 `ON`），经 `inherits` 下发给全部 4 个可执行 configure 预设（`debug`/`debug-portable`/`release`/`release-portable`）：重建 `build/` 后重新配置（`bun run gda-dev-tools build` 或 `cmake --preset debug`）自动恢复测试目标，无需手动传参；裸 `cmake`（不带 preset）配置仍默认 OFF。
 
-**三层 + 守卫与脚本项**（全部零引擎、零 Godot 进程；当前源码静态核算 **1323 = 846 + 355 + 100 + 24 + 2 + 17（gcp_contract + guard 含新增）**，复算命令见「数值核算总表」；本任务未运行 ctest）：
+**三层 + 守卫与脚本项**（全部零引擎、零 Godot 进程；当前源码静态核算 **1328 = 851 + 355 + 100 + 24 + 2 + 17（gcp_contract + guard 含新增）**，复算命令见「数值核算总表」；本任务未运行 ctest）：
 
 | 层 | ctest 载体 | 数量 | 标签 | 判定方式 | 验证对象 |
 |---|---|---|---|---|---|

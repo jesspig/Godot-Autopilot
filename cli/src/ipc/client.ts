@@ -29,8 +29,22 @@ function endpointLabel(endpoint: IpcEndpoint): string {
   return `socket ${endpoint.path ?? ""}`;
 }
 
+function assertLoopbackEndpoint(endpoint: IpcEndpoint): void {
+  if (endpoint.kind !== "tcp") return;
+  const host = (endpoint.host ?? "127.0.0.1").trim();
+  const loopback = host === "" || host === "127.0.0.1" || host === "localhost" ||
+    host === "::1" || host === "[::1]";
+  if (!loopback) {
+    throw new CliError(
+      ExitCode.Transport,
+      "refusing non-loopback IPC endpoint " + endpointLabel(endpoint) + "; only local instances are allowed.",
+    );
+  }
+}
+
 function connectOptions(endpoint: IpcEndpoint): net.NetConnectOpts {
   if (endpoint.kind === "tcp") {
+    assertLoopbackEndpoint(endpoint);
     return { host: endpoint.host ?? "127.0.0.1", port: endpoint.port ?? 0 };
   }
   if (endpoint.kind === "pipe") {
