@@ -660,10 +660,23 @@ DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
                   "no pending confirmation", DispatchState::validation_failed);
     }
     const InvocationRequest original = found->second.request;
-    const InvocationResult outcome =
-        service_.invocation().confirm(request_id, original, original.params);
-    if (!(outcome.status == gcp::Status::error &&
-          outcome.error == gcp::ErrorCode::export_in_progress)) {
+    const std::string nonce =
+        string_param(request.params, "nonce", std::string());
+    gcp::Params confirmed;
+    for (const gcp::Param &param : request.params) {
+      if (param.key == "request_id" || param.key == "nonce" ||
+          param.key == "confirm") {
+        continue;
+      }
+      confirmed.push_back(param);
+    }
+    const InvocationResult outcome = service_.invocation().confirm(
+        request_id, original, confirmed, nonce);
+    const bool retryable_error =
+        outcome.status == gcp::Status::error &&
+        (outcome.error == gcp::ErrorCode::export_in_progress ||
+         outcome.error == gcp::ErrorCode::confirmation_required);
+    if (!retryable_error) {
       originals_.erase(found);
     }
     if (outcome.status == gcp::Status::error) {

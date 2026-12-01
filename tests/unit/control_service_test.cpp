@@ -120,8 +120,8 @@ TEST(ControlServiceTest, CatalogHighRiskToolRequiresConfirmationAndDispatches) {
   EXPECT_TRUE(service.confirmation().has_pending("r1"));
   EXPECT_EQ(sink.calls, 0);
 
-  const InvocationResult accepted =
-      service.invocation().confirm("r1", request, request.params);
+  const InvocationResult accepted = service.invocation().confirm(
+      "r1", request, request.params, challenged.confirmation.nonce);
   EXPECT_EQ(accepted.status, gcp::Status::ok);
   EXPECT_EQ(sink.calls, 1);
   EXPECT_EQ(sink.last.tool, "project.open");
@@ -147,21 +147,21 @@ TEST(ControlServiceTest, ConfirmRejectsWhileExportingWithoutConsumingChallenge) 
 
   const InvocationRequest request =
       fixture::make_request("r1", "project.open");
-  ASSERT_EQ(service.invocation().invoke(request).status,
-            gcp::Status::needs_confirmation);
+  const InvocationResult challenged = service.invocation().invoke(request);
+  ASSERT_EQ(challenged.status, gcp::Status::needs_confirmation);
 
   godot_autopilot::ExportState export_state;
   {
     godot_autopilot::ExportState::Scope scope(export_state);
-    const InvocationResult blocked =
-        service.invocation().confirm("r1", request, request.params);
+    const InvocationResult blocked = service.invocation().confirm(
+        "r1", request, request.params, challenged.confirmation.nonce);
     EXPECT_EQ(blocked.status, gcp::Status::error);
     EXPECT_EQ(blocked.error, gcp::ErrorCode::export_in_progress);
     EXPECT_TRUE(service.confirmation().has_pending("r1"));
     EXPECT_EQ(sink.calls, 0);
   }
-  const InvocationResult accepted =
-      service.invocation().confirm("r1", request, request.params);
+  const InvocationResult accepted = service.invocation().confirm(
+      "r1", request, request.params, challenged.confirmation.nonce);
   EXPECT_EQ(accepted.status, gcp::Status::ok);
   EXPECT_EQ(sink.calls, 1);
 }

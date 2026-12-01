@@ -635,10 +635,13 @@ export async function nativeCallConfirm(
   endpoint: IpcEndpoint,
   instanceId: string,
   requestId: string,
+  nonce: string,
+  args: Record<string, unknown> = {},
   options: NativeCallOptions = {},
 ): Promise<NativeCallOutcome> {
   const response = await nativeRequest(
-    endpoint, "call.confirm", { confirm: "true", request_id: requestId },
+    endpoint, "call.confirm",
+    { ...encodeCallParams(args), confirm: "true", request_id: requestId, nonce },
     instanceId, options.timeoutMs,
   );
   return callOutcome(response, requestId);
@@ -677,7 +680,18 @@ export async function nativeToolInvoke(
 ): Promise<NativeCallOutcome> {
   const started = await nativeCallStart(endpoint, instanceId, tool, args, options);
   if (started.status === "needs_confirmation" && options.confirm === true) {
-    return nativeCallConfirm(endpoint, instanceId, started.request_id, options);
+    const nonce = started.challenge?.nonce ?? "";
+    if (nonce === "") {
+      return {
+        ...started,
+        ok: false,
+        error_message: "confirmation challenge is missing a nonce.",
+      };
+    }
+    return nativeCallConfirm(
+      endpoint, instanceId, started.request_id, nonce, { tool, ...args },
+      options,
+    );
   }
   if (started.status !== "pending" || started.task_id === "") {
     return started;

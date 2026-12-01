@@ -22,6 +22,7 @@ const std::vector<ErrorEntry> &error_entries() {
       {ErrorCode::confirmation_required, 13, "confirmation_required"},
       {ErrorCode::task_not_found, 14, "task_not_found"},
       {ErrorCode::backpressure_exceeded, 15, "backpressure_exceeded"},
+      {ErrorCode::digest_mismatch, 16, "digest_mismatch"},
   };
   return entries;
 }
@@ -312,8 +313,10 @@ bool challenge_fresh(const Challenge &challenge, std::int64_t now_ms) {
   return (now_ms - challenge.issued_at_ms) < challenge.ttl_ms;
 }
 
-bool challenge_matches(const Challenge &challenge, const Params &params) {
-  return !challenge.param_digest.empty() &&
+bool challenge_matches(const Challenge &challenge, const Params &params,
+                       const std::string &nonce) {
+  return !challenge.param_digest.empty() && !challenge.nonce.empty() &&
+         challenge.nonce == nonce &&
          challenge.param_digest == param_digest(params);
 }
 
@@ -444,8 +447,9 @@ std::vector<std::string> validate_envelope(const GcpEnvelope &envelope) {
       }
       if (envelope.status == Status::needs_confirmation &&
           (envelope.confirmation.ttl_ms <= 0 ||
-           envelope.confirmation.param_digest.empty())) {
-        violations.push_back("confirmation response needs challenge");
+           envelope.confirmation.param_digest.empty() ||
+           envelope.confirmation.nonce.empty())) {
+        violations.push_back("confirmation response needs challenge with nonce");
       }
       break;
     case Kind::event:
