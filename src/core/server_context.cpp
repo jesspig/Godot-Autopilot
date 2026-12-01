@@ -52,6 +52,19 @@ bool is_loopback_host(std::string_view host) {
 
 ServerContext *g_server_context_instance = nullptr;
 
+void cleanup_stale_instance_records() {
+  const int current_pid = util::api_host_process_id();
+  for (const InstanceRecord &record : InstanceRegistry::list_all()) {
+    if (record.pid == current_pid || record.instance_id.empty()) {
+      continue;
+    }
+    if (process_is_alive(record.pid)) {
+      continue;
+    }
+    InstanceRegistry::remove(record.instance_id);
+  }
+}
+
 int64_t now_epoch_ms() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
              std::chrono::system_clock::now().time_since_epoch())
@@ -637,6 +650,7 @@ bool ServerContext::start() {
             return;
           }
           if (method == "tasks/get") {
+            gcp_control_->jobs().expire(now_epoch_ms());
             const JsonValue *task_id = parsed.params.Find("taskId");
             const std::string id = task_id != nullptr && task_id->IsString()
                                        ? task_id->GetString()
@@ -680,9 +694,13 @@ bool ServerContext::start() {
     register_tools();
     populate_gcp_catalog(*catalog_, gcp_control_->catalog());
 
+    if (!InstanceGuard::multi_instance_allowed()) {
+      cleanup_stale_instance_records();
+    }
+    write_instance_record();
+
     running_ = true;
     instance_started_ = true;
-    write_instance_record();
     if (gcp_dispatcher_ != nullptr && !instance_id_.empty()) {
       gcp_instance_id_ = instance_id_;
       gcp_dispatcher_->set_instance_id(instance_id_);

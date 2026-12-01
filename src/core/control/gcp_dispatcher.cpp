@@ -634,6 +634,7 @@ DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
   }
 
   if (method == "call.get" || method == "task.get") {
+    service_.jobs().expire(wall_clock_ms());
     const std::string task_id =
         string_param(request.params, "task_id", std::string());
     if (task_id.empty()) {
@@ -676,6 +677,7 @@ DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
   }
 
   if (method == "task.list") {
+    service_.jobs().expire(wall_clock_ms());
     const std::vector<TaskRecord> records = service_.jobs().list(
         request.instance_id, param_int(request.params, "generation", 0));
     JsonValue out(JsonValue::array_tag);
