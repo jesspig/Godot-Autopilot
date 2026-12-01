@@ -97,7 +97,7 @@ flowchart TD
 - **Tasks**：`ServerContext` 固定启用 `enable_tasks_extension`，任务存储为 `<gda_home>/.godot-autopilot/tasks/tasks-<stamp>.jsonl` 的 `FileTaskStore`（11-18 修正：此前漏 `.godot-autopilot` 段落到 profile 根 `tasks/`；路径变更仅影响新会话，旧文件保留），装配时发 `tasks_enabled` lifecycle 事件、`path` 属性与存储路径同值；`call_tool` 以 `Task/Optional` 注册，支持 `tasks/get|update|cancel`，不支持任务的客户端同步退化。
 - **Progress**：`batch_execute` 在请求带 progress token 时发送开始/结束两条 `notifications/progress`（当前不逐 operation 上报）。
 - **MRTR**：full 面直接工具在客户端声明 elicitation 且未带 `confirm` 时返回 `input_required`；`accept` 注入 `confirm=true`，`decline/cancel` 不执行。2026-11-23 起 `call_tool` 也纳入同一 elicitation 判定（`call_tool_elicitation.hpp`）：代理时按 `args.name` 查目标工具（含别名解析）取其 `side_effect` 作为有效副作用，`should_elicit = required_for(effect) && !confirm_provided && client_supports_elicitation`；目标为高风险且未带 confirm 时同样返回 `input_required`，不再由 `call_tool` 自身的 `None` 副作用绕过。注入 confirm 后仍走目标工具的 `confirmation_required`。
-- **Skills**：`enable_skills_extension=true`，1 张入口卡 + 9 篇 references 以 `godot://skills/<name>/SKILL.md` 注册为技能资源（resources=dynamic）；旧 `godot://skills/...` 资源保留。技能由 `gda skill list|show` 发现，无需客户端协议扩展。
+- **Skills**：技能书经 CLI `gda skills list|show` 发现与安装；协议侧资源注册已下线，历史背景见 [../release-notes/0.3.6.md](../../release-notes/0.3.6.md)
 - `gda status --format json` 的连接记录暴露实例与本机端点信息，脚本据此选择命令。
 
 ## Schema 统计口径
@@ -114,7 +114,7 @@ flowchart TD
 - 主线程等待预算按工具 flags 决策：`kLongBlocking`（`code_execute` / `batch_execute`）用 29000ms（env `GODOT_AUTOPILOT_LONG_BLOCKING_TIMEOUT_MS`，钳制 `[1000, 29000]`）、`kHealthProbe`（`system_status` / `ping`）用 5000ms（env `GODOT_AUTOPILOT_HEALTH_TIMEOUT_MS`）、其余默认 27000ms（env `GODOT_AUTOPILOT_DISPATCH_TIMEOUT_MS`）。
 - 等待超时先 `CommandQueue::cancel(id)` 取消未执行任务，返回结构化 `main_thread_timeout`（`retryable=false`，含 `tool` / `waited_ms` / `queue_depth` / `oldest_pending_ms` / `last_drain_age_ms` / `cancelled` / `cancelled_before_execution`），并直写一条 `dispatch_timeout` trace 与 Transport Warning。`code_execute` 的 `timeout_ms` 上界取 `min(27000, 生效长阻塞预算)`。
 - 查找顺序：`g_handlers`（247 项）→ 命中即执行；异常分两路——`std::exception` 透出 `ex.what()`，其余按 `unexpected C++ exception` 兜底；两条路径均记 `error_code="internal"` 的 TraceEvent 与 Tools 日志；未命中再查 `g_meta_handlers`（5 元）；否则返回 `domain tool 'X' not found — use search_tools to discover available tools`。
-- 导出保护：全部 5 个元工具与 full 面直接工具回调前置 `ExportGuard::is_exporting()` 检查，命中返回 `export_blocked_result()`；导出期拒绝另覆盖 **MCP 资源**（`resource_handlers.cpp` / `debugger_resources.cpp`）与 **MCP 提示词**（`prompt_handlers.cpp`）两类入口，共三类。
+- 导出保护：全部 5 个元工具与 full 面直接工具回调前置 `ExportGuard::is_exporting()` 检查，命中返回 `export_blocked_result()`。
 - trace 上下文：提交前 `capture_trace_context()`、主线程 lambda 内用 `ScopedTraceContext` 恢复，并按 `steady_clock` 计算排队等待；`call_handler` 捕获/恢复 `request_id`，handlers 互斥锁用 `LockProbe`（阈值 5ms，超阈值才记录）。
 - 无统一 `tool_execute` / 参数校验器 / REST 信封：MCP 面 `call_tool` 直接走 `dispatch::call_handler`，导出拦截在回调入口、参数校验由 handler 内的 `Args` 抛错兜底、高风险工具由 `confirm=true` 在执行前拦截。
 

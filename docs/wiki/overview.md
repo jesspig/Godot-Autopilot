@@ -70,17 +70,13 @@ Godot-Autopilot 是一个 **MCP（Model Context Protocol）服务器**，以 **G
 
 **生产别名 325** 不占 catalog、不进 `search_tools`，只经 `call_tool` / `batch_execute` 解析到 canonical，统一 `deprecated_since="0.4.0"`、`removal_version="0.6.0"`；schema 统计 236 非空 + 17 空（空 = 无参数且无 action schema）；能力矩阵 562 域行 / 567 catalog 行，mapped 315、kept 253、missing 0。`system_status`（端口/版本/运行时长，`SpecTool`）经 `call_tool` 调用，不直接注册为 MCP 工具。`ping` 是 `system_status` 的别名。只读工具回显 `"none"`（`side_effect_name(SideEffect::None)`）；`code_execute`/`batch_execute` 声明为 `code_execute`（`SideEffect::CodeExecute`）。
 
-### 提示词模板：12 个（7 通用 + 5 调试）
 
-`src/prompts/prompt_handlers.cpp` 注册 7 个通用 prompt：`create-3d-scene`、`setup-character`、`debug-physics`、`setup-input-map`、`setup-gui`、`tool-usage`、`keycode-reference`。`src/prompts/debugger_prompts.cpp` 另注册 5 个调试专用 prompt：`debug-analyze-error`、`debug-analyze-breakpoint`、`debug-review-output`、`debug-review-performance`、`debug-session-status`。
 
-### MCP 资源：15 个引擎/调试侧 + skills 资源组
 
-`src/resources/resource_handlers.cpp` 注册 8 个：`godot://engine/version`、`godot://scene/tree`、`godot://scene/{path}`、`godot://filesystem/tree`、`godot://filesystem/{path}`、`godot://editor/selection`、`godot://editor/settings/{key}`、`godot://log/recent`。
 
-`src/resources/debugger_resources.cpp` 另注册 7 个调试器资源：`godot://editor/output-log`、`godot://debugger/errors`、`godot://debugger/output`、`godot://debugger/stack-dump`、`godot://debugger/scene-tree`、`godot://debugger/monitors`、`godot://debugger/session`。
 
-09-16 批起新增 skills 资源组（`register_skill_resources`，`src/resources/skill_resources.hpp` 提供 URI 解析）：`godot://skills`（目录，JSON 目录清单）、`godot://skills/<name>`（入口卡 SKILL.md）、`godot://skills/<name>/<file>`（参考文件）——本轮起为 1 张入口卡 + 9 篇 references，共 12 个资源（1 目录 + 1 技能 + 10 文件），技能经 MCP 协议层可发现可读。
+
+提示词与资源协议面已下线，当前仅保留工具调用单一入口；历史背景见 [release-notes/0.3.6.md](../release-notes/0.3.6.md)（历史 changelog 不改写）。
 
 ### 运行时桥接（game_* 工具）
 
@@ -90,7 +86,7 @@ Godot-Autopilot 是一个 **MCP（Model Context Protocol）服务器**，以 **G
 
 - 自定义底部日志面板 `GdaLogDock`（"GDA Log"）：按 LogLevel/LogCategory 过滤、文本搜索（09-21 起同时匹配 message 与 detail）、折叠重复、Detail 显示诊断 detail、Open Logs 打开工程级日志目录（`<集中根>/projects/<项目名>-<路径哈希前 8 位>/logs`）、Open Traces 打开同工程 `traces` 目录与 Trace 视图（日志行带可点击 `[trace]` 标记，按 trace_id 渲染结构化事件列表，默认关闭）。"Show timestamps" 开关控制每条日志的 `[HH:MM:SS]` 本地时间前缀，经 `<集中根>/config.json`（默认 `~/.godot-autopilot/config.json`）的 `show_time` 键持久化；新路径缺该键时回退旧 `user://godot_autopilot/config.json`。折叠重复日志时，除条数外始终显示最新一条的时间，不受总开关控制。
 - 右侧配置面板 `McpConfigDock` 已于 0.3.2 移除：端口由插件持有并持久化，连接由 `gda status --format json` 的连接记录确认，授权门改为高风险工具的 `--confirm`，技能通过 `gda install skills` 安装。当前仅保留 `GdaLogDock`。
-- `ExportGuard`：导出期间拒绝领域工具调用（返回 `{"error":"editor is exporting; retry after export completes"}`）；导出期拒绝现覆盖**工具调用 / MCP 资源 / MCP 提示词**三类入口，本轮补齐提示词的 `prompts_detail::reject_if_exporting()` 与动态工具 `AutopilotTools.call_tool` 的拦截。导出标志为**实例级**——每个 `ExportGuard` 实例各持一份 `ExportState`，`is_exporting()` 遍历实例注册表，任一实例处于导出期即返回 true。
+- `ExportGuard`：导出期间拒绝领域工具调用（返回 `{"error":"editor is exporting; retry after export completes"}`）；导出期仅保留工具调用入口，`AutopilotTools.call_tool` 同受拦截。导出标志为**实例级**——每个 `ExportGuard` 实例各持一份 `ExportState`，`is_exporting()` 遍历实例注册表，任一实例处于导出期即返回 true。
 
 ### Computer Use grounding（09-15）
 
@@ -135,7 +131,6 @@ Godot-Autopilot/
 │   │                           #   36 个域 _tools.hpp（247 条 ToolSpec，325 个别名）+ tool_spec.hpp / tool_registry.hpp / dynamic_spec_store.hpp /
 │   │                           #   ready_policy.hpp（游戏通道就绪决策，header-only）/ autopilot_tools.{hpp,cpp}（用户脚本动态工具 API）；本轮新增 header-only helper：batch_verdict（批量结果判定）、call_depth_guard（调用深度）、call_tool_elicitation（高风险 elicitation 判定）
 │   ├── resources/              # MCP Resources：resource_handlers + debugger_resources + skill_resources（skills 资源组，12 个资源）
-│   ├── prompts/                # 提示词模板：12 个（prompt_handlers 7 通用 + debugger_prompts 5 调试）
 │   ├── runtime/                # 游戏运行时桥接：game_bridge(±input/eval/verify) + gda_protocol.hpp
 │   ├── csharp_bridge/          # C# 反射桥源码（6 个 .cs）：GdaCSharpBridge / GdaCSharpRuntime / BridgeCall / BridgeGetSet / BridgeConvert / BridgeEvents；静态 Interlocked token 分配、unsubscribeAll() 与 _ExitTree() 解绑
 │   ├── ui/                     # 编辑器 UI：gda_log_dock（0.3.2 删除 mcp_config_dock）
@@ -166,7 +161,7 @@ flowchart LR
     HTTP -.future.get() 同步等待.-> HTTP
 ```
 
-- **线程模型**：所有 Godot API 调用必须经 `CommandQueue` 在主线程执行（`submit()` 或带预算的等待入口 `dispatch::run_on_main_thread_with_budget` / `dispatch::run_bounded_on_main_thread`）——HTTP 线程直接调用会崩溃。`CommandQueue::execute_sync()` 是**遗留入口**：`src/` 内已无任何调用点，实现是无界的 `submit(...).get()`，**不得新增调用**。`dispatch::call_handler` 按 `is_main_thread()` 决定直接执行或入队等待（`dispatch.cpp`）；09-29 起非主线程调用经 `run_on_main_thread_with_budget` 设主线程等待预算（默认 27000ms、健康探针 5000ms、长阻塞 29000ms（常量 `GDA_DISPATCH_WAIT_LONG_BLOCKING_MS = GDA_DISPATCH_WAIT_MAX_MS`，env `GODOT_AUTOPILOT_LONG_BLOCKING_TIMEOUT_MS` 可下调）），超时取消未执行任务并返回 `main_thread_timeout`；`call_tool` 元工具的编排回调本身在 MCP 线程执行（等待游戏响应/截图定型不再阻塞主线程消息泵），其内部经 dispatch 把领域工具 handler 路由回主线程。排空点唯一：`GodotAutopilotPlugin::_process()` 先调 `perf_sampler::tick(delta)`（09-21 起周期采样与请求超时看门狗），再调 `LogPersist::flush_on_main_thread()`（本地持久化写盘），最后 `s_queue.drain()`（`main.cpp`）。
+- **线程模型**：所有 Godot API 调用必须经 `CommandQueue` 在主线程执行（`submit()` 或带预算的等待入口 `dispatch::run_on_main_thread_with_budget` / `dispatch::run_bounded_on_main_thread`）——HTTP 线程直接调用会崩溃。`CommandQueue::execute_sync()` 已于 0.3.3 删除，禁止引用或复活。`dispatch::call_handler` 按 `is_main_thread()` 决定直接执行或入队等待（`dispatch.cpp`）；09-29 起非主线程调用经 `run_on_main_thread_with_budget` 设主线程等待预算（默认 27000ms、健康探针 5000ms、长阻塞 29000ms（常量 `GDA_DISPATCH_WAIT_LONG_BLOCKING_MS = GDA_DISPATCH_WAIT_MAX_MS`，env `GODOT_AUTOPILOT_LONG_BLOCKING_TIMEOUT_MS` 可下调）），超时取消未执行任务并返回 `main_thread_timeout`；`call_tool` 元工具的编排回调本身在 MCP 线程执行（等待游戏响应/截图定型不再阻塞主线程消息泵），其内部经 dispatch 把领域工具 handler 路由回主线程。排空点唯一：`GodotAutopilotPlugin::_process()` 先调 `perf_sampler::tick(delta)`（09-21 起周期采样与请求超时看门狗），再调 `LogPersist::flush_on_main_thread()`（本地持久化写盘），最后 `s_queue.drain()`（`main.cpp`）。
 - **生命周期**：`GDExtensionEntryPoint` → SCENE 级别（非编辑器进程注册桥接监听）/ EDITOR 级别（注册 6 个类：4 个插件/UI 类 + 2 个调试器捕获类，随后 `add_by_type`）→ 插件 `_enter_tree()` 建 UI、启 `ServerContext` → `_exit_tree()` 逆序清理。`gda_cmdline_mode()`（`GDA_FORCE_HEADLESS=1` 时禁用）下跳过 UI 与服务器。
 - **观测/日志**：`LogCategory { System, Transport, Tools, Resources, Prompts }` 五类、`LogLevel { Debug, Info, Warning, Error }` 四级，内存环形缓冲上限 10000 条（另有 `log_detailed` 诊断 detail 与 `trace_id`/`span_id` 关联字段）；09-21 起所有埋点统一经 `src/core/monitor.*` 门面写入（可被 MCP SDK worker 线程调用），工具/协议请求/生命周期/数据流/性能/持久化健康等事件由 `TraceRecorder` 记录（容量 20000，`kind` 区分类型、`request_id` 串联端到端），`perf_sampler` 主线程周期采样、`monitor_env` 写 `kind=snapshot`；经 `LogPersist` 在主线程 flush 落盘到工程级目录（`<集中根>/projects/<项目名>-<路径哈希前 8 位>/logs/` 人类可读、`<集中根>/projects/<项目名>-<路径哈希前 8 位>/traces/` 结构化 jsonl，schema v2），默认脱敏。
 

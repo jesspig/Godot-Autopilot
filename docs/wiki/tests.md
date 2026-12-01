@@ -157,7 +157,7 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 | `security_parallel_hardening_test.cpp` | 13 | 安全与并行硬化：队列关闭/满/线程校验/零容量/打开态拒绝、工程路径 scheme 与穿越拒绝、配置常量、Variant 字符串与数组截断、日志并发查询稳定性 |
 | `side_effect_parse_test.cpp` | 3 | 副作用解析：接受 `destructive`/`writes_scene`、接受所有旧名、拒绝未知 |
 | `skill_gen_test.cpp` | 10 | 技能生成器：入口卡清单、name/description 规范、SKILL.md + references 布局、frontmatter 渲染、CLI-first 发现契约（`SkillBooksDescribeDiscovery` / `CliChannelContract`）、脚本桥防复活守卫（`SkillBooksCarryNoScriptBridge`）、反引号词回验（详见下节） |
-| `skill_resources_test.cpp` | 13 | `godot://skills` MCP 资源解析：目录/单册/单文件 URI 解析与未知 URI 错误；`ScriptMimeType`（`.md`→`text/markdown`；实现侧 `skill_resources.hpp` 仍保留 `.mjs`→`text/javascript` 映射，当前无技能使用该扩展名） |
+| `skill_resources_test.cpp` | 13 | 技能书嵌入内容解析：目录/单册/单文件清单与未知 URI 错误；`ScriptMimeType`（`.md`→`text/markdown`；实现侧 `text/javascript` 映射当前无技能使用） |
 | `storage_layout_test.cpp` | 8 | 存储布局路径纯逻辑（`src/core/storage/storage_paths.cpp` + `project_store.cpp`）：全局配置路径、工程目录名（名称替换 + 截断 + 路径哈希）、工程级配置路径、日志/轨迹/截图目录路径 |
 | `text_ops_csharp_test.cpp` | 13 | C# 类声明解析纯逻辑（`text_ops.hpp` 导出的 `parse_csharp_classes`）：空格与紧贴冒号基类、泛型列表前空格与泛型后基类、tab/换行空白、缺基类留空、限定名取尾段、注释与字符串噪声、多类返回、partial 检测 |
 | `tilemap_ops_test.cpp` | 13 | `fill_tilemap_rect` 矩形铺砖纯逻辑：角点归一/格数上限（>100000 报错）/擦除分支与 set_count 统计 |

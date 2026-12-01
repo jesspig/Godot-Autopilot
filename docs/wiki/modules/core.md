@@ -25,10 +25,10 @@ resource: src/core/
 
 | 模块 | 文件 | 职责 | 消费方 |
 |---|---|---|---|
-| `CommandQueue` | `command_queue.hpp`（header-only） | 跨线程任务队列：`submit()` 入队返回 future，主线程 `drain()` 批量执行；`submit_tracked()`/`submit_tracked_bounded()` 支持按 id 取消与提交侧等待预算（`budget_ms <= 0` 也走限时取消，不再退化为无界等待）；`stats()` 暴露 `Stats`；`execute_sync()` 无调用点且为无界等待，不得新增调用 | 所有工具/resource/prompt handler、`main.cpp`、`dispatch`、`perf_sampler` |
+| `CommandQueue` | `command_queue.hpp`（header-only） | 跨线程任务队列：`submit()` 入队返回 future，主线程 `drain()` 批量执行；`submit_tracked()`/`submit_tracked_bounded()` 支持按 id 取消与提交侧等待预算（`budget_ms <= 0` 也走限时取消，不再退化为无界等待）；`stats()` 暴露 `Stats`；`execute_sync()` 已于 0.3.3 删除，不得引用或复活 | 所有工具 handler、`main.cpp`、`dispatch`、`perf_sampler` |
 | 配置常量 | `config.hpp` | 端口、超时、缓冲区上限等编译期常量（GDA_ 前缀） | `server_context.cpp`、`runtime/game_bridge.cpp` 等 |
 | 路径工具 | `path_util.hpp`（header-only） | 原子写入与唯一临时路径：`atomic_temp_path()` / `write_file_atomically()`（先写 `path.tmp-<n>` 再 rename，失败清理临时文件、保留旧目标） | `InstanceRegistry`、`PluginConfig` |
-| `ExportGuard` | `export_guard.cpp/hpp` | 导出期**实例级**标志（实例注册表聚合），供工具分发拒绝工具调用 / MCP 资源 / MCP 提示词三类入口 | `dispatch::export_blocked_result`、`_enter_tree` 注册 |
+| `ExportGuard` | `export_guard.cpp/hpp` | 导出期**实例级**标志（实例注册表聚合），供工具分发拒绝工具调用 | `dispatch::export_blocked_result`、`_enter_tree` 注册 |
 | `LogSystem` | `log_system.cpp/hpp` | 进程内环形日志（内存缓冲，含 `detail` 与 `trace_id`/`span_id`），单例 | 全部模块、`GdaLogDock`、log 类资源、`LogPersist`（增量落盘） |
 | `LogPersist` | `log_persist.cpp/hpp`（09-20 新增） | 日志/trace 双目录持久化（工程级目录）：轮转保留、健康计数、trace 单通道写入；截图在主线程落盘 | `main.cpp`（`_enter_tree` 初始化、`_process`/`_exit_tree` flush）、`SpecTool::execute`（`session_id`/`store_trace_image`）、`tool_invoke`/`dispatch`（`TraceRecorder` 事件记录 + `session_id` 回显；dispatch 超时经 `write_trace_now` 直写）、`GdaLogDock`（Open Traces 打开 `trace_dir()`） |
 | `TraceRecorder` | `trace_recorder.cpp/hpp`（09-20 新增） | 进程内 trace 事件环形缓冲（容量 20000），含 schema v2 字段、脱敏与 JSON 行格式化纯函数 | `monitor`（统一写入）、`SpecTool::execute`、`dispatch`、`tool_invoke`、`LogPersist` |
@@ -62,7 +62,7 @@ resource: src/core/
 - `template <typename Fn> auto submit(Fn&&) -> std::future<std::invoke_result_t<Fn>>` — 入队任务，返回 future；任务异常通过 `promise.set_exception` 传播
 - `bool drain()` — 主线程调用；入口先刷新 `last_drain_ns_` 心跳（drain 活性观测），关闭或线程不匹配时返回 `false`，否则锁定交换批量任务后逐个执行；首次调用固定当前线程为主线程
 - `void open()` / `void close()` / `bool is_closed()` — 管理队列生命周期；默认容量为 1024，关闭时拒绝并完成未执行任务的 future
-- `execute_sync(Fn&&)` — 主线程直接执行，其他线程提交后等待 future。**2026-10-20 实测 `src/` 下已无调用点**（仅存于本头文件），且跨线程路径是**无界等待**（`.get()` 不带预算），因此**不得新增调用**——跨线程进主线程一律走 `submit()` 或带预算的等待入口
+- `execute_sync(Fn&&)` 已于 0.3.3 删除（见 [release-notes/0.3.3.md](../../release-notes/0.3.3.md)），不得引用或复活；跨线程进主线程一律走 `submit()` 或带预算的等待入口
 - `bool is_main_thread() const` — 与记录的线程 ID 比较
 - `Stats stats() const`（09-21 新增，09-29 补 `cancelled`）— 返回 `submitted`/`executed`/`rejected_closed`/`rejected_full`/`dropped_on_close`/`cancelled`/`lock_wait_ns`/`pending`/`capacity`；`submit`/`drain`/`close`/`cancel` 计数并累计锁等待纳秒（供 `perf_sampler` 与 `system_status` 读取）
 - `submit_tracked(Fn&&)`（09-29 新增）— 同 `submit` 但返回 `TrackedSubmission{id, future}`，id 供 `cancel` 定位
@@ -83,7 +83,7 @@ resource: src/core/
 - `ExportState::Scope`（`export_guard.hpp:12-24`）— RAII 作用域：构造时调 `owner_.begin()`，析构时 `reset()` 调 `owner_.end()`，实现**异常安全复位**（导出回调中途抛异常也不会把标志永久留在 true）；`release()` 可显式解除武装（此后析构不再复位）。
 - `ExportGuard::_export_begin(...)`（`export_guard.cpp:66-70`）— 构造局部 `ExportState::Scope scope(state_)` 并立即 `scope.release()`，导出开始期间由作用域对象托管，函数返回后析构即复位。
 - `ExportGuard::_export_end()`（`export_guard.cpp:72`）— 显式 `state_.end()` 复位。
-- 在 `_enter_tree` 中 `add_export_plugin(export_guard_)` 注册；导出期间领域工具调用返回 `{"error":"editor is exporting; retry after export completes"}`（`dispatch.cpp:450-451`）；同一判定另覆盖 **MCP 资源**与 **MCP 提示词**两类入口，导出期拒绝合计三类。
+- 在 `_enter_tree` 中 `add_export_plugin(export_guard_)` 注册；导出期间领域工具调用返回 `{"error":"editor is exporting; retry after export completes"}`（`dispatch.cpp:450-451`）。
 
 ### LogSystem（单例）
 
@@ -91,7 +91,7 @@ resource: src/core/
 - `void log(LogLevel, LogCategory, const std::string&)` — 环形缓冲，上限 `MAX_ENTRIES = 10000`，超限 `pop_front`；分配递增 `serial`
 - `void log_detailed(LogLevel, LogCategory, summary, detail, trace_id = {}, span_id = {})` — 带诊断 `detail` 的日志（`LogEntry.detail`，上限 `MAX_DETAIL_CHARS = 8192`，超出截断并附 `...[truncated]`），与 `log` 共用同一缓冲与 `serial` 序列；09-21 起扩展为 6 参重载（追加 `trace_id`/`span_id` 关联字段，旧 4 参签名委托至它），`LogEntry` 同步追加 `trace_id`/`span_id`
 - `query(const Query&)` — 支持 `min_level` / `filter_text`（大小写不敏感；`message` 未命中时继续匹配 `detail`，09-21 起再匹配 `trace_id`/`span_id`） / `category` 过滤
-- `query_recent(size_t limit)` — 取最近 N 条（`godot://log/recent` 资源经 `query_recent(50)` 消费，`resource_handlers.cpp:544`）
+- `query_recent(size_t limit)` — 取最近 N 条
 - `query_from(size_t start_index, size_t* next_index)` + `size_t next_index()` — 增量查询（`GdaLogDock::poll_new_entries` 与 `get_plugin_log` 的 `since_index` 消费，`gda_log_dock.cpp:241`、`debugger_ops.cpp:763`）
 - `static LogSystem& instance()` — 局部静态单例
 - **缓冲本体仅内存**（无回调、无 Godot 控制台直接输出；`GdaLogDock` 经 `poll_new_entries`/`query_from` 轮询消费）；磁盘落盘由 `LogPersist` 增量拉取（游标 `last_log_serial_`，见下节）
