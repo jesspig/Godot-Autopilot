@@ -56,12 +56,10 @@ gda test run --detach
 gda job wait <id>
 gda job status <id>
 gda job cancel <id> --confirm
-gda completion bash
 ```
 
 Long-running commands return a job id and stream progress to stderr; poll the
-job commands rather than re-launching the work. Shell completion is generated
-from the command spec.
+job commands rather than re-launching the work.
 
 ## 观察
 
