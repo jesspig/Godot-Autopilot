@@ -1,7 +1,7 @@
 import { parseArgv, usageText } from "./args";
 import { COMMANDS } from "./commands/index";
 import { CliError, ExitCode, errorMessage } from "./errors";
-import { err, setActiveCommand, writeFailure, writeJson } from "./output";
+import { err, outputFormat, setActiveCommand, writeFailure, writeJson } from "./output";
 import { applyUpdate } from "./update";
 import { CLI_VERSION } from "./version";
 
@@ -27,6 +27,13 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   const { opts, positionals } = parsed;
+
+  try {
+    outputFormat(opts);
+  } catch (error) {
+    if (error instanceof CliError) return writeFailure("", error, opts);
+    throw error;
+  }
 
   if (opts.help === true) {
     process.stdout.write(`${usageText()}\n`);

@@ -167,13 +167,13 @@ describe("请求形状", () => {
   test("call 忽略已删除的 --direct，仍经 call_tool 包装", async () => {
     const { port, requests } = await recordingServer(() => envelope(okEnvelope([textContent("{}")])));
     const cap = captureOutput();
-    const code = await call(["delete_scene_node"], { portText: String(port) });
+    const code = await call(["move_agent"], { portText: String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     const toolCall = requests.find((request) => request.method === "tools/call");
     expect(toolCall?.params).toEqual({
       name: "call_tool",
-      arguments: { name: "delete_scene_node", arguments: {} },
+      arguments: { name: "move_agent", arguments: {} },
     });
   });
 

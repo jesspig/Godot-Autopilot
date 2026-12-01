@@ -204,7 +204,7 @@ export function readContract(root: string): Contract {
   }
 
   const migratedFlags = new Map<string, { to: string; reason: string }>();
-  const migrationSection = section(spec, "export const FLAG_MIGRATIONS", "export const EXIT_CODE_HELP");
+  const migrationSection = section(args, "export const FLAG_MIGRATIONS", "export function flagMigrationMessage");
   for (const match of migrationSection.matchAll(/\{\s*from:\s*"([^"]+)",\s*to:\s*"([^"]*)",\s*reason:\s*"([^"]*)"\s*\}/g)) {
     if (!match[1].startsWith("--")) {
       continue;

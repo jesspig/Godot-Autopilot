@@ -1,9 +1,12 @@
 import {
+  FLAG_MIGRATIONS,
+  flagMigrationMessage,
   GLOBAL_BOOLEAN_FLAGS,
   GLOBAL_SCOPE_FLAGS,
   GLOBAL_STRING_FLAGS,
   repeatableFlag,
   VALUE_ALIASES,
+  type FlagMigration,
 } from "./args";
 import { CliError, ExitCode } from "./errors";
 
@@ -1223,23 +1226,8 @@ export const LEGACY_ALIASES: ReadonlyArray<readonly [string, string]> = [
   ["monitor", "monitor.status"],
 ];
 
-export interface FlagMigration {
-  from: string;
-  to: string;
-  reason: string;
-}
-
-export const FLAG_MIGRATIONS: ReadonlyArray<FlagMigration> = [
-  { from: "--direct", to: "gda tool call", reason: "one generic call surface" },
-  { from: "--input", to: "--confirm", reason: "business confirmation replaces interactive input responses" },
-  { from: "--async", to: "gda job", reason: "jobs are a first-class command group" },
-  { from: "--json", to: "--format json", reason: "one output format flag with a compatibility alias" },
-  { from: "--force", to: "--force-stop / --force-clear / --force-install", reason: "one meaning per command" },
-  { from: "--all", to: "--all-projects / --all-buckets", reason: "one meaning per command" },
-  { from: "--file", to: "--report-file / --skill-file / --input-file", reason: "one meaning per command" },
-  { from: "--probe", to: "--probe-level / --probe-port", reason: "one meaning per command" },
-  { from: "--format (trace export)", to: "--export-format", reason: "output format and export format separated" },
-];
+export type { FlagMigration } from "./args";
+export { FLAG_MIGRATIONS } from "./args";
 
 export const EXIT_CODE_HELP: ReadonlyArray<readonly [number, string]> = [
   [0, "success"],
@@ -1262,10 +1250,81 @@ export function isGroup(name: string | undefined): boolean {
   return name !== undefined && GROUP_NAMES.has(name);
 }
 
-export function toolRisk(tool: string): RiskLevel {
-  for (const spec of COMMAND_SPECS) {
-    if (spec.tools.includes(tool)) return spec.risk;
+const HIGH_RISK_TOOLS: ReadonlySet<string> = new Set([
+  "batch_execute",
+  "code_execute",
+  "delete_scene_node",
+  "execute_script",
+  "game_scene_control",
+  "game_stop",
+  "os_process",
+  "shell_run",
+]);
+
+const LOW_RISK_TOOLS: ReadonlySet<string> = new Set([
+  "get_debugger_scene_tree",
+  "get_editor_state",
+  "get_game_state",
+  "get_tool_detail",
+  "list_categories",
+  "ping",
+  "physics_query",
+  "search_tools",
+  "system_status",
+]);
+
+const GDA_TOOL_PREFIXES: ReadonlyArray<string> = [
+  "audio_",
+  "cache_",
+  "debug_",
+  "editor_",
+  "game_",
+  "install_",
+  "job_",
+  "monitor_",
+  "os_",
+  "project_",
+  "resource_",
+  "scene_",
+  "script_",
+  "tilemap_",
+  "trace_",
+  "update_",
+];
+
+let toolSideEffects: ReadonlyMap<string, string> | null = null;
+
+export function setToolSideEffects(entries: ReadonlyMap<string, string> | null): void {
+  toolSideEffects = entries === null ? null : new Map(entries);
+}
+
+export function noteToolSideEffect(name: string, sideEffect: string): void {
+  const next = new Map(toolSideEffects ?? new Map<string, string>());
+  next.set(name, sideEffect);
+  toolSideEffects = next;
+}
+
+export function sideEffectRisk(sideEffect: string | undefined): RiskLevel {
+  if (sideEffect === undefined) return "high";
+  const normalized = sideEffect.toLowerCase();
+  if (normalized === "destructive" || normalized === "process" ||
+      normalized === "code_execute" || normalized === "game_runtime") {
+    return "high";
   }
+  if (normalized === "writes_file" || normalized === "writes_config" ||
+      normalized === "writes_scene" || normalized === "shows_alert" ||
+      normalized === "modifies_window") {
+    return "low";
+  }
+  return normalized === "none" ? "none" : "high";
+}
+
+export function toolRisk(tool: string): RiskLevel {
+  const fromServer = toolSideEffects?.get(tool);
+  if (fromServer !== undefined) return sideEffectRisk(fromServer);
+  if (HIGH_RISK_TOOLS.has(tool)) return "high";
+  if (LOW_RISK_TOOLS.has(tool)) return "none";
+  if (GDA_TOOL_PREFIXES.some((prefix) => tool.startsWith(prefix))) return "high";
   return "none";
 }
 
@@ -1386,7 +1445,10 @@ export function parseCommandArgs(spec: CommandSpec, argv: string[]): ParsedComma
     const name = eq === -1 ? token : token.slice(0, eq);
     const alias = VALUE_ALIASES[name];
     const type = allowed.get(name);
-    if (alias === undefined && type === undefined) throw usageError(spec, `unknown option ${name}`);
+    if (alias === undefined && type === undefined) {
+      const migration = flagMigrationMessage(name);
+      throw usageError(spec, migration ?? `unknown option ${name}`);
+    }
     if (!repeatable.has(name) && seen.has(name)) {
       throw usageError(spec, `option ${name} specified more than once`);
     }

@@ -182,7 +182,7 @@ describe("native capabilities", () => {
     });
     try {
       const cap = capture();
-      const code = await call(["batch_execute"], {
+      const code = await call(["ping"], {
         portText: String(server.port),
         progress: true,
         argsJson: '{"operations":[]}',
