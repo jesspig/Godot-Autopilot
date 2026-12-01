@@ -27,7 +27,6 @@
 #include "core/editor_readiness.hpp"
 #include "core/export_guard.hpp"
 #include "core/storage/gda_home.hpp"
-#include "core/transport/http_transport_ext.hpp"
 #include "core/observability/log_persist.hpp"
 #include "core/observability/log_system.hpp"
 #include "core/mode_detector.hpp"
@@ -339,7 +338,6 @@ void GodotAutopilotPlugin::_process(double delta) {
   godot_autopilot::perf_sampler::tick(delta);
   godot_autopilot::LogPersist::instance().flush_on_main_thread();
   s_queue.drain();
-  godot_autopilot::http_transport_instance().pump();
   godot_autopilot::ipc_transport::ipc_transport_instance().pump();
   if (log_dock) {
     log_dock->poll_new_entries();
@@ -355,14 +353,6 @@ void GodotAutopilotPlugin::_exit_tree() {
       g_server_ctx->stop();
       delete g_server_ctx;
       g_server_ctx = nullptr;
-    }
-
-    const size_t rejoined = godot_autopilot::http_transport_reap_parked_workers();
-    if (rejoined > 0) {
-      get_log_system().log(godot_autopilot::LogLevel::Info,
-                           godot_autopilot::LogCategory::Transport,
-                           "rejoined " + std::to_string(rejoined) +
-                               " parked transport worker thread(s)");
     }
 
     if (tools_singleton) {

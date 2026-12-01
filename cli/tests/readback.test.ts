@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { registerNativeServer, unregisterNativeServer } from "./support/native-ipc";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -83,8 +84,10 @@ async function serveNative(store: Map<string, string>): Promise<FakeNative> {
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const boundPort = (server.address() as net.AddressInfo).port;
+  registerNativeServer(boundPort);
   return {
-    port: (server.address() as net.AddressInfo).port,
+    port: boundPort,
     requests,
     callTools,
     close: async () => {
@@ -160,7 +163,7 @@ async function withNative(store: Map<string, string>): Promise<GlobalOptions> {
       port_source: "persisted",
     }],
   }));
-  return { portText: String(native.port) };
+  return { id: "gda-test-native-" + String(native.port) };
 }
 
 describe("T-09 写后读回", () => {

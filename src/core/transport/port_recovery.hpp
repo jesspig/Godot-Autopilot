@@ -7,6 +7,8 @@
 
 #include "core/storage/instance_registry.hpp"
 #include "core/path_util.hpp"
+#include "core/observability/log_system.hpp"
+#include "util/api_host_context.hpp"
 
 namespace godot_autopilot {
 namespace port_recovery {
@@ -62,6 +64,28 @@ inline std::string describe(const ResidualInstance &residual) {
   return "instance " + residual.instance_id + " (pid " +
          std::to_string(residual.pid) + ", port " +
          std::to_string(residual.port) + ")";
+}
+
+inline size_t cleanup_stale_for_start(const std::string &project_path,
+                                      int current_pid) {
+  if (project_path.empty()) {
+    return 0;
+  }
+  const RecoveryPlan plan = analyze(
+      InstanceRegistry::list_all(), project_path, current_pid,
+      [](int pid) { return util::api_host_process_alive(pid); });
+  size_t removed = 0;
+  for (const ResidualInstance &residual : plan.stale) {
+    if (!InstanceRegistry::remove(residual.instance_id)) {
+      continue;
+    }
+    ++removed;
+    LogSystem::instance().log(
+        LogLevel::Warning, LogCategory::Transport,
+        "removed stale instance registration " + residual.instance_id +
+            " (pid " + std::to_string(residual.pid) + ")");
+  }
+  return removed;
 }
 
 inline std::string build_hint(const RecoveryPlan &plan, int port) {

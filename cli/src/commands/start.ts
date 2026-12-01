@@ -53,8 +53,8 @@ export async function start(opts: GlobalOptions, runOpts: StartRunOptions = {}):
   if (opts.portText !== undefined) {
     throw new CliError(
       ExitCode.Usage,
-      "gda start no longer selects or injects a port; the plugin owns the control-plane port.",
-      "Remove --port. Use --port only on connection commands such as gda call/status.",
+      "--port 不再支持；请使用 --id 或 --project",
+      "Remove --port; instances are addressed by --id or --project only.",
     );
   }
 

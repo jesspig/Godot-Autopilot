@@ -1,0 +1,1420 @@
+Test project C:/Users/jesspig/Documents/Projects/VibeCoding/Godot-Autopilot/.worktrees/wt-fix-t02/build/debug
+    Start 1324: cli_unit
+1/1 Test #1324: cli_unit .........................***Failed  290.44 sec
+bun test v1.4.5 (a7733435c)
+
+cli\tests\alias-migration.test.ts:
+(pass) Alias 与迁移映射 > 所有旧 alias 仍指向已注册 spec [0.17ms]
+(pass) Alias 与迁移映射 > 每个旧顶层命令保留 alias [0.03ms]
+(pass) Alias 与迁移映射 > 已退役 flag 迁移映射完整 [0.09ms]
+(pass) Alias 与迁移映射 > 公开帮助与 manifest 迁移信息一致 [1.51ms]
+
+cli\tests\archive.test.ts:
+(pass) extractZip zip-slip 纵深防御 > 正常压缩包解压后内容位于目标目录内 [56.23ms]
+(pass) extractZip zip-slip 纵深防御 > 解压项经符号链接越出目标目录时拒绝 [18.56ms]
+(pass) applyManagedTree 受管文件同步 > dry-run 只返回计划不写盘 [2.92ms]
+(pass) applyManagedTree 受管文件同步 > 越界写入被拒绝且不落盘 [2.01ms]
+(pass) applyManagedTree 受管文件同步 > 反斜杠与点段路径被拒绝 [1.47ms]
+(pass) applyManagedTree 受管文件同步 > 越界删除被拒绝 [1.54ms]
+(pass) applyManagedTree 受管文件同步 > 同内容未加 force 可跳过，异内容未加 force 拒绝且不写盘 [5.67ms]
+
+cli\tests\args.test.ts:
+(pass) 全局选项 > --quiet 不再被识别，报用法错误 [0.28ms]
+(pass) 全局选项 > --force-any 被识别且 --force 仍给出迁移提示 [0.06ms]
+(pass) 全局选项 > 帮助文本不含 --quiet [0.02ms]
+(pass) 全局选项 > --pretty 与 --raw 仍被识别 [0.02ms]
+(pass) 全局选项 > --offline 被识别 [0.01ms]
+(pass) 全局选项 > 寻址三选项 --id/--port/--project 仍被识别 [0.03ms]
+
+cli\tests\batch.test.ts:
+(pass) gda batch > 两个操作全成功：exit 0、results 两项 ok、握手只做一次 [15.82ms]
+(pass) gda batch > 一个 toolFailed：exit 1 且对应项 ok=false，confirm 写入参数 [11.29ms]
+(pass) gda batch > IPC timeout 立即停止 batch、关闭 session 并返回 Transport [205.83ms]
+(pass) gda batch > IPC 收到工具调用后断开立即停止 batch 并返回 Transport [5.51ms]
+(pass) gda batch > batch 遇到 Transport 错误立即停止并保留退出码 [3.97ms]
+(pass) gda batch > 非法 batch 文件：exit 3 (Usage) [2.31ms]
+(pass) gda batch > 非环回 tcp endpoint：Usage 错误且不建立连接、不发送令牌 [3.25ms]
+(pass) gda batch > 环回 tcp endpoint 127.0.0.1 正常解析并携带令牌握手 [3.81ms]
+(pass) gda batch > 环回 host 正常解析：127.0.0.1、::1、[::1] 均解析为环回端点 [0.62ms]
+(pass) gda batch > 解析层拒绝非环回 host 且不返回可用于连接的端点 [0.59ms]
+(pass) gda batch > --port 不再支持：exit 3 (Usage) [2.76ms]
+
+cli\tests\batch_partial_failure.test.ts:
+(pass) batch 部分失败语义 > 传输异常被记录为失败条目而非抛出 [0.03ms]
+(pass) batch 部分失败语义 > 全部成功返回 Success，任一失败返回 ToolFailure [0.03ms]
+(pass) batch 部分失败语义 > 汇总退出码优先保留 Usage 与 Transport [0.02ms]
+
+cli\tests\boundary.test.ts:
+(pass) 边界：退出码、stdin 与 batch > 退出码矩阵完整覆盖 0/1/2/3/4/5/130 [0.07ms]
+(pass) 边界：退出码、stdin 与 batch > --args-file - 被解析为 stdin 标记 [0.04ms]
+(pass) 边界：退出码、stdin 与 batch > 文件型 --args-file 仍加载对象参数，非法对象报错 [10.35ms]
+(pass) 边界：退出码、stdin 与 batch > batch 失败条目保留索引与错误，且不吞掉结果 [0.06ms]
+(pass) 边界：退出码、stdin 与 batch > batch 汇总退出码优先级：Usage > Transport > Interrupted > Declined > Confirm > Tool [0.06ms]
+(pass) 边界：退出码、stdin 与 batch > 用法错误仍是 CliError 且 code=3 [0.09ms]
+
+cli\tests\cache.test.ts:
+(pass) cache manifests > 写入与读取 manifest [5.13ms]
+(pass) cache manifests > 插件按 semver 选最高非预发布 [16.51ms]
+(pass) cache manifests > skills 按 fetched_at 选择 [6.53ms]
+(pass) cache manifests > 校验 SHA-256 与大小 [5.25ms]
+(pass) cache manifests > 清理保留最近 3 版并删除旧 manifest [19.27ms]
+(pass) cache manifests > 内置条目不参与清理 [8.16ms]
+(pass) cache manifests > 超过总大小上限时删除最旧条目 [13.70ms]
+(pass) cache manifests > installer-written cli manifest is discoverable by self-update [11.62ms]
+(pass) cache manifests > cli candidates filtered by platform; higher wrong-platform version does not win [5.96ms]
+
+cli\tests\capabilities.test.ts:
+killed 1 dangling process
+killed 1 dangling process
+killed 1 dangling process
+killed 1 dangling process
+(fail) native capabilities > status 输出统一 envelope（协议专属字段已删除） [8696.35ms]
+  ^ this test timed out after 5000ms.
+
+# Unhandled error between tests
+-------------------------------
+44 |     try {
+45 |       const cap = capture();
+46 |       const code = await status([], { id: "gda-test-native-" + String(server.port) });
+47 |       cap.restore();
+48 |       expect(code).toBe(ExitCode.Success);
+49 |       const envelope = JSON.parse(cap.stdout()) as {
+                                 ^
+SyntaxError: JSON Parse error: Unexpected EOF
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\tests\capabilities.test.ts:49:29)
+-------------------------------
+
+88 |       expect(caught).toBeInstanceOf(ConfirmationRequiredError);
+89 |       const failure = caught as ConfirmationRequiredError;
+90 |       expect(failure.code).toBe(ExitCode.ConfirmationRequired);
+91 |       expect(failure.suggestion).toContain("--confirm");
+92 |       expect(calls).toBe(1);
+93 |       expect(cap.stdout()).toBe("");
+                                ^
+error: expect(received).toBe(expected)
+
+- ""
++ "{"schema_version":1,"ok":true,"command":"editor.status","data":{"project":"C:\\Users\\jesspig\\Documents\\Projects\\VibeCoding\\Godot-Autopilot\\.worktrees\\wt-fix-t02","pid":27324,"instance_id":"gda-test-native-55671","plugin_version":"0.3.3","cli_version":"0.3.7-dev","protocol_version":"1","port":55671,"port_source":"","ipc_kind":"tcp","toolset_hash":"9cd67dab","server":{"version":"0.3.3","tool_count":459}},"error":null,"meta":{"request_id":"","instance_id":"gda-test-native-55671","project":"","duration_ms":0},"warnings":[]}
++ "
+
+- Expected  - 1
++ Received  + 2
+
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\tests\capabilities.test.ts:93:28)
+(fail) native capabilities > input_required 抛 ConfirmationRequiredError（exit 4，提示 --confirm）且不重发 [847.96ms]
+(pass) native capabilities > input_required 下旧 --input 不再触发重试（calls 保持 1） [632.34ms]
+(pass) native capabilities > input_required 带 --confirm 仍不重发，确认摘要写入 stderr [797.98ms]
+(pass) native capabilities > call --progress 写 stderr，stdout 保持 JSON [854.72ms]
+
+cli\tests\cli-contract.test.ts:
+(pass) CLI envelope 契约 > 原始业务负载被包装成同形 envelope [0.08ms]
+(pass) CLI envelope 契约 > 已带 envelope 的输出被归一化：error 始终存在且 data 不丢失 [0.07ms]
+(pass) CLI envelope 契约 > 字符串 error 被结构化为稳定 code [0.03ms]
+(pass) CLI envelope 契约 > 退出码到 envelope error.code 的矩阵 [0.27ms]
+(pass) CLI envelope 契约 > stdout 只输出 envelope，stderr 不承担机器数据 [0.16ms]
+(pass) CLI envelope 契约 > outputFormat 只接受 json，--json 别名归一到 json [0.10ms]
+(pass) CLI envelope 契约 > batch 部分失败标记 partial [0.04ms]
+
+cli\tests\client.test.ts:
+(pass) callTool > 原生 IPC 成功帧 [9.44ms]
+(pass) callTool > 进度通知帧与结果帧分别处理 [11.34ms]
+(pass) callTool > JSON-RPC error 原样返回 [10.80ms]
+(pass) callTool > failed task 透传 task.error 结构化数据并经 extractPayload 展示 [12.57ms]
+(pass) callTool > call_tool 包装结构 [11.19ms]
+(pass) callTool > initialize 声明的协议版本与客户端信息固定 [28.70ms]
+(pass) callTool > 超时 [67.15ms]
+(pass) callTool > 非法 JSON 帧报传输错误 [28.95ms]
+(pass) callTool > 请求体超过 4 MiB 在发送前报错 [2.00ms]
+(pass) callTool > IPC token 失败时不调用工具且不改投其它实例 [30.80ms]
+(pass) callTool > 长度前缀帧严格按声明长度切分，多个连续帧顺序解析 [17.00ms]
+
+cli\tests\client_handshake.test.ts:
+(pass) callTool 原生握手 > initialize 声明原生协议版本，握手后只发一次 tools/call [14.87ms]
+(pass) callTool 原生握手 > initialize 携带注册表中的 IPC token，且不使用任何 HTTP 头 [16.59ms]
+(pass) callTool 原生握手 > initialize 返回 token 错误时不重发工具调用 [19.06ms]
+(pass) callTool 原生握手 > initialize 业务错误作为结果透传，不重试 [18.46ms]
+(pass) callTool 原生握手 > 服务端重启后下一次调用重新握手，不复用失效会话 [18.06ms]
+(pass) callTool 原生握手 > IPC 不可达时报传输错误且不尝试任何其它通道 [18.22ms]
+
+cli\tests\command-alias.test.ts:
+(pass) 旧顶层命令 alias > 每个旧顶层命令都有 alias 映射 [0.03ms]
+(pass) 旧顶层命令 alias > 所有 alias 目标都解析到已注册 spec [0.08ms]
+(pass) 旧顶层命令 alias > 二级 alias 优先于一级 alias [0.01ms]
+(pass) 旧顶层命令 alias > alias 帮助指向对应新子命令 [0.31ms]
+(pass) 旧顶层命令 alias > alias 映射不为命令引入传输专属 flags [0.20ms]
+
+cli\tests\command-spec.test.ts:
+(pass) 命令树与 D-03 > 一级领域与当前命令面一致 [0.26ms]
+(pass) 命令树与 D-03 > search/filter/categories 只能作为二级动作或 flags [0.10ms]
+(pass) 命令树与 D-03 > docs/debug/logs 为一级领域 [0.02ms]
+(pass) 命令树与 D-03 > 每个 spec 完整表达 group/subcommand/tools/action/positional/flags/output/risk/long_running/examples [0.27ms]
+(pass) 命令树与 D-03 > manifest 单源输出名称、路径、参数、flags、输出 schema、风险与 invoke [0.36ms]
+(pass) 严格参数解析 > 接受全局 flags 与命令位置参数 [0.25ms]
+(pass) 严格参数解析 > 命令专属 flag 不得越界到其他命令 [0.12ms]
+(pass) 严格参数解析 > 传输专属 flag 不被 spec 接受 [0.17ms]
+(pass) 严格参数解析 > 互斥 flags 被拒绝 [0.10ms]
+(pass) 严格参数解析 > 数字 flag 校验 [0.08ms]
+(pass) 严格参数解析 > 必需位置参数缺失与多余位置参数均退出 3 [0.05ms]
+(pass) 严格参数解析 > 可选位置参数可省略 [0.02ms]
+(pass) alias 与补全 > alias 解析到新子命令路径 [0.03ms]
+(pass) alias 与补全 > 重复 alias 与不存在目标的 alias 被拒绝 [0.08ms]
+(pass) alias 与补全 > 补全候选来自同一 spec [0.35ms]
+
+cli\tests\commands.test.ts:
+(pass) 请求形状 > ping 直发 tools/call name=ping，由服务端别名兜底解析 [3463.15ms]
+(pass) 请求形状 > status 经 call_tool 包装调 system_status [3460.46ms]
+(pass) 请求形状 > categories 直达 list_categories [3926.95ms]
+(pass) 请求形状 > search 直达 search_tools，args 含 query/category/tags [4085.00ms]
+(pass) 请求形状 > search 无 query 时改用 list_categories [4302.77ms]
+(pass) 请求形状 > call 忽略已删除的 --direct，仍经 call_tool 包装 [4194.61ms]
+(pass) 请求形状 > describe 直达 get_tool_detail [4272.62ms]
+(pass) 请求形状 > call 元工具直达 [4447.52ms]
+(pass) 请求形状 > call 领域工具经 call_tool 包装 [4705.79ms]
+(pass) 请求形状 > call --confirm 将 confirm 写入工具参数 [4911.18ms]
+(pass) 请求形状 > call 默认 args 为 {} [4967.16ms]
+killed 1 dangling process
+(fail) 请求形状 > call --args-file 读取文件作为参数 [5004.49ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+(fail) 载荷提取 > 多 text 载荷输出数组 [5281.89ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+(fail) 载荷提取 > 仅 image 载荷输出空对象并合并图片报告 [5482.23ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+(fail) 载荷提取 > text 与 image 合并到同一对象 [5651.71ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+(fail) 载荷提取 > --save-images 落盘 tempfile 目录 [5736.27ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+(fail) 载荷提取 > --pretty 缩进 2 空格 [5752.37ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+(fail) 载荷提取 > --raw 输出脱敏信封 [5847.00ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+killed 1 dangling process
+(fail) 载荷提取 > text 非 JSON 报传输错误 [6147.24ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+killed 1 dangling process
+(fail) 载荷提取 > content 为空报传输错误 [6002.00ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+killed 1 dangling process
+(fail) search 投影 > query 输出 results 并只保留 name/score [6136.30ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+killed 1 dangling process
+(fail) toolFailed > result.isError 导致 exit 1 [6427.05ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+killed 1 dangling process
+(fail) toolFailed > 载荷顶层含 error 键导致 exit 1 [6269.33ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+killed 1 dangling process
+(fail) toolFailed > 载荷内层 result 含 error 键导致 exit 1 [6454.75ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+killed 1 dangling process
+(fail) toolFailed > results 数组项 status=error 导致 exit 1 [6603.47ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+killed 1 dangling process
+(fail) toolFailed > 载荷 runtime_error=true 导致 exit 1 [6705.66ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+killed 1 dangling process
+(fail) toolFailed > 载荷 structured_error.code 导致 exit 1 [6702.35ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+killed 1 dangling process
+killed 1 dangling process
+(fail) toolFailed > 载荷 structured_error 无 code 不判失败 [7003.88ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+killed 1 dangling process
+killed 1 dangling process
+(fail) toolFailed > runtime_error 非布尔 true 不判失败 [7165.19ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+killed 1 dangling process
+killed 1 dangling process
+(fail) toolFailed > 正常载荷不判失败并 exit 0 [7149.33ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+killed 1 dangling process
+(fail) toolFailed > JSON-RPC 顶层 error 信封导致 exit 1 并透出服务端消息 [7414.50ms]
+  ^ this test timed out after 5000ms.
+killed 1 dangling process
+killed 1 dangling process
+killed 1 dangling process
+(fail) toolFailed > JSON-RPC 顶层 error 信封在 --raw 下 exit 1，服务端消息保留在 stderr（失败时 data 为空） [7426.44ms]
+  ^ this test timed out after 5000ms.
+(pass) 用法错误 > describe 缺参数 exit 3 [0.16ms]
+(pass) 用法错误 > describe 多参数 exit 3 [0.06ms]
+(pass) 用法错误 > call 缺参数 exit 3 [0.04ms]
+(pass) 用法错误 > search 多 query exit 3 [0.04ms]
+(pass) 用法错误 > ping 用 --category exit 3 [0.04ms]
+(pass) 用法错误 > ping 用 --tags exit 3 [0.04ms]
+(pass) 用法错误 > status 用 --args exit 3 [0.05ms]
+(pass) 用法错误 > call --args 与 --args-file 互斥 exit 3 [0.04ms]
+(pass) 用法错误 > call --args 非法 JSON exit 3 [0.10ms]
+(pass) 用法错误 > call --args 非法 JSON 诊断含字节数摘要与 --args-file 提示 [0.11ms]
+(pass) 用法错误 > call --args-file 非法 JSON 诊断含字节数与 --args-file 提示 [1.85ms]
+(pass) 用法错误 > call --args 非对象 exit 3 [0.13ms]
+(pass) 用法错误 > call --args 为 null exit 3 [0.06ms]
+killed 1 dangling process
+killed 1 dangling process
+killed 1 dangling process
+(fail) 连接与端口 > 连接失败 exit 2 且 stderr 含 suggestion [7592.52ms]
+  ^ this test timed out after 5000ms.
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:55561): connect ECONNRESET 127.0.0.1:55561
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:59745): connect ECONNRESET 127.0.0.1:59745
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:60949): connect ECONNRESET 127.0.0.1:60949
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:49863): connect ECONNRESET 127.0.0.1:49863
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:53451): connect ECONNRESET 127.0.0.1:53451
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:63819): connect ECONNRESET 127.0.0.1:63819
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:53091): connect ECONNRESET 127.0.0.1:53091
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+330 | 
+331 |   test("text 非 JSON 报传输错误", async () => {
+332 |     const { port } = await recordingServer(() => envelope(okEnvelope([textContent("not-json")])));
+333 |     const e = await catchCliError(ping([], { id: "gda-test-native-" + String(port) }));
+334 |     expect(e.code).toBe(ExitCode.Transport);
+335 |     expect(e.message).toContain("not valid JSON");
+                            ^
+error: expect(received).toContain(expected)
+
+Expected to contain: "not valid JSON"
+Received: "IPC connection failed (tcp 127.0.0.1:56619): connect ECONNRESET 127.0.0.1:56619"
+
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\tests\commands.test.ts:335:23)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+337 | 
+338 |   test("content 为空报传输错误", async () => {
+339 |     const { port } = await recordingServer(() => envelope(okEnvelope([])));
+340 |     const e = await catchCliError(ping([], { id: "gda-test-native-" + String(port) }));
+341 |     expect(e.code).toBe(ExitCode.Transport);
+342 |     expect(e.message).toContain("no result.content");
+                            ^
+error: expect(received).toContain(expected)
+
+Expected to contain: "no result.content"
+Received: "IPC connection failed (tcp 127.0.0.1:53482): connect ECONNRESET 127.0.0.1:53482"
+
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\tests\commands.test.ts:342:23)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:61771): connect ECONNRESET 127.0.0.1:61771
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:57521): connect ECONNRESET 127.0.0.1:57521
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:55047): connect ECONNRESET 127.0.0.1:55047
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:58381): connect ECONNRESET 127.0.0.1:58381
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:60033): connect ECONNRESET 127.0.0.1:60033
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:56673): connect ECONNRESET 127.0.0.1:56673
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:60912): connect ECONNRESET 127.0.0.1:60912
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:60446): connect ECONNRESET 127.0.0.1:60446
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:61198): connect ECONNRESET 127.0.0.1:61198
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:65182): connect ECONNRESET 127.0.0.1:65182
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:50540): connect ECONNRESET 127.0.0.1:50540
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+
+# Unhandled error between tests
+-------------------------------
+ 99 |         "Retry after confirming the instance is still running with --id."
+100 |       );
+101 |     case "EACCES":
+102 |       return new CliError(ExitCode.Transport, `permission denied connecting to the IPC endpoint${suffix}.`);
+103 |     default:
+104 |       return new CliError(
+                   ^
+CliError: IPC connection failed (tcp 127.0.0.1:55021): connect ECONNRESET 127.0.0.1:55021
+       code: 2,
+ suggestion: undefined,
+    details: undefined,
+
+      at mapSocketError (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:104:14)
+      at <anonymous> (C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\cli\src\ipc\client.ts:146:24)
+      at applyHandlers (node:events:64:20)
+      at emitError (node:events:44:27)
+      at emitErrorNT (internal:streams/destroy:88:12)
+      at emitErrorCloseNT (internal:streams/destroy:69:14)
+-------------------------------
+
+(pass) 连接与端口 > GODOT_AUTOPILOT_PORT 指向 stub [21.66ms]
+
+cli\tests\confirmation.test.ts:
+(pass) 业务确认语义 > 确认摘要包含工具、目标、风险与参数 [0.06ms]
+(pass) 业务确认语义 > --confirm 只走业务确认并写入 stderr 摘要 [0.11ms]
+(pass) 业务确认语义 > 非 TTY 缺确认停止且不执行工具 [0.90ms]
+(pass) 业务确认语义 > 交互式拒绝返回 5，接受才继续 [0.16ms]
+(pass) 业务确认语义 > 缺确认与拒绝退出码分别为 4 与 5，不同于用法错误 3 [0.01ms]
+
+cli\tests\contract-interrupted.test.ts:
+(pass) 中断契约一致性：flag 迁移 > parseArgv 对旧 flag 给出改名提示而不是裸 unknown option [0.12ms]
+(pass) 中断契约一致性：风险判定 > 真实工具名得到高风险，服务端 side_effect 可覆盖 [0.09ms]
+(pass) 中断契约一致性：风险判定 > 未知 GDA 命名空间工具 fail-closed [0.01ms]
+(pass) 中断契约一致性：失败渲染兜底 > outputFormat 拒绝 yaml，失败路径仍输出合法 JSON 信封 [0.21ms]
+(pass) 中断契约一致性：进程级退出码与文案 > gda stop --force 退出 3，提示已改名 [50.70ms]
+(pass) 中断契约一致性：进程级退出码与文案 > gda ping --format yaml 退出 3，stdout 仍是合法 JSON 信封 [48.01ms]
+(pass) 中断契约一致性：进程级退出码与文案 > gda call code_execute 退出 4，不发送请求且摘要风险 high [55.23ms]
+
+cli\tests\contract.test.ts:
+(pass) CLI native IPC contract > ping: direct tools/call name=ping, compact stdout [365.20ms]
+(pass) CLI native IPC contract > status: rich status body wraps system_status [344.23ms]
+(pass) CLI native IPC contract > categories: direct meta tool [357.99ms]
+(pass) CLI native IPC contract > search: projection of tools/call payload [334.89ms]
+(pass) CLI native IPC contract > search filters: category and tags forwarded [347.97ms]
+(pass) CLI native IPC contract > describe: direct get_tool_detail [359.89ms]
+(pass) CLI native IPC contract > call: wraps call_tool and ignores traceparent _meta [344.88ms]
+(pass) CLI native IPC contract > call: --args and --args-file are equivalent [692.82ms]
+(pass) CLI native IPC contract > call: meta tool goes direct [341.19ms]
+(pass) CLI native IPC contract > tool-level failure exits 1 [335.16ms]
+(pass) CLI native IPC contract > top-level JSON-RPC error exits 1 and surfaces the message [364.74ms]
+(pass) CLI native IPC contract > native IPC disconnect exits 2 [522.98ms]
+(pass) CLI native IPC contract > connection refused exits 2 [353.47ms]
+(pass) CLI native IPC contract > usage errors exit 3 [150.58ms]
+(pass) CLI native IPC contract > image payload is saved without leaking base64 [477.31ms]
+(pass) CLI native IPC contract > --port 不再支持并给出明确错误 [51.88ms]
+(pass) CLI native IPC contract > GODOT_AUTOPILOT_PORT 不再支持 [57.78ms]
+(pass) CLI native IPC contract > pretty output indents but keeps the same payload [505.93ms]
+(pass) CLI native IPC contract > invalid JSON frame exits 2 [636.09ms]
+(pass) CLI native IPC contract > client timeout exits 2 [821.21ms]
+
+cli\tests\csharp_runtime_install.test.ts:
+(pass) C# runtime install configuration > skips a GDScript project [8.11ms]
+(pass) C# runtime install configuration > adds the autoload once to a C# project [4.90ms]
+
+cli\tests\debug-log-test-job.test.ts:
+(pass) T-10 命令契约 > debug/logs/test/job 子命令与 detach flags 在 spec 中登记 [1.13ms]
+(pass) T-10 命令契约 > tail 0 与 limit 0 返回空页，图片扩展名统一为 .png [3.61ms]
+(pass) T-10 命令契约 > debug repro 编排多个步骤，缺 --confirm 不发送任何工具调用 [299.42ms]
+(pass) T-10 命令契约 > logs editor/game/cli 过滤、导出并保留 tail 0 语义 [154.62ms]
+(pass) T-10 测试报告与任务状态 > JUnit XML 转义失败信息，coverage 与 shard/retries 参数进入 envelope [178.60ms]
+(pass) T-10 测试报告与任务状态 > detach 时 stdout 只有一份 envelope，进度写入 stderr [1132.75ms]
+(pass) T-10 测试报告与任务状态 > job status 绑定 generation 并持久化终态，cancel 报告真实阶段 [461.93ms]
+(pass) T-10 测试报告与任务状态 > monitor sessions limit 0 使用 session_id 字段命名 [148.43ms]
+
+cli\tests\detach.test.ts:
+(pass) spawnEditor 脱父验证 > 子进程退出后目标进程仍存活 [1247.39ms]
+
+cli\tests\docs_api.test.ts:
+(pass) docs api > 解析类、内建类、全局函数与全局枚举 [0.03ms]
+(pass) docs api > 合成 @GlobalScope 并可查询全局函数与枚举 [0.55ms]
+(pass) docs api > 保留继承链与类签名 [0.50ms]
+(pass) docs api > 搜索按精确、前缀、子串排序并支持 kind/class/limit [0.66ms]
+(pass) docs api > resolveMember 识别方法、属性、枚举值与枚举名 [0.55ms]
+(pass) docs api > 同名方法与属性返回全部匹配 [0.14ms]
+(pass) docs api > 类视图默认只给摘要与计数，按 section/member/full 展开 [0.17ms]
+(pass) docs api > Vector2 内建类包含成员、运算符与构造器 [0.08ms]
+(pass) docs api > 非法 section/kind 报用法错误 [0.11ms]
+(pass) docs api > 未知类与非法 dump 报对应错误 [0.08ms]
+
+cli\tests\docs_cache.test.ts:
+(pass) docs cache > bucketKey 按 stable 与预发布分桶 [1.03ms]
+(pass) docs cache > 写入后可读回文本、meta 与校验值 [12.36ms]
+(pass) docs cache > 覆盖写入保留可解析的完整文件且不残留临时文件 [28.02ms]
+(pass) docs cache > meta 缺失或损坏时视为无缓存 [3.60ms]
+(pass) docs cache > listBuckets 按版本排序且只列出完整桶 [9.50ms]
+(pass) docs cache > clearBuckets 只删除指定桶 [9.43ms]
+(pass) docs cache > 非法桶键被拒绝 [0.79ms]
+
+cli\tests\docs_command.test.ts:
+(pass) docs command > 缺子命令与未知子命令报用法错误 [1.13ms]
+(pass) docs command > search 支持 --docs-file 与 limit，stdout 是纯 JSON [7.40ms]
+(pass) docs command > search 支持 kind 与 class 过滤 [7.67ms]
+(pass) docs command > limit 上限 200 之外报用法错误 [4.20ms]
+(pass) docs command > class 默认给摘要，--section/--member 展开 [12.27ms]
+(pass) docs command > member 命中方法，未命中返回 1 [7.50ms]
+(pass) docs command > status 只读并报告项目 pin [6.04ms]
+(pass) docs command > clear 需要明确范围，--all-buckets 需要 --force-clear [6.22ms]
+
+cli\tests\docs_engine.test.ts:
+(pass) docs engine resolution > --godot 优先于 live 与项目 pin [1.03ms]
+(pass) docs engine resolution > live 实例优先于项目 pin [0.74ms]
+(pass) docs engine resolution > 无 live 时回退到项目 pin [0.75ms]
+(pass) docs engine resolution > 无 pin 时回退到最新缓存 [5.33ms]
+(pass) docs engine resolution > 无缓存时回退到 PATH [0.85ms]
+(pass) docs engine resolution > readGodotVersion 解析三段版本 [23.96ms]
+(pass) docs freshness > 完整版本按 x.y.z + status 比对 [5.42ms]
+(pass) docs freshness > 只有 x.y 时同 minor 复用且未验证 [3.61ms]
+(pass) docs ensure > 无缓存时自动导出一次，第二次命中缓存 [30.90ms]
+(pass) docs ensure > 同 minor 换 patch 会重导且仍只有一个桶 [44.28ms]
+(pass) docs ensure > 项目 pin 只有 x.y 时复用同 minor 缓存且 verified=false [17.97ms]
+(pass) docs ensure > 项目 pin 与可用二进制跨 minor 时报错并建议 --godot [1.03ms]
+(pass) docs ensure > 导出失败不写缓存且不回退 [1.56ms]
+(pass) docs ensure > 缓存损坏按缺失处理并重导 [42.38ms]
+(pass) docs ensure > exportDocs 校验目标版本后再写缓存 [17.38ms]
+(pass) docs ensure > --docs-file 绕过缓存并标记 external [4.32ms]
+(pass) docs ensure > cacheStatus 报告缺失、新鲜与漂移 [35.94ms]
+(pass) docs ensure > 并发写入同一桶仍得到可解析的完整文件 [51.50ms]
+
+cli\tests\doctor.test.ts:
+(pass) doctor --ci > 无实例与无缓存时给出稳定 code 与 remediation [3.42ms]
+(pass) doctor --ci > 陈旧实例报 GDA_STALE_INSTANCE 且 exit 2 [284.78ms]
+(pass) doctor --ci > catalog hash 不匹配报 GDA_CATALOG_HASH_MISMATCH [10.15ms]
+(pass) doctor --ci > doctor 子命令路由到 run [2.47ms]
+(pass) diagnose > 无目标时报 GDA_TARGET_FAILED 且给出可操作提示 [2.17ms]
+(pass) diagnose > 活实例经原生 hello 诊断成功且不发送 initialize 握手帧 [161.57ms]
+
+cli\tests\domain.test.ts:
+(pass) T-09 领域命令映射 > scene.property 映射 property_set 并返回 scene_path/revision/receipt [163.95ms]
+(pass) T-09 领域命令映射 > scene.tree 与 scene.verify/diff 映射 get_scene_tree 并强制验证标记 [455.45ms]
+(pass) T-09 领域命令映射 > scene.signal --disconnect 切换工具名 [159.85ms]
+(pass) T-09 领域命令映射 > script.create/patch/compile/attach/reload/test 映射到真实工具 [907.35ms]
+(pass) T-09 领域命令映射 > resource 读写与事务命令映射 [951.74ms]
+(pass) T-09 领域命令映射 > game 运行时命令映射与只读命令不需确认 [754.39ms]
+(pass) T-09 领域命令映射 > 所有 T-09 spec 存在且 tools 为非空数组 [1.21ms]
+(pass) T-09 领域命令映射 > 复杂 JSON 可经 --args-file 文件与 stdin - 提供 [289.36ms]
+(pass) T-09 领域命令映射 > gda tool call 仍可经原生 call.start 访问 canonical 工具 [156.22ms]
+(pass) T-09 领域命令映射 > CLI 端到端: gda scene tree 经领域路由到原生 call.start [200.39ms]
+(pass) T-09 领域命令映射 > CLI 端到端: gda tool call 可达未提升工具 [240.17ms]
+(pass) T-09 领域命令映射 > CLI 端到端: 高危命令缺 --confirm 时不建立原生连接 [204.55ms]
+(pass) T-09 统一高危确认 > 高危命令缺 --confirm 不发送任何原生调用 [1239.63ms]
+(pass) T-09 统一高危确认 > 高危命令带 --confirm 时执行并携带 confirm=true [160.19ms]
+(pass) T-09 统一高危确认 > 服务器再次要求确认且客户端未确认时返回工具失败 [162.21ms]
+
+cli\tests\flag-scope.test.ts:
+(pass) Flag 作用域与已退役 flag 删除 > 已退役 flag 不再被全局解析 [0.14ms]
+(pass) Flag 作用域与已退役 flag 删除 > 帮助文本不暴露已退役 flag [0.10ms]
+(pass) Flag 作用域与已退役 flag 删除 > 命令 spec 不声明已删除 flag [0.12ms]
+(pass) Flag 作用域与已退役 flag 删除 > --json 归一为 --format json 兼容 alias [0.03ms]
+(pass) Flag 作用域与已退役 flag 删除 > --tag/--include 可重复，单值 flag 重复报错 [0.07ms]
+(pass) Flag 作用域与已退役 flag 删除 > 命令局部 flag 由 spec 校验：tool.call 拒绝已退役 flag [0.15ms]
+(pass) Flag 作用域与已退役 flag 删除 > 多义 flag 已按命令拆分 [0.16ms]
+(pass) Flag 作用域与已退役 flag 删除 > 全局 flag 清单与迁移表一致 [0.13ms]
+
+cli\tests\harness.test.ts:
+(pass) IF-04 canonical catalog > exports the 253 canonical names without aliases [54.82ms]
+(pass) IF-01 setup > builds the seven-step command sequence in order [0.78ms]
+(pass) IF-01 setup > every gda step carries --project so no instance lookup falls back to the repo root [0.71ms]
+(pass) IF-01 setup > adds --headless only when explicitly requested [0.63ms]
+(pass) IF-01 setup > runs every step and returns 0 on full success [0.97ms]
+(pass) IF-01 setup > stops at the first failing step and returns its exit code [0.87ms]
+(pass) coverage parsing and computation > parses jsonl records and skips malformed lines [0.82ms]
+(pass) coverage parsing and computation > counts canonical usage, excludes aliases and marks invalid touches [0.93ms]
+(pass) coverage parsing and computation > uses the real 253 catalog and flags coverage with no evidence [67.89ms]
+(pass) coverage parsing and computation > CLI trace source drops plugin lifecycle events and pre-round calls [6.31ms]
+(pass) coverage parsing and computation > counts evidence rows from a table or markers [0.99ms]
+(pass) coverage parsing and computation > scopes coverage to the round start parsed from the directory name [0.92ms]
+(pass) IF-02 coverage command > writes coverage.json and snapshot and prints catalog_total=253 [33.56ms]
+(pass) IF-02 coverage command > uses the CLI trace source by default and snapshots only scoped tool calls [34.11ms]
+(pass) IF-02 coverage command > reads an exported trace snapshot via --trace [33.63ms]
+(pass) IF-02 coverage command > writes coverage scoped to the round start for a named round directory [33.19ms]
+(pass) IF-02 coverage command > returns a non-zero code when trace export fails [22.27ms]
+(pass) digest parsing and computation > extracts Q/S ids, levels, playtime and causal triples [1.38ms]
+(pass) digest parsing and computation > builds a digest with all required fields [0.92ms]
+(pass) digest parsing and computation > recognizes the functional-unit count and full-playthrough wording used in report section 3 [0.86ms]
+(pass) digest parsing and computation > throws on empty or unparseable inputs [0.91ms]
+(pass) IF-03 digest command > writes digest.json into the round directory [13.23ms]
+(pass) IF-03 digest command > reconciles coverage evidence fields with the complete evidence used by digest [5.76ms]
+(pass) IF-03 digest command > reports a missing input as error exit code 1 [0.96ms]
+(pass) main.ts harness registration > parses harness arguments strictly [1.26ms]
+(pass) main.ts harness registration > returns usage exit code 2 for invalid harness invocations [1.17ms]
+
+cli\tests\help-snapshots.test.ts:
+(pass) 帮助输出快照 > editor.stop 子命令帮助由 spec 字段稳定生成 [0.22ms]
+(pass) 帮助输出快照 > 每个 spec 有独立子命令帮助且首行与路径一致 [2.26ms]
+(pass) 帮助输出快照 > 领域帮助列出全部二级动作，不把 search/filter/categories 当一级 [0.41ms]
+(pass) 帮助输出快照 > gda commands --help 列出所有一级领域 [0.07ms]
+
+cli\tests\install.test.ts:
+(pass) install 运行实例路径匹配 > 大小写差异视为同一项目 [1.07ms]
+(pass) install 运行实例路径匹配 > 相对路径与绝对路径视为同一项目，空路径不匹配 [0.74ms]
+(pass) install skills > builtin 源写入入口卡与 references [37.56ms]
+(pass) install skills > 内置源与 --offline 写入入口与参考 [36.54ms]
+(pass) install skills > 已存在且内容不同时未传 force 报错 [81.46ms]
+(pass) install skills > 未加 --prune 只报告 stale，不删除退役目录 [46.08ms]
+(pass) install skills > --prune 删除退役目录并保留自建目录 [63.51ms]
+(pass) install skills > 目标不存在时 --prune 正常创建且没有 stale [34.74ms]
+(pass) install skills > --help 列出 --prune [0.84ms]
+
+cli\tests\install_ordering.test.ts:
+(pass) install plugin process shutdown ordering > does not stop the editor before a valid archive is ready [0.02ms]
+(pass) install plugin process shutdown ordering > stops the editor only after the archive is validated
+
+cli\tests\instances_ipc.test.ts:
+(pass) instances ipc endpoint > 旧记录缺 ipc 字段时解析为 null [3.18ms]
+(pass) instances ipc endpoint > 新记录解析 unix ipc 端点字段 [2.55ms]
+(pass) instances ipc endpoint > 新记录解析 tcp ipc 端点字段 [2.57ms]
+(pass) instances ipc endpoint > ipc 缺 path/tcp 地址时按无 IPC 处理 [3.01ms]
+
+cli\tests\instance_identity_test.ts:
+(pass) 实例身份二次确认 > pid 不存活时不发信号 [0.05ms]
+(pass) 实例身份二次确认 > pid 存活且端点存活时发信号 [0.01ms]
+(pass) 实例身份二次确认 > pid 存活但端点明确不存活时不发信号（防 PID 复用误杀）
+(pass) 实例身份二次确认 > 无端点信息时按 pid 判定，不误拒
+(pass) 实例身份二次确认 > 端点不符时回退为 pid 停止并给出告警，不误拒合法实例 [0.03ms]
+
+cli\tests\ipc-endpoint-transport.test.ts:
+(pass) 顶层命令 IPC 端点透传 > 登记端点端口与 legacy 端口不同且带 token 时 ping 连到登记端点并完成鉴权 [35.06ms]
+(pass) 顶层命令 IPC 端点透传 > tools list 连到登记端点并按请求形状调用 search_tools [34.86ms]
+(pass) 顶层命令 IPC 端点透传 > categories 透传登记端点且不触碰 legacy 端口 [37.08ms]
+(pass) 顶层命令 IPC 端点透传 > search categories 透传登记端点且不触碰 legacy 端口 [34.18ms]
+(pass) 顶层命令 IPC 端点透传 > search tools 透传登记端点且不触碰 legacy 端口 [34.33ms]
+(pass) 顶层命令 IPC 端点透传 > describe 透传登记端点且不触碰 legacy 端口 [33.93ms]
+(pass) 顶层命令 IPC 端点透传 > UNIX kind 登记端点把 socket 路径透传到传输层 [16.05ms]
+
+cli\tests\ipc_call_fallback.test.ts:
+(pass) call 原生通道安全语义 > IPC 超时后不重发，工具调用仅一次 [205.19ms]
+(pass) call 原生通道安全语义 > IPC 收到工具调用后断开不重发，工具调用仅一次 [25.44ms]
+killed 1 dangling process
+killed 1 dangling process
+killed 1 dangling process
+(fail) call 原生通道安全语义 > runCall 的 --port 目标只连接原生 IPC [8299.84ms]
+  ^ this test timed out after 5000ms.
+
+cli\tests\ipc_client.test.ts:
+(pass) ipc client > 长度前缀 JSON-RPC 请求-响应往返 [4.38ms]
+(pass) ipc client > 端口不可达映射为传输错误并提示 [2.60ms]
+(pass) ipc client > 非法 JSON 帧映射为传输错误 [1.06ms]
+(pass) ipc client > 超时映射为传输错误 [151.38ms]
+(pass) ipc client > 分块累计缓冲超过 4 MiB 但单帧合法时按完整帧接收 [16.32ms]
+(pass) ipc client > 单帧声明超过 4 MiB 上限时拒绝 [1.48ms]
+(pass) ipc client > 连接提前关闭映射为传输错误 [1.05ms]
+(pass) native-only transport > callTool 以端口为目标时只走原生 IPC 并完成握手 [1.20ms]
+(pass) native-only transport > 原生 IPC 不可达时直接失败且没有其它通道 [0.63ms]
+(pass) ipc session and socket channel > callTool 经 IPC 完成握手与调用 [0.97ms]
+killed 1 dangling process
+killed 1 dangling process
+killed 1 dangling process
+(fail) ipc session and socket channel > call --port 失败时直接报传输错误 [8133.74ms]
+  ^ this test timed out after 5000ms.
+
+cli\tests\ipc_no_resend.test.ts:
+(pass) IPC 失败分类标记 > 请求已发送与认证拒绝标记互不混淆 [0.14ms]
+(pass) IPC 发送后失败禁止重发 > tools/call 已收到后连接断开，不重发也不改投其它实例 [32.27ms]
+
+cli\tests\jam.test.ts:
+(pass) game jam themes > loads a 50-theme v2 bank with unique ids and complete fields [3.05ms]
+(pass) game jam themes > validates v2 theme data [1.10ms]
+(pass) brief rendering > renders only the sampled subset and design constraints [1.02ms]
+(pass) brief rendering > omits the constraints section when the jam has none [0.75ms]
+(pass) brief rendering > rejects missing and unknown placeholders [0.74ms]
+(pass) sampling > samples 3 to 5 unique items from the source array [0.99ms]
+(pass) sampling > uses different random sequences to produce different variants [0.87ms]
+(pass) sampling > renders a minimal Godot project with the requested name [0.69ms]
+(pass) sampling > derives ASCII slugs and leaves non-ASCII names to --slug [0.79ms]
+(pass) intake and project creation > draws an intake with a sampled brief and refreshes it on redraw [10.40ms]
+[ERROR] refusing to overwrite non-intake directory: C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\build\debug\cli-test-tmp\gda-jam-sPw6n1\brackeys_2026_2_trust_no_one\project
+(pass) intake and project creation > refuses to overwrite a non-intake directory [4.17ms]
+(pass) intake and project creation > creates a named project from the intake without design doc templates [18.16ms]
+(pass) intake and project creation > retries the hash when the same name is created twice [11.98ms]
+[ERROR] cannot derive an ASCII slug from the project name; pass --slug <ascii-slug>
+(pass) intake and project creation > requires an ASCII slug for non-ASCII names [10.24ms]
+[ERROR] output directory already exists: C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\build\debug\cli-test-tmp\gda-jam-nloz2S\custom
+(pass) intake and project creation > refuses an existing explicit output directory [7.17ms]
+[ERROR] missing intake project for brackeys_2026_2_trust_no_one; run jam first: C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\build\debug\cli-test-tmp\gda-jam-38Ic3C\brackeys_2026_2_trust_no_one\project
+(pass) intake and project creation > reports a missing intake as a usage error [2.06ms]
+(pass) e2e project > creates a fixed e2e project and refreshes it without losing the project [15.18ms]
+[ERROR] refusing to overwrite non-e2e directory: C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\build\debug\cli-test-tmp\gda-jam-bUo3D4\e2e
+[ERROR] refusing to reset non-e2e directory: C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t02\build\debug\cli-test-tmp\gda-jam-bUo3D4\e2e
+(pass) e2e project > resets the e2e project and refuses non-e2e directories [20.18ms]
+(pass) e2e project > keeps e2e projects out of the competition index and used themes [19.49ms]
+(pass) collection > scans projects, marks used themes, lists projects and writes an index [16.81ms]
+(pass) collection > creates a project from a fixture intake without loading theme data [4.14ms]
+
+cli\tests\jam_projects.test.ts:
+(pass) jam project discovery > finds nested projects, skips intakes and tool directories [14.60ms]
+(pass) jam project discovery > reads metadata and identifies intakes [9.76ms]
+
+cli\tests\job-reconnect.test.ts:
+(pass) T-10 断线重连与过期 > job wait 在读取连接断开后重连，且不重发原始 call.start [314.39ms]
+(pass) T-10 断线重连与过期 > 任务过期映射为 not_found，不陷入永久 working [298.57ms]
+(pass) T-10 断线重连与过期 > 事件 cursor 过期映射为 resync_required [308.56ms]
+(pass) T-10 断线重连与过期 > 编辑器重启后 generation/instance 变化报告 interrupted [303.19ms]
+
+cli\tests\lifecycle.test.ts:
+(pass) list > 空登记输出 [] 且 exit 0 [134.66ms]
+(pass) list > 只输出存活实例并标注 live [2137.55ms]
+(pass) list > --pretty 输出缩进多行 [1298.55ms]
+(skip) start > headless 启动写入登记并探测就绪
+(skip) start > ping 直达探测 1s 内就绪
+(skip) start > 同工程已有活跃实例时拒绝启动并给出端口、进程号与可操作提示
+(skip) start > 未知多实例取值拒绝第二实例
+(skip) start > 带空白大写 TRUE 允许第二实例
+(skip) start > 无活跃实例时正常启动且不给出冲突提示
+(skip) start > 显式指定端口时按用户意图启动并给出冲突提示
+(skip) start > 显式指定端口与既有实例同端口时提示端口已被占用
+(skip) start > 默认执行 import 预步，--no-import 跳过
+(skip) start > --play 就绪后调用 play_editor_current_scene
+(skip) start > 端口被占用时自动跳过选择下一个
+(skip) start > 显式 --port 直接使用
+(skip) start > 非 headless 不注入无头环境
+(skip) start > 就绪超时返回 exit 2、终止编辑器、清 pending 日志且不登记
+(skip) start > 编辑器进程立即退出时不登记、清 pending 日志且不留残留
+(skip) start > 就绪探测失败时终止进程、清理 pending 日志且不登记
+(pass) stop > 未命中提示 gda list 且 exit 2 [140.49ms]
+(pass) stop > 缺少 id 与 project 报用法错误 [133.05ms]
+(pass) stop > 优雅停止失败不静默升级，提示 --force-stop 且保留登记 [3170.50ms]
+(pass) stop > --force-stop 终止进程并清理登记 [1669.04ms]
+(pass) stop > 陈旧登记复用 pid 时拒绝停止且保留登记与进程 [1903.81ms]
+(pass) stop > 陈旧登记即使端点存活也拒绝停止 [1848.83ms]
+(pass) stop > 统一时间源登记的正常实例可停止 [2092.68ms]
+(pass) stop > 无法验证身份时必须 force-any 才发送信号 [2894.65ms]
+(pass) stop > 进程已死时直接清理登记 [1244.11ms]
+(pass) stop > --project 按工程路径定位实例 [2013.14ms]
+(pass) stop > --id 终止登记实例并清理登记 [1673.57ms]
+(pass) stop > --port 不再支持，stop 报用法错误 [139.58ms]
+(pass) stop > --port 无登记实例时报用法错误且不输出 ok:true [130.60ms]
+(pass) stop > --id 与 --port 互斥报用法错误 [156.24ms]
+(pass) stop > 位置 id 与 --id 互斥报用法错误 [129.13ms]
+(pass) stop > 含 .. 的相对 --project 在寻址链与 stop 下解析到同一实例 [2232.28ms]
+(pass) logs > 默认输出全部行，--tail 截取末 N 行 [815.34ms]
+(pass) logs > 实例未登记与日志文件缺失均报传输错误 [750.91ms]
+(pass) logs > 缺少 id 报用法错误 [139.72ms]
+(pass) CLI 端到端 > gda list 空登记输出 [] 且 exit 0 [191.46ms]
+(pass) CLI 端到端 > gda stop nope 未命中 exit 2 [202.02ms]
+(pass) T-08 命令树与 alias > gda editor list 空登记输出 [] [179.33ms]
+(pass) T-08 命令树与 alias > gda editor status 无实例输出原生状态错误且无传输专属字段 [192.70ms]
+(pass) T-08 命令树与 alias > gda editor stop 未命中 exit 2 [194.73ms]
+(pass) T-08 命令树与 alias > projects 旧顶层 alias 仍可用 [205.18ms]
+(pass) T-08 命令树与 alias > ping 旧顶层 alias 帮助指向 editor ping [199.65ms]
+(pass) T-08 命令树与 alias > gda tool categories --offline 无缓存报传输错误 [203.03ms]
+(pass) T-08 命令树与 alias > gda shell 缺少 --protocol ndjson 报用法错误 [201.89ms]
+(pass) T-08 命令树与 alias > gda doctor --ci 输出稳定字段 [204.36ms]
+
+cli\tests\list.test.ts:
+(pass) list 合并插件索引 > 合并 CLI registry 与插件索引并标注 source/live [814.41ms]
+(pass) list 合并插件索引 > pid 或 port 与 CLI 条目重复时保留 CLI 条目 [635.70ms]
+(pass) list 合并插件索引 > 按 startedAt 降序排列在 CLI 条目之后 [995.14ms]
+(pass) list 合并插件索引 > 进程已死的插件条目保留但 live=false [644.45ms]
+(pass) list 合并插件索引 > 插件索引损坏时跳过且不影响 CLI 条目 [247.76ms]
+(pass) list 合并插件索引 > 缺端口或进程号的插件条目保留且 port=null 可见 [8.24ms]
+(pass) list 合并插件索引 > --stale 仅保留非存活条目 [914.74ms]
+(pass) list 合并插件索引 > --projects 按工程聚合 [790.82ms]
+(pass) list 合并插件索引 > 空索引提示可加 --probe 探测端口 [2.69ms]
+(pass) list --probe 端口探测 > 命中监听端口时输出 source=probe 条目 [6.18ms]
+(pass) list --probe 端口探测 > 端口无人监听时省略条目且不报错 [3.37ms]
+(pass) list --probe 端口探测 > 非法 --probe 值报用法错误 [0.84ms]
+(pass) list --probe 端口探测 > parseProbePort 接受 1-65535 的整数 [0.62ms]
+(pass) list 兼容性 > 仅 CLI registry 时旧字段与值不变 [303.50ms]
+(pass) list 兼容性 > 空注册表输出空数组且退出码 0 [2.60ms]
+(pass) list 兼容性 > parseArgv 识别 list 的 --probe-port 端口值 [0.77ms]
+
+cli\tests\monitor.test.ts:
+(pass) parseMonitorText reads session, frames and custom changes [0.25ms]
+(pass) analyzeMonitorFile computes frame and series statistics [2.43ms]
+
+cli\tests\preflight.test.ts:
+(pass) detectActiveInstance > 无任何登记时检测不到活跃实例 [2.84ms]
+(pass) detectActiveInstance > CLI 注册表有存活实例时命中并带出端口与进程号 [299.71ms]
+(pass) detectActiveInstance > CLI 注册表条目进程已死时忽略 [141.52ms]
+(pass) detectActiveInstance > 插件实例索引的存活且端口可达记录被命中 [142.59ms]
+(pass) detectActiveInstance > 插件实例索引记录端口不可达时忽略 [169.17ms]
+(pass) detectActiveInstance > 插件实例索引记录进程已死时忽略 [141.00ms]
+(pass) detectActiveInstance > 其它工程的插件实例索引记录不被计入 [9.73ms]
+(pass) multiInstanceAllowed > 环境变量名与开启值集合锚点 [1.43ms]
+(pass) multiInstanceAllowed > 开启值表按 ASCII 裁剪与小写归一后生效 [2.07ms]
+(pass) multiInstanceAllowed > 未知值一律 fail-closed [1.41ms]
+
+cli\tests\probe.test.ts:
+(pass) endpointAlive > 监听端口判活为 true 并写入缓存 [1.16ms]
+(pass) endpointAlive > 无人监听判活为 false [0.61ms]
+(pass) endpointAlive > 缓存命中不再重新探测 [0.08ms]
+(pass) endpointAlive > 未探测端口返回 null
+
+cli\tests\process.test.ts:
+(pass) resolveGodotBin > ignores GODOT_PATH which is reserved for the L2 runner [0.27ms]
+(pass) resolveGodotBin > explicit --godot wins without touching the environment [0.09ms]
+(pass) resolveGodotBin > falls back to PATH lookup [1.36ms]
+(pass) isAlive > 存活进程为 true、已退出进程为 false（与 tasklist 本地化文案无关） [474.70ms]
+(pass) terminateProcess > 已退出进程返回 already-exited 且不误杀 [299.83ms]
+(pass) terminateProcess > 存活进程被终止且确认消失 [619.83ms]
+(pass) terminationNote > 三种结局都带 pid，失败结局带可执行补救指令 [0.18ms]
+(pass) spawnEditor > 引擎不可执行时报可诊断错误而非静默失败 [2.34ms]
+
+cli\tests\projects.test.ts:
+(pass) projects > 聚合工程名、hash、实例数与存活状态 [138.48ms]
+(pass) projects > 无工程目录时输出空数组并给出提示 [0.91ms]
+
+cli\tests\readback.test.ts:
+(pass) T-09 写后读回 > scene.property 写入后 scene.tree 读到相同值且调用顺序为先写后读 [561.98ms]
+(pass) T-09 写后读回 > resource.set 写入后 resource.get 读回写入值 [571.53ms]
+(pass) T-09 写后读回 > 高危资源事务经 --confirm 执行后可经 references 读回且不绕过确认 [882.86ms]
+
+cli\tests\registry.test.ts:
+(pass) stateDir > 返回 GODOT_AUTOPILOT_CLI_HOME 环境变量 [0.77ms]
+(pass) loadRegistry 三态 > 文件不存在返回空数据 [1.36ms]
+(pass) loadRegistry 三态 > 损坏 JSON 抛 CliError(Transport) [2.19ms]
+(pass) loadRegistry 三态 > 正常数据经 saveRegistry 往返 [518.69ms]
+(pass) 死 pid 清理 > 加载时剔除死 pid 条目并原子回写 [148.95ms]
+(pass) withLock 并发竞速 > 跨进程后进入者等待前者释放且都成功 [863.05ms]
+(pass) 孤儿 tmp 清理 > loadRegistry 删除死 pid 的孤儿 tmp 文件并保留当前进程 pid 的 tmp [287.29ms]
+(pass) readRawEntries 绕锁修复 > 子进程持锁期间 readRawEntries 等待锁释放后才返回 [655.30ms]
+(pass) findById > 命中与未命中 [592.81ms]
+(pass) findLiveByProject > 归一化路径比较并复核存活 [904.49ms]
+(pass) 锁偷取 > 死 pid 且 mtime 过旧的锁文件被等待超时后偷取成功 [2194.71ms]
+(pass) 锁偷取 > 存活 pid 的新鲜锁等待超时后抛 registry lock busy [2057.04ms]
+
+cli\tests\registry_atomic_test.ts:
+(pass) withRegistryLock 原子读改写 > 连续的读改写在单锁内完成且不丢记录 [171.78ms]
+(pass) withRegistryLock 原子读改写 > mutate 的返回值被透传 [2.62ms]
+
+cli\tests\restart.test.ts:
+(skip) restart > 重启成功：停止旧实例并按原端口、原 headless、原 godot 重新启动
+(skip) restart > 停止超时：--wait 的秒数同时约束停止阶段，超时后不启动新实例并保留旧登记
+(skip) restart > 启动失败：回滚新进程并提示原实例已停止
+(skip) restart > --force 强杀忽略优雅信号的旧实例后重启
+
+cli\tests\restart_port_note.test.ts:
+(pass) restart 端口语义 > 端口变化时回包说明新端口由插件决定 [0.05ms]
+(pass) restart 端口语义 > 端口相同时无需说明
+
+cli\tests\root_dir.test.ts:
+(pass) gdaHome > 环境变量覆写生效 [0.92ms]
+(pass) gdaHome > 覆写为相对路径时解析为绝对路径 [0.64ms]
+(pass) gdaHome > 未设覆写时回退到家目录下的 .godot-autopilot [0.60ms]
+(pass) gdaHome > 覆写为空白字符串时按未设处理 [0.64ms]
+(pass) stateDir > 默认落在集中根的 cli 子目录 [0.54ms]
+(pass) 注册表 > 写入条目后能从集中根下读出且含扩展字段 [139.32ms]
+(pass) 注册表 > 读取缺扩展字段的旧结构条目不抛异常且取默认值 [141.45ms]
+
+cli\tests\search_queries.test.ts:
+(pass) search queries baseline > contains fifty unique well-formed queries [0.13ms]
+
+cli\tests\security-policy.test.ts:
+(pass) archive entry validation > accepts relative entries [0.05ms]
+(pass) archive entry validation > rejects traversal, absolute and drive paths [0.03ms]
+(pass) task and skill names > task ids are whitelisted and hashed when unsafe [0.09ms]
+(pass) task and skill names > skill names reject dot segments [0.02ms]
+(pass) path containment > recognises nested paths and rejects sibling prefixes [0.08ms]
+(pass) path containment > normalises slash style and trailing separators
+(pass) process identity > rejects pid reuse by start time [0.04ms]
+(pass) update target restriction > only the running executable is a valid target [0.04ms]
+
+cli\tests\shell-ndjson.test.ts:
+(pass) gda shell --protocol ndjson > argv 请求经 argv 路径回显 id 与 argv，子进程退出码如实回传 [27.83ms]
+(pass) gda shell --protocol ndjson > 独立 shell 操作符 argv 元素与空 argv 被拒绝 [0.25ms]
+(pass) gda shell --protocol ndjson > 缺 --confirm 抛确认错误且不启动子进程 [0.12ms]
+(pass) gda shell --protocol ndjson > 超时 kill 子进程并产生结构化 timeout error [58.15ms]
+(pass) gda shell --protocol ndjson > 超长 argv 被 usage 错误拒绝 [0.28ms]
+(pass) gda shell --protocol ndjson > envelope 请求按 id 转发 [0.11ms]
+(pass) gda shell --protocol ndjson > shutdown 请求终止子进程并确认 id [4.28ms]
+(pass) gda shell --protocol ndjson > 未知请求类型产生 error frame [0.10ms]
+(pass) gda shell --protocol ndjson > 非 ndjson protocol 报用法错误 [0.25ms]
+(pass) gda shell --protocol ndjson > 非法 --timeout 报用法错误 [0.15ms]
+
+cli\tests\skills-sync.test.ts:
+(pass) skill asset manifest > schema、计数与 digest 由生成脚本写入且可复算 [1.83ms]
+(pass) gda skills sync > --check 预演只读：列出将删除/覆盖/保留项且不写盘 [7.41ms]
+(pass) gda skills sync > --dry-run 子动作同样不写盘 [6.61ms]
+(pass) gda skills sync > --force 删除旧 reference、覆盖受管文件并保留自建目录 [42.04ms]
+(pass) gda skills sync > 内容 digest 损坏时拒绝并要求 --force 修复 [82.41ms]
+(pass) gda skills sync > 旧 manifest 越界声明时拒绝且保留旧文件 [5.54ms]
+(pass) gda skills sync > 写盘中途失败回滚到旧安装并清理临时文件 [13.94ms]
+(pass) install skills upgrade > 旧版升级清零过期 reference、写入 recipe 并保留自建目录 [56.85ms]
+(pass) install skills upgrade > offline 安装使用内置技能且报告真实 asset 版本 [41.10ms]
+(pass) update skills status > 回报真实 asset version、digest 与已安装版本 [46.80ms]
+(pass) update skills status > 缓存版本与 asset 版本匹配状态可核查 [6.88ms]
+
+cli\tests\skills.test.ts:
+(pass) retired skills > 内置退役清单为 9 个领域册且不含入口 [0.07ms]
+(pass) retired skills > 旧 asset 缺少 retired 或含非法名时安全归一 [0.07ms]
+(pass) skills > list 离线列出 1 张入口技能卡并带路径与文件数 [0.92ms]
+(pass) skills > show 输出 SKILL.md 正文 [0.93ms]
+(pass) skills > show --file 读取 references 文件 [0.66ms]
+(pass) skills > 未知册名报用法错误 [0.24ms]
+(pass) skills > --file 逃出技能目录被拒 [0.20ms]
+(pass) skills > 缺子命令报用法错误 [0.07ms]
+
+cli\tests\skills_contract.test.ts:
+(pass) skills contract > skill book satisfies the CLI contract [12.61ms]
+
+cli\tests\source.test.ts:
+(pass) asset source > Release tag 无 v 前缀时回退并校验 [7.29ms]
+(pass) asset source > Release tag 带 v 前缀时直接命中 [3.98ms]
+(pass) asset source > 校验和不一致时拒绝 [4.27ms]
+
+cli\tests\status.test.ts:
+(pass) editor status 原生状态 > 输出 instance/project/version/ipc_kind/ready/tool_count/capabilities，无传输专属字段 [167.92ms]
+(pass) editor status 原生状态 > editor status 子命令经 run 分发且无实例时返回结构化错误 [1.95ms]
+(pass) editor status 原生状态 > editor ping 走原生 hello，不发送 initialize 握手帧 [158.05ms]
+(pass) editor status 原生状态 > 未知 editor 子命令报用法错误 [1.10ms]
+
+cli\tests\stop_diagnosis.test.ts:
+(pass) 任务存储中毒签名判定 > 命中：日志含 SDK 持久化失败签名 [0.81ms]
+(pass) 任务存储中毒签名判定 > 命中：CreateTask 抛出的持久化失败文本 [0.59ms]
+(pass) 任务存储中毒签名判定 > 未命中：无关日志与空文本 [0.64ms]
+(pass) graceful 失败提示增补 > 未命中时 stop 提示与基线一致 [0.69ms]
+(pass) graceful 失败提示增补 > 命中时 stop 提示含中毒诊断与 force 丢编辑风险 [0.58ms]
+(pass) graceful 失败提示增补 > 未命中时 restart 建议与基线一致 [0.61ms]
+(pass) graceful 失败提示增补 > 命中时 restart 建议含中毒诊断与 force 丢编辑风险 [0.57ms]
+(pass) graceful 失败提示增补 > force 语义不变：无论是否命中都保留 force 失败提示 [0.55ms]
+(pass) 中毒证据采集（集中根插件日志） > 命中：项目日志含签名时判定中毒 [9.98ms]
+(pass) 中毒证据采集（集中根插件日志） > 未命中：项目日志无签名时不诊断 [9.82ms]
+(pass) 中毒证据采集（集中根插件日志） > 未命中：无集中根项目目录时不伪造诊断 [0.78ms]
+(pass) 中毒证据采集（集中根插件日志） > 未命中：项目路径不匹配时不串读其他项目日志 [8.54ms]
+
+cli\tests\stop_method.test.ts:
+(pass) 停止方法选择 > 显式强制时强制 [0.02ms]
+(pass) 停止方法选择 > 无窗口实例强制，因为没有窗口可响应优雅关闭请求 [0.01ms]
+(pass) 停止方法选择 > 有窗口且未强制时优雅关闭
+(pass) 停止身份证据门禁 > 同源登记与观测时间一致时允许停止 [0.03ms]
+(pass) 停止身份证据门禁 > 登记时间陈旧或不可解析时拒绝，端点存活或 force-any 才放行 [0.03ms]
+(pass) 停止身份证据门禁 > 仅读到创建时间不构成证据
+(pass) 进程创建时间读取 > Windows 时间字符串解析为有限毫秒值 [0.02ms]
+(pass) 进程创建时间读取 > 非数字或非安全整数 pid 不进入探测命令 [0.03ms]
+
+cli\tests\target.test.ts:
+(pass) resolveTarget > --id 命中返回实例端口 [126.98ms]
+(pass) resolveTarget > --id 未命中按传输失败报错并附 list 提示 [1.25ms]
+(pass) resolveTarget > --id 指向已死进程按传输失败报错 [139.64ms]
+(pass) resolveTarget > --port 不再支持并给出明确错误 [1.33ms]
+(pass) resolveTarget > 显式 flag 互斥报用法错误 [1.11ms]
+(pass) resolveTarget > --project 登记命中优先返回实例端口 [2.21ms]
+(pass) resolveTarget > --project 未命中不再走 trace [4.14ms]
+(pass) resolveTarget > --project 未命中不再走 config [4.46ms]
+(pass) resolveTarget > --project 未命中且 trace/config 均缺失时报错而非 9527 [2.54ms]
+(pass) resolveTarget > --project 从子目录向上找到 project.godot 但仍需实例 [4.65ms]
+(pass) resolveTarget > 环境变量端口优先于 cwd 登记与默认 [1.18ms]
+(pass) resolveTarget > 环境变量不合法时静默回退 [1.15ms]
+(pass) resolveTarget > 无显式 flag 时 cwd 登记命中 [1.14ms]
+(pass) resolveTarget > 无显式 flag 且全部缺失时报错而非 9527 [1.52ms]
+(pass) resolveNativeTarget > 显式 selector 优先级 --id > --socket > --port > --project [2.03ms]
+(pass) resolveNativeTarget > --socket 返回 socket 链并附带 IPC endpoint [148.42ms]
+(pass) resolveNativeTarget > 原生寻址 --port 不再支持并给出明确错误 [2.64ms]
+(pass) resolveNativeTarget > --project 多实例产生 candidates 歧义错误 [279.81ms]
+(pass) resolveNativeTarget > --id 指向陈旧实例时拒绝固定 [154.07ms]
+(pass) resolveNativeTarget > --id 命中活实例时固定实例 id [142.98ms]
+
+cli\tests\test-report-junit.test.ts:
+(pass) T-10 JUnit 报告输出 > summary/cases 字段命名归一且统计与用例一致 [0.98ms]
+(pass) T-10 JUnit 报告输出 > JUnit XML 使用 testsuite/testcase/failure/skipped 并转义特殊字符 [0.70ms]
+(pass) T-10 JUnit 报告输出 > test.run 将 JUnit 写入指定路径并在 envelope 中返回 junit_path 与 coverage [312.22ms]
+(pass) T-10 JUnit 报告输出 > test scenario 未确认不发送工具调用 [305.91ms]
+
+cli\tests\tool-coverage.test.ts:
+(pass) T-09 工具覆盖 > canonical 工具目录可用 [1.28ms]
+(pass) T-09 工具覆盖 > scene/script/resource/game 的 spec.tools 全部指向 canonical 工具 [1.07ms]
+(pass) T-09 工具覆盖 > 每个 canonical 工具有专用命令或通用 tool call 通路 [1.18ms]
+(pass) T-09 工具覆盖 > 未提升工具经原生 call.start 仍可通用调用 [306.82ms]
+(pass) T-09 工具覆盖 > T-09 二级动作数量达到任务要求 [0.80ms]
+
+cli\tests\tools.test.ts:
+(pass) tool 子命令与离线 catalog > 离线 list 输出 source=offline 与 hash，过滤 category/tags [3.30ms]
+(pass) tool 子命令与离线 catalog > 离线 search/describe/categories 共用同一 catalog [3.19ms]
+(pass) tool 子命令与离线 catalog > catalog hash 被篡改时拒绝离线读取 [3.45ms]
+(pass) tool 子命令与离线 catalog > live catalog.list 不发送 initialize 握手帧并写入离线缓存 [151.81ms]
+(pass) tool 子命令与离线 catalog > 未知 tool 子命令报用法错误 [0.85ms]
+(pass) tools list (live) > list 请求全量并过滤 5 个协议工具 [290.59ms]
+(pass) tools list (live) > list 传 category 与 tags [295.78ms]
+(pass) tools list (live) > tools search/describe 已删除 [0.84ms]
+(pass) tools list (live) > 无 live 实例时报 live 错误而非离线 catalog [1.79ms]
+
+cli\tests\tty_mrtr.test.ts:
+(skip) live CLI MRTR over a pty > accepting the prompt retries with inputResponses
+(skip) live CLI MRTR over a pty > declining the prompt skips the call
+
+cli\tests\update.test.ts:
+(pass) cliUpdateBinaryName appends .exe on Windows [0.03ms]
+(pass) cliUpdateBinaryName keeps the extensionless name on POSIX [0.01ms]
+
+cli\tests\command-manifest\surface.test.ts:
+(pass) CLI command manifest > top-level registry matches the current surface snapshot [0.03ms]
+(pass) CLI command manifest > help text exposes the same top-level commands as the registry [0.14ms]
+(pass) CLI command manifest > every manifest entry has a runnable handler [0.03ms]
+
+cli\tests\skills-contract\tree.test.ts:
+(pass) Skills tree contract > English tree matches the current snapshot [0.05ms]
+(pass) Skills tree contract > embedded skill asset mirrors the tree [0.28ms]
+
+22 tests skipped:
+(skip) start > headless 启动写入登记并探测就绪
+(skip) start > ping 直达探测 1s 内就绪
+(skip) start > 同工程已有活跃实例时拒绝启动并给出端口、进程号与可操作提示
+(skip) start > 未知多实例取值拒绝第二实例
+(skip) start > 带空白大写 TRUE 允许第二实例
+(skip) start > 无活跃实例时正常启动且不给出冲突提示
+(skip) start > 显式指定端口时按用户意图启动并给出冲突提示
+(skip) start > 显式指定端口与既有实例同端口时提示端口已被占用
+(skip) start > 默认执行 import 预步，--no-import 跳过
+(skip) start > --play 就绪后调用 play_editor_current_scene
+(skip) start > 端口被占用时自动跳过选择下一个
+(skip) start > 显式 --port 直接使用
+(skip) start > 非 headless 不注入无头环境
+(skip) start > 就绪超时返回 exit 2、终止编辑器、清 pending 日志且不登记
+(skip) start > 编辑器进程立即退出时不登记、清 pending 日志且不留残留
+(skip) start > 就绪探测失败时终止进程、清理 pending 日志且不登记
+(skip) restart > 重启成功：停止旧实例并按原端口、原 headless、原 godot 重新启动
+(skip) restart > 停止超时：--wait 的秒数同时约束停止阶段，超时后不启动新实例并保留旧登记
+(skip) restart > 启动失败：回滚新进程并提示原实例已停止
+(skip) restart > --force 强杀忽略优雅信号的旧实例后重启
+(skip) live CLI MRTR over a pty > accepting the prompt retries with inputResponses
+(skip) live CLI MRTR over a pty > declining the prompt skips the call
+
+
+26 tests failed:
+(fail) native capabilities > status 输出统一 envelope（协议专属字段已删除） [8696.35ms]
+  ^ this test timed out after 5000ms.
+(fail) native capabilities > input_required 抛 ConfirmationRequiredError（exit 4，提示 --confirm）且不重发 [847.96ms]
+(fail) 请求形状 > call --args-file 读取文件作为参数 [5004.49ms]
+  ^ this test timed out after 5000ms.
+(fail) 载荷提取 > 多 text 载荷输出数组 [5281.89ms]
+  ^ this test timed out after 5000ms.
+(fail) 载荷提取 > 仅 image 载荷输出空对象并合并图片报告 [5482.23ms]
+  ^ this test timed out after 5000ms.
+(fail) 载荷提取 > text 与 image 合并到同一对象 [5651.71ms]
+  ^ this test timed out after 5000ms.
+(fail) 载荷提取 > --save-images 落盘 tempfile 目录 [5736.27ms]
+  ^ this test timed out after 5000ms.
+(fail) 载荷提取 > --pretty 缩进 2 空格 [5752.37ms]
+  ^ this test timed out after 5000ms.
+(fail) 载荷提取 > --raw 输出脱敏信封 [5847.00ms]
+  ^ this test timed out after 5000ms.
+(fail) 载荷提取 > text 非 JSON 报传输错误 [6147.24ms]
+  ^ this test timed out after 5000ms.
+(fail) 载荷提取 > content 为空报传输错误 [6002.00ms]
+  ^ this test timed out after 5000ms.
+(fail) search 投影 > query 输出 results 并只保留 name/score [6136.30ms]
+  ^ this test timed out after 5000ms.
+(fail) toolFailed > result.isError 导致 exit 1 [6427.05ms]
+  ^ this test timed out after 5000ms.
+(fail) toolFailed > 载荷顶层含 error 键导致 exit 1 [6269.33ms]
+  ^ this test timed out after 5000ms.
+(fail) toolFailed > 载荷内层 result 含 error 键导致 exit 1 [6454.75ms]
+  ^ this test timed out after 5000ms.
+(fail) toolFailed > results 数组项 status=error 导致 exit 1 [6603.47ms]
+  ^ this test timed out after 5000ms.
+(fail) toolFailed > 载荷 runtime_error=true 导致 exit 1 [6705.66ms]
+  ^ this test timed out after 5000ms.
+(fail) toolFailed > 载荷 structured_error.code 导致 exit 1 [6702.35ms]
+  ^ this test timed out after 5000ms.
+(fail) toolFailed > 载荷 structured_error 无 code 不判失败 [7003.88ms]
+  ^ this test timed out after 5000ms.
+(fail) toolFailed > runtime_error 非布尔 true 不判失败 [7165.19ms]
+  ^ this test timed out after 5000ms.
+(fail) toolFailed > 正常载荷不判失败并 exit 0 [7149.33ms]
+  ^ this test timed out after 5000ms.
+(fail) toolFailed > JSON-RPC 顶层 error 信封导致 exit 1 并透出服务端消息 [7414.50ms]
+  ^ this test timed out after 5000ms.
+(fail) toolFailed > JSON-RPC 顶层 error 信封在 --raw 下 exit 1，服务端消息保留在 stderr（失败时 data 为空） [7426.44ms]
+  ^ this test timed out after 5000ms.
+(fail) 连接与端口 > 连接失败 exit 2 且 stderr 含 suggestion [7592.52ms]
+  ^ this test timed out after 5000ms.
+(fail) call 原生通道安全语义 > runCall 的 --port 目标只连接原生 IPC [8299.84ms]
+  ^ this test timed out after 5000ms.
+(fail) ipc session and socket channel > call --port 失败时直接报传输错误 [8133.74ms]
+  ^ this test timed out after 5000ms.
+
+ 542 pass
+ 22 skip
+ 26 fail
+ 22 errors
+ 6845 expect() calls
+Ran 590 tests across 71 files. [290.40s]
+
+
+0% tests passed, 1 tests failed out of 1
+
+Label Time Summary:
+cli    = 290.44 sec*proc (1 test)
+
+Total Test time (real) = 290.49 sec
+
+The following tests FAILED:
+	1324 - cli_unit (Failed)                                 cli
+Errors while running CTest

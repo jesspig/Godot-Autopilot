@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "core/storage/project_store.hpp"
+
 namespace godot_autopilot {
 
 struct InstanceCandidate {
@@ -14,6 +16,7 @@ struct InstanceCandidate {
   std::string host;
   bool process_alive{false};
   bool port_in_use{false};
+  bool ipc_reachable{false};
 };
 
 struct InstanceConflict {
@@ -37,6 +40,8 @@ public:
 bool process_is_alive(int pid);
 
 bool port_is_in_use(int port, const std::string &host);
+
+bool ipc_endpoint_is_reachable(const IpcEndpointEntry &endpoint);
 
 } // namespace godot_autopilot
 

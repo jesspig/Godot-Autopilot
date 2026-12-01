@@ -300,7 +300,7 @@ Commands:
   tools list          List canonical tools from a live instance (--category/--tag)
   projects            List known Godot projects (offline)
   start               Start a Godot editor
-  stop                Stop a Godot editor (<id> | --id | --port | --project)
+  stop                Stop a Godot editor (<id> | --id | --project)
   restart             Restart a Godot editor with the same port and settings
   logs                Show an instance log
   cache list          List cache manifests
@@ -321,7 +321,7 @@ Commands:
   update <target>     Update cli, skills, plugin, or all (--check for status)
 
 Global options:
-  --port <text>       Target connection port (never a listen port)
+  --port <text>       Removed; use --id or --project
   --id <text>         Target instance id from the registry
   --project <text>    Project directory
   --socket <path>     Connect through the plugin's local IPC socket
