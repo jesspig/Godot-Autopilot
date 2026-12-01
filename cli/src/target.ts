@@ -248,13 +248,17 @@ export function resolveNativeTarget(opts: TargetSelector, ctx: TargetContext): R
   assertSingleSelector(opts);
 
   if (opts.id !== undefined) {
+    const record = readPluginInstanceIndex().find((item) => item.instanceId === opts.id);
+    if (record !== undefined && record.pid !== null && isAlive(record.pid)) {
+      return pin(resolved(record.ipcEndpoint?.port ?? record.port ?? 0, "id", "id", record), record.instanceId);
+    }
     const entry = ctx.findById(opts.id);
     if (entry === undefined) {
       throw new CliError(ExitCode.Transport, `unknown instance: ${opts.id} (run 'gda editor list' to see running instances)`);
     }
     assertInstanceFresh(entry);
-    const record = findPluginRecordByPort(entry.port);
-    return pin(resolved(entry.port, "id", "id", record, entry), entry.id);
+    const pluginRecord = findPluginRecordByPort(entry.port);
+    return pin(resolved(entry.port, "id", "id", pluginRecord, entry), entry.id);
   }
 
   if (opts.socketText !== undefined) return nativeBySocket(opts.socketText);

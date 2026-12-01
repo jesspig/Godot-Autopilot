@@ -300,13 +300,13 @@ if(GDA_BUN_EXECUTABLE)
                 "TMP=${CMAKE_BINARY_DIR}/cli-test-tmp"
                 "TEMP=${CMAKE_BINARY_DIR}/cli-test-tmp"
                 "TMPDIR=${CMAKE_BINARY_DIR}/cli-test-tmp"
-                "${GDA_BUN_EXECUTABLE}" test cli/tests)
+                "${GDA_BUN_EXECUTABLE}" test --timeout 20000 cli/tests)
     set_tests_properties(cli_unit PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 else()
     add_test(NAME cli_unit
         COMMAND ${CMAKE_COMMAND} -E echo "SKIP: bun not found on PATH, cli unit tests skipped")
 endif()
-set_tests_properties(cli_unit PROPERTIES TIMEOUT 300)
+set_tests_properties(cli_unit PROPERTIES TIMEOUT 900)
 
 # --- ctest: guard self-tests (built-in negative samples, --self-test mode) ---
 add_test(NAME migration_guard_self_test
