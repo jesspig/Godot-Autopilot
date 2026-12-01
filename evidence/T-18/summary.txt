@@ -1,0 +1,6 @@
+T-18 验证摘要
+
+- 构建：cmake --preset debug / cmake --build --preset debug，成功（exit 0）。
+- 定向：ctest --preset debug -R '^FileWriteVerificationTest\.'，32/32 passed（exit 0）。
+- 全量：ctest --preset debug，1382/1382 passed（1 项预置 Disabled 未运行），exit 0。
+- 合并：git merge develop（ef482fe 基线 findn 修复）成功，fast-forward。

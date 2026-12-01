@@ -1,0 +1,5 @@
+cmake --preset debug && cmake --build --preset debug
+EXIT=0
+构建目标：1607/1607；无编译错误（仅 godot-cpp 第三方头文件的 87 条既有 warning）
+证据采集：fix/t15-stop-identity 工作树，归并 develop ef482fe 后
+命令完整输出曾达 36 万行，按证据精简原则仅保留结论与关键统计。

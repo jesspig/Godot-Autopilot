@@ -32,6 +32,7 @@ export interface GlobalOptions {
   noImport?: boolean;
   force?: boolean;
   forceStop?: boolean;
+  forceAny?: boolean;
   forceClear?: boolean;
   forceInstall?: boolean;
   probe?: string;
@@ -145,6 +146,7 @@ const BOOLEAN_FLAGS: Record<string, keyof GlobalOptions> = {
   "--play": "play",
   "--no-import": "noImport",
   "--force-stop": "force",
+  "--force-any": "forceAny",
   "--force-clear": "force",
   "--force-install": "force",
   "--all-projects": "all",
@@ -347,6 +349,7 @@ Global options:
   --no-import         Skip the asset import pre-step (start/restart)
   --wait <sec>        Readiness/stop wait in seconds, 0 = do not wait (start/stop/restart)
   --force-stop        Force-stop the process (stop/restart)
+  --force-any         Confirm stopping without verifiable identity (stop)
   --force-clear       Confirm an explicit clear (docs clear, cache clear)
   --force-install     Overwrite existing managed files (install)
   --all-projects      Include projects with no running instance (list)
