@@ -1,6 +1,6 @@
 #include "tools/base/runtime_ops.hpp"
 #include "tools/base/job_wait.hpp"
-#include "tools/domains/debugger/debugger_ops.hpp"
+#include "tools/base/domain_hooks.hpp"
 
 #include "core/command_queue.hpp"
 #include "core/config.hpp"
@@ -9,7 +9,7 @@
 #include "runtime/game_response_envelope.hpp"
 #include "runtime/gda_protocol.hpp"
 #include "tools/base/ready_policy.hpp"
-#include "tools/domains/capture/capture_ops.hpp"
+
 #include "tools/base/debugger_access.hpp"
 #include "tools/base/dispatch.hpp"
 #include "util/error_util.hpp"
@@ -525,14 +525,14 @@ JV dispatch_game_request(int64_t request_id, const std::string &op,
   auto pending = create_pending_request(request_id, op, requested_session_id);
   auto state = std::make_shared<MainThreadTaskState>();
   const std::string label = "game request \"" + op + "\"";
-  dispatch::BoundedWaitOutcome outcome = dispatch::run_bounded_on_main_thread(
-      *queue, label, state,
+  dispatch::SubmitOutcome outcome = dispatch::submit_with_budget(
+      *queue, dispatch::make_submit_request(label, GDA_DISPATCH_WAIT_DEFAULT_MS),
+      dispatch::bind_state_task(state,
       [state, pending, request_id, op, params, suppress_error_breaks,
        wait_ready, requested_session_id](MainThreadTaskState &st) {
         st.result = send_request(request_id, op, params, suppress_error_breaks,
                                   wait_ready, requested_session_id, pending);
-      },
-      GDA_DISPATCH_WAIT_DEFAULT_MS);
+      }));
   if (outcome.timed_out) {
     abandon_pending_request(request_id, pending);
     return dispatch::main_thread_timeout_result(label, outcome.waited_ms,
@@ -568,8 +568,9 @@ JV read_capture_file(const godot_autopilot::util::JsonValue &pending_result,
     error["structured_error"] = std::move(details);
     return error;
   }
-  std::string b64 =
-      capture_ops::base64_encode(bytes.ptrw(), static_cast<size_t>(bytes.size()));
+  std::string b64 = domain_hooks::capture_base64(
+      reinterpret_cast<const uint8_t *>(bytes.ptrw()),
+      static_cast<size_t>(bytes.size()));
   JV r(JV::object_tag);
   r["data"] = JV(b64);
   r["format"] = JV("png");
@@ -586,7 +587,7 @@ JV read_capture_file(const godot_autopilot::util::JsonValue &pending_result,
     if (auto *value_p = pending_result.Find(key))
       r[key] = *value_p;
   }
-  capture_ops::CaptureSaveOptions save_options;
+  domain_hooks::CaptureSaveRequest save_options;
   if (auto *save_p = options.Find("save"); save_p && save_p->IsBool())
     save_options.save = save_p->GetBool();
   if (auto *dir_p = options.Find("save_dir");
@@ -595,7 +596,11 @@ JV read_capture_file(const godot_autopilot::util::JsonValue &pending_result,
     save_options.save = true;
   }
   if (save_options.save) {
-    JV saved = capture_ops::save_capture_bytes(bytes, save_options);
+    std::vector<uint8_t> byte_copy(static_cast<size_t>(bytes.size()));
+    for (size_t byte_index = 0; byte_index < byte_copy.size(); ++byte_index) {
+      byte_copy[byte_index] = static_cast<uint8_t>(bytes[byte_index]);
+    }
+    JV saved = domain_hooks::save_capture_bytes(byte_copy, save_options);
     if (saved.Contains("error"))
       return saved;
     r["saved_path"] = saved["saved_path"];
@@ -714,11 +719,11 @@ godot_autopilot::util::JsonValue build_game_timeout_receipt(const GameTimeoutRec
     details["code"] = JV("game_ready_timeout");
     details["retryable"] = JV(true);
     details["timeout_ms"] = JV(input.timeout_ms);
-    debugger_ops::SessionReadiness state;
+    domain_hooks::SessionReadinessView state;
     const auto ids = debugger_active_session_ids();
     if (!ids.empty())
-      state = debugger_ops::session_readiness(ids.front());
-    const char *diagnosis = debugger_ops::ready_diagnosis(state);
+      state = domain_hooks::session_readiness(ids.front());
+    const char *diagnosis = domain_hooks::ready_diagnosis(state);
     details["ready_diagnosis"] = JV(diagnosis);
     details["hello_attempts"] = JV(static_cast<int64_t>(state.hello_attempts));
     details["next_action"] = JV(
@@ -1341,12 +1346,12 @@ godot_autopilot::util::JsonValue finalize_capture_response(const godot_autopilot
   if (!queue)
     return error_json("editor command queue not initialized");
   auto state = std::make_shared<MainThreadTaskState>();
-  dispatch::BoundedWaitOutcome outcome = dispatch::run_bounded_on_main_thread(
-      *queue, "capture file read", state,
+  dispatch::SubmitOutcome outcome = dispatch::submit_with_budget(
+      *queue, dispatch::make_submit_request("capture file read", GDA_DISPATCH_WAIT_DEFAULT_MS),
+      dispatch::bind_state_task(state,
       [state, pending_result, options](MainThreadTaskState &st) {
         st.result = read_capture_file(pending_result, options);
-      },
-      GDA_DISPATCH_WAIT_DEFAULT_MS);
+      }));
   if (outcome.timed_out) {
     return dispatch::main_thread_timeout_result("capture file read",
                                                 outcome.waited_ms,

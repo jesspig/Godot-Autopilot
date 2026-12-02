@@ -53,12 +53,6 @@ export interface GcpEnvelopeLike {
   request_id?: string;
   seq?: number;
   event_type?: string;
-  confirmation?: {
-    ttl_ms?: number;
-    issued_at_ms?: number;
-    param_digest?: string;
-    nonce?: string;
-  };
 }
 
 export interface NativeCatalogEntry {
@@ -542,13 +536,6 @@ export function catalogCategories(tools: NativeCatalogEntry[]): string[] {
   return [...new Set(tools.map((entry) => entry.category).filter((category) => category !== ""))].sort();
 }
 
-export interface NativeCallChallenge {
-  ttl_ms: number;
-  issued_at_ms: number;
-  param_digest: string;
-  nonce: string;
-}
-
 export interface NativeCallOutcome {
   ok: boolean;
   status: string;
@@ -557,7 +544,6 @@ export interface NativeCallOutcome {
   request_id: string;
   artifact_id: string;
   digest: string;
-  challenge?: NativeCallChallenge;
   error_code: number;
   error_message: string;
 }
@@ -610,7 +596,6 @@ function callOutcome(response: GcpEnvelopeLike, requestId: string): NativeCallOu
   const record: Record<string, unknown> = raw !== null && typeof raw === "object" && !Array.isArray(raw)
     ? raw as Record<string, unknown>
     : {};
-  const challenge = response.confirmation;
   return {
     ok: status === "ok",
     status,
@@ -619,12 +604,6 @@ function callOutcome(response: GcpEnvelopeLike, requestId: string): NativeCallOu
     request_id: typeof record.request_id === "string" ? record.request_id : requestId,
     artifact_id: typeof record.artifact_id === "string" ? record.artifact_id : "",
     digest: typeof record.digest === "string" ? record.digest : "",
-    challenge: challenge === undefined ? undefined : {
-      ttl_ms: typeof challenge.ttl_ms === "number" ? challenge.ttl_ms : 0,
-      issued_at_ms: typeof challenge.issued_at_ms === "number" ? challenge.issued_at_ms : 0,
-      param_digest: typeof challenge.param_digest === "string" ? challenge.param_digest : "",
-      nonce: typeof challenge.nonce === "string" ? challenge.nonce : "",
-    },
     error_code: typeof response.error === "number" ? response.error : 0,
     error_message: typeof response.error_message === "string" ? response.error_message : "",
   };
@@ -666,22 +645,6 @@ export async function nativeInvokeForTarget(
   return nativeToolInvoke(endpoint, nativeInstanceId(target), tool, args, options);
 }
 
-export async function nativeCallConfirm(
-  endpoint: IpcEndpoint,
-  instanceId: string,
-  requestId: string,
-  nonce: string,
-  args: Record<string, unknown> = {},
-  options: NativeCallOptions = {},
-): Promise<NativeCallOutcome> {
-  const response = await nativeRequest(
-    endpoint, "call.confirm",
-    { ...encodeCallParams(args), confirm: "true", request_id: requestId, nonce },
-    instanceId, options.timeoutMs,
-  );
-  return callOutcome(response, requestId);
-}
-
 export async function nativeCallGet(
   endpoint: IpcEndpoint,
   instanceId: string,
@@ -714,20 +677,6 @@ export async function nativeToolInvoke(
   options: NativeCallOptions = {},
 ): Promise<NativeCallOutcome> {
   const started = await nativeCallStart(endpoint, instanceId, tool, args, options);
-  if (started.status === "needs_confirmation" && options.confirm === true) {
-    const nonce = started.challenge?.nonce ?? "";
-    if (nonce === "") {
-      return {
-        ...started,
-        ok: false,
-        error_message: "confirmation challenge is missing a nonce.",
-      };
-    }
-    return nativeCallConfirm(
-      endpoint, instanceId, started.request_id, nonce, { tool, ...args },
-      options,
-    );
-  }
   if (started.status !== "pending" || started.task_id === "") {
     return started;
   }

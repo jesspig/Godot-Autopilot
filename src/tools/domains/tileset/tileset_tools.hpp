@@ -8,6 +8,7 @@
 
 #include "tools/domains/tileset/tileset_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace tileset_tools {
@@ -52,37 +53,41 @@ inline godot_autopilot::util::JsonValue tileset_action_args(const godot_autopilo
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(1);
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "update_tileset",
-      "Modify a TileSet resource created by create_tilemap_tileset (memory:// reference, nothing is written to disk). action selects the operation: 'add_atlas_source' adds a TileSetAtlasSource with a texture (requires source_id 0-255 that is unused, texture path and tile_size {x, y}; optional margin and spacing) and splits the texture into one tile per grid cell; 'add_physics_layer' appends a physics layer (requires layer_id as a compatibility marker; the engine assigns the next index and ignores the supplied value; optional collision_layer and collision_mask bitmasks, default 1) and must run before set_tile_collision; 'set_tile_collision' sets collision polygons for one tile (requires source_id, atlas_coords and physics_layer; polygon is an array of {x, y} points or an array of such arrays, an empty array clears collision, points are relative to the tile center). Typical order: add_atlas_source, add_physics_layer, set_tile_collision. Example: {\"action\": \"add_atlas_source\", \"name\": \"TileSet\", \"source_id\": 0, \"texture\": \"res://tiles.png\", \"tile_size\": {\"x\": 16, \"y\": 16}} or {\"action\": \"set_tile_collision\", \"name\": \"TileSet\", \"source_id\": 0, \"atlas_coords\": {\"x\": 0, \"y\": 0}, \"physics_layer\": 0, \"polygon\": [{\"x\": -8, \"y\": -8}, {\"x\": 8, \"y\": -8}, {\"x\": 8, \"y\": 8}, {\"x\": -8, \"y\": 8}]}.",
-      "TileMap", {"tileset", "atlas", "texture", "physics", "layer", "collision", "polygon"},
-      SideEffect::None, tool_flags::kNone,
-      kUpdateTilesetParams, tileset_ops::handle_update_tileset,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("update_tileset")
+      .desc("Modify a TileSet resource created by create_tilemap_tileset (memory:// reference, nothing is written to disk). action selects the operation: 'add_atlas_source' adds a TileSetAtlasSource with a texture (requires source_id 0-255 that is unused, texture path and tile_size {x, y}; optional margin and spacing) and splits the texture into one tile per grid cell; 'add_physics_layer' appends a physics layer (requires layer_id as a compatibility marker; the engine assigns the next index and ignores the supplied value; optional collision_layer and collision_mask bitmasks, default 1) and must run before set_tile_collision; 'set_tile_collision' sets collision polygons for one tile (requires source_id, atlas_coords and physics_layer; polygon is an array of {x, y} points or an array of such arrays, an empty array clears collision, points are relative to the tile center). Typical order: add_atlas_source, add_physics_layer, set_tile_collision. Example: {\"action\": \"add_atlas_source\", \"name\": \"TileSet\", \"source_id\": 0, \"texture\": \"res://tiles.png\", \"tile_size\": {\"x\": 16, \"y\": 16}} or {\"action\": \"set_tile_collision\", \"name\": \"TileSet\", \"source_id\": 0, \"atlas_coords\": {\"x\": 0, \"y\": 0}, \"physics_layer\": 0, \"polygon\": [{\"x\": -8, \"y\": -8}, {\"x\": 8, \"y\": -8}, {\"x\": 8, \"y\": 8}, {\"x\": -8, \"y\": 8}]}.")
+      .category("TileMap")
+      .tags({"tileset", "atlas", "texture", "physics", "layer", "collision", "polygon"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kUpdateTilesetParams)
+      .handler(tileset_ops::handle_update_tileset)
+      .raw_schema(schema::build_action_schema(
           kUpdateTilesetActions, kUpdateTilesetParams,
-          "add_atlas_source: add a textured atlas source; add_physics_layer: append a physics layer; set_tile_collision: set collision polygons for one tile"),
-      {},
-      {"update_tileset action=add_atlas_source name=TileSet source_id=0 texture=res://tiles.png tile_size={\"x\":16,\"y\":16}",
-       "update_tileset action=add_physics_layer name=TileSet layer_id=0"}},
+          "add_atlas_source: add a textured atlas source; add_physics_layer: append a physics layer; set_tile_collision: set collision polygons for one tile"))
+      .aliases({})
+      .examples({"update_tileset action=add_atlas_source name=TileSet source_id=0 texture=res://tiles.png tile_size={\"x\":16,\"y\":16}",
+       "update_tileset action=add_physics_layer name=TileSet layer_id=0"})
+      .build(),
       {
           ToolAlias{
               "add_tilemap_atlas_source", "update_tileset",
               [](const godot_autopilot::util::JsonValue &args) {
                 return tileset_action_args(args, "add_atlas_source");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "add_tilemap_physics_layer", "update_tileset",
               [](const godot_autopilot::util::JsonValue &args) {
                 return tileset_action_args(args, "add_physics_layer");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "set_tilemap_tile_collision", "update_tileset",
               [](const godot_autopilot::util::JsonValue &args) {
                 return tileset_action_args(args, "set_tile_collision");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
       })));
   return v;
 }

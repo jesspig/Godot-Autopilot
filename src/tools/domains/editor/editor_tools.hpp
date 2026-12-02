@@ -11,6 +11,7 @@
 #include "tools/domains/editor/editor_ui_actions_ops.hpp"
 #include "tools/domains/editor/editor_ui_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace editor_tools {
@@ -212,232 +213,278 @@ inline godot_autopilot::util::JsonValue editor_optional_action_schema(
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(16);
-  v.push_back(make_spec_tool(ToolSpec{
-      "get_editor_state",
-      "Read editor session state in one action tool. action='selection' lists the nodes selected in the edited scene (name/class/path, empty array when none); action='root' returns the edited scene root {name,type,path} or null when no scene is open; action='open' lists the open scene tab paths; action='unsaved' lists scenes with unsaved changes; action='playing' reports {is_playing}; action='info' returns engine_version, project_name, main_scene, edited_root, open_scene_count and is_playing. All actions are read-only and never ask for confirmation.",
-      "Editor", {"editor", "state", "selection", "root", "open", "unsaved", "playing", "info", "get_editor_selection", "get_editor_edited_scene_root"}, SideEffect::None, tool_flags::kNone,
-      kGetEditorStateParams, editor_ops::handle_editor_state,
-      schema::build_action_schema(kGetEditorStateActions, kGetEditorStateParams,
-                                  "State to read: selection|root|open|unsaved|playing|info"),
-      {
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("get_editor_state")
+      .desc("Read editor session state in one action tool. action='selection' lists the nodes selected in the edited scene (name/class/path, empty array when none); action='root' returns the edited scene root {name,type,path} or null when no scene is open; action='open' lists the open scene tab paths; action='unsaved' lists scenes with unsaved changes; action='playing' reports {is_playing}; action='info' returns engine_version, project_name, main_scene, edited_root, open_scene_count and is_playing. All actions are read-only and never ask for confirmation.")
+      .category("Editor")
+      .tags({"editor", "state", "selection", "root", "open", "unsaved", "playing", "info", "get_editor_selection", "get_editor_edited_scene_root"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kGetEditorStateParams)
+      .handler(editor_ops::handle_editor_state)
+      .raw_schema(schema::build_action_schema(kGetEditorStateActions, kGetEditorStateParams,
+                                  "State to read: selection|root|open|unsaved|playing|info"))
+      .aliases({
           ToolAlias{"get_editor_selection", "get_editor_state",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "selection");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"get_editor_edited_scene_root", "get_editor_state",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "root");
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"selection\"}", "{\"action\":\"info\"}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "get_editor_ui",
-      "Read editor UI structure and geometry in one action tool. action='elements' enumerates editor controls with semantic path, type, text, tooltip, client-area rectangle and window_id (filters: query, type_filter, interactive_only, max_elements); action='hit' returns the control chain under a client-area position (position required; optional window_id, max_results, include_scene_nodes); action='geometry' reports how the editor 2D/3D viewport maps onto the window (optional viewport, index); action='scene_tree_items' lists Scene dock rows with path/name/type/depth/selected/rect (optional filter, selected_only, max_items). Read-only; use the paths with editor_ui_action.",
-      "Editor", {"editor", "ui", "elements", "hit", "geometry", "scene_tree", "scene_tree_items", "get_editor_ui_elements", "hit_test_editor_point", "get_editor_viewport_geometry", "scene_tree_items"}, SideEffect::None, tool_flags::kNone,
-      kGetEditorUiParams, editor_ui_ops::handle_editor_ui,
-      schema::build_action_schema(kGetEditorUiActions, kGetEditorUiParams,
-                                  "UI data to read: elements|hit|geometry|scene_tree_items"),
-      {
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"selection\"}", "{\"action\":\"info\"}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("get_editor_ui")
+      .desc("Read editor UI structure and geometry in one action tool. action='elements' enumerates editor controls with semantic path, type, text, tooltip, client-area rectangle and window_id (filters: query, type_filter, interactive_only, max_elements); action='hit' returns the control chain under a client-area position (position required; optional window_id, max_results, include_scene_nodes); action='geometry' reports how the editor 2D/3D viewport maps onto the window (optional viewport, index); action='scene_tree_items' lists Scene dock rows with path/name/type/depth/selected/rect (optional filter, selected_only, max_items). Read-only; use the paths with editor_ui_action.")
+      .category("Editor")
+      .tags({"editor", "ui", "elements", "hit", "geometry", "scene_tree", "scene_tree_items", "get_editor_ui_elements", "hit_test_editor_point", "get_editor_viewport_geometry", "scene_tree_items"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kGetEditorUiParams)
+      .handler(editor_ui_ops::handle_editor_ui)
+      .raw_schema(schema::build_action_schema(kGetEditorUiActions, kGetEditorUiParams,
+                                  "UI data to read: elements|hit|geometry|scene_tree_items"))
+      .aliases({
           ToolAlias{"get_editor_ui_elements", "get_editor_ui",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "elements");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"hit_test_editor_point", "get_editor_ui",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "hit");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"get_editor_viewport_geometry", "get_editor_ui",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "geometry");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"scene_tree_items", "get_editor_ui",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "scene_tree_items");
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"elements\",\"query\":\"Save\",\"interactive_only\":true}",
-       "{\"action\":\"scene_tree_items\",\"filter\":\"Player\"}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "get_editor_files",
-      "Inspect the editor file system in one action tool. action='tree' fetches the resource directory tree rooted at path/prefix with optional depth and filter; action='status' reports {scanning,progress}; action='scan' triggers an asynchronous rescan (returns 'ok', or {skipped,reason:'already scanning'}), then poll action='status' until scanning is false. All actions are read-tier except that scan asks the editor to rescan; none require confirmation.",
-      "Editor", {"editor", "filesystem", "files", "tree", "status", "scan", "get_editor_file_system_tree", "get_editor_file_system_status", "scan_editor_file_system"}, SideEffect::None, tool_flags::kNone,
-      kGetEditorFilesParams, editor_ops::handle_editor_files,
-      schema::build_action_schema(kGetEditorFilesActions, kGetEditorFilesParams,
-                                  "File-system action: tree|status|scan"),
-      {
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"elements\",\"query\":\"Save\",\"interactive_only\":true}",
+       "{\"action\":\"scene_tree_items\",\"filter\":\"Player\"}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("get_editor_files")
+      .desc("Inspect the editor file system in one action tool. action='tree' fetches the resource directory tree rooted at path/prefix with optional depth and filter; action='status' reports {scanning,progress}; action='scan' triggers an asynchronous rescan (returns 'ok', or {skipped,reason:'already scanning'}), then poll action='status' until scanning is false. All actions are read-tier except that scan asks the editor to rescan; none require confirmation.")
+      .category("Editor")
+      .tags({"editor", "filesystem", "files", "tree", "status", "scan", "get_editor_file_system_tree", "get_editor_file_system_status", "scan_editor_file_system"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kGetEditorFilesParams)
+      .handler(editor_ops::handle_editor_files)
+      .raw_schema(schema::build_action_schema(kGetEditorFilesActions, kGetEditorFilesParams,
+                                  "File-system action: tree|status|scan"))
+      .aliases({
           ToolAlias{"get_editor_file_system_tree", "get_editor_files",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "tree");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"get_editor_file_system_status", "get_editor_files",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "status");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"scan_editor_file_system", "get_editor_files",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "scan");
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"tree\",\"path\":\"res://\",\"depth\":3}",
-       "{\"action\":\"status\"}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "editor_scene_control",
-      "Control the editor scene lifecycle in one action tool. action='create' makes a new scene with a root of type/name (optional close_current, timeout_ms); action='open' opens path (optional reload_if_open); action='close' closes the current tab when it has no unsaved changes; action='reload' reloads the edited scene or scene_path from disk; when the target has unsaved changes it requires discard_unsaved=true and confirm=true and snapshots the in-memory scene to user:// before reloading; action='play' launches the edited scene and reports result ok/already_playing with is_playing; action='stop' stops the running game. Every action modifies editor window state; read the follow-up state with get_editor_state.",
-      "Editor", {"editor", "scene", "create", "open", "close", "reload", "play", "stop", "create_editor_scene", "open_editor_scene", "close_editor_scene", "reload_editor_scene", "play_editor_current_scene", "stop_editor_playing"}, SideEffect::ModifiesWindow, tool_flags::kMutating,
-      kEditorSceneControlParams, editor_ops::handle_editor_scene_control,
-      schema::build_action_schema(kEditorSceneControlActions,
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"tree\",\"path\":\"res://\",\"depth\":3}",
+       "{\"action\":\"status\"}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("editor_scene_control")
+      .desc("Control the editor scene lifecycle in one action tool. action='create' makes a new scene with a root of type/name (optional close_current, timeout_ms); action='open' opens path (optional reload_if_open); action='close' closes the current tab when it has no unsaved changes; action='reload' reloads the edited scene or scene_path from disk; when the target has unsaved changes it requires discard_unsaved=true and confirm=true and snapshots the in-memory scene to user:// before reloading; action='play' launches the edited scene and reports result ok/already_playing with is_playing; action='stop' stops the running game. Every action modifies editor window state; read the follow-up state with get_editor_state.")
+      .category("Editor")
+      .tags({"editor", "scene", "create", "open", "close", "reload", "play", "stop", "create_editor_scene", "open_editor_scene", "close_editor_scene", "reload_editor_scene", "play_editor_current_scene", "stop_editor_playing"})
+      .side_effect(SideEffect::ModifiesWindow)
+      .flags(tool_flags::kNone)
+      .params(kEditorSceneControlParams)
+      .handler(editor_ops::handle_editor_scene_control)
+      .raw_schema(schema::build_action_schema(kEditorSceneControlActions,
                                   kEditorSceneControlParams,
-                                  "Scene lifecycle action: create|open|close|reload|play|stop"),
-      {
+                                  "Scene lifecycle action: create|open|close|reload|play|stop"))
+      .aliases({
           ToolAlias{"create_editor_scene", "editor_scene_control",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "create");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"open_editor_scene", "editor_scene_control",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "open");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"close_editor_scene", "editor_scene_control",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "close");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"reload_editor_scene", "editor_scene_control",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "reload");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"play_editor_current_scene", "editor_scene_control",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "play");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"stop_editor_playing", "editor_scene_control",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "stop");
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"open\",\"path\":\"res://game.tscn\"}",
-       "{\"action\":\"play\"}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "save_editor_scene",
-      "Save editor scenes to disk in one action tool. action='save' (the default when action is omitted, preserving the old call shape) saves the edited scene and attaches the memory/disk receipt (optional include_hash, include_paths); a scene without a file path is written to res://<root>.tscn with a note; action='save_as' normalizes path to a res:// scene path, requires overwrite=true and confirm=true when the target exists, and reports saved/tab_path_registered plus the same receipt; action='save_all' saves every open scene tab. All actions write files; the result carries the on-disk receipt.",
-      "Editor", {"editor", "scene", "save", "save_as", "save_all", "save_editor_scene_as", "save_editor_scenes"}, SideEffect::WritesFile, tool_flags::kMutating,
-      kSaveEditorSceneParams, editor_ops::handle_editor_save,
-      editor_optional_action_schema(kSaveEditorSceneActions,
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"open\",\"path\":\"res://game.tscn\"}",
+       "{\"action\":\"play\"}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("save_editor_scene")
+      .desc("Save editor scenes to disk in one action tool. action='save' (the default when action is omitted, preserving the old call shape) saves the edited scene and attaches the memory/disk receipt (optional include_hash, include_paths); a scene without a file path is written to res://<root>.tscn with a note; action='save_as' normalizes path to a res:// scene path, requires overwrite=true and confirm=true when the target exists, and reports saved/tab_path_registered plus the same receipt; action='save_all' saves every open scene tab. All actions write files; the result carries the on-disk receipt.")
+      .category("Editor")
+      .tags({"editor", "scene", "save", "save_as", "save_all", "save_editor_scene_as", "save_editor_scenes"})
+      .side_effect(SideEffect::WritesFile)
+      .flags(tool_flags::kNone)
+      .params(kSaveEditorSceneParams)
+      .handler(editor_ops::handle_editor_save)
+      .raw_schema(editor_optional_action_schema(kSaveEditorSceneActions,
                                     kSaveEditorSceneParams,
-                                    "Save action: save (default when omitted)|save_as|save_all"),
-      {
+                                    "Save action: save (default when omitted)|save_as|save_all"))
+      .aliases({
           ToolAlias{"save_editor_scene_as", "save_editor_scene",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "save_as");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"save_editor_scenes", "save_editor_scene",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "save_all");
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"save\"}",
-       "{\"action\":\"save_as\",\"path\":\"res://levels/level1.tscn\"}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "editor_selection_set",
-      "Select nodes in the edited scene in one action tool. action='set' replaces the selection with exactly paths (unresolvable entries are skipped); action='select_tree' selects path, optionally appends with add, opens it in the Inspector with inspect and scrolls the Scene dock with focus. Both actions modify editor window state; use get_editor_state action=selection to verify.",
-      "Editor", {"editor", "selection", "set", "select", "scene_tree", "set_editor_selection", "select_scene_tree_node"}, SideEffect::ModifiesWindow, tool_flags::kMutating,
-      kEditorSelectionSetParams, editor_ops::handle_editor_selection_set,
-      schema::build_action_schema(kEditorSelectionSetActions,
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"save\"}",
+       "{\"action\":\"save_as\",\"path\":\"res://levels/level1.tscn\"}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("editor_selection_set")
+      .desc("Select nodes in the edited scene in one action tool. action='set' replaces the selection with exactly paths (unresolvable entries are skipped); action='select_tree' selects path, optionally appends with add, opens it in the Inspector with inspect and scrolls the Scene dock with focus. Both actions modify editor window state; use get_editor_state action=selection to verify.")
+      .category("Editor")
+      .tags({"editor", "selection", "set", "select", "scene_tree", "set_editor_selection", "select_scene_tree_node"})
+      .side_effect(SideEffect::ModifiesWindow)
+      .flags(tool_flags::kNone)
+      .params(kEditorSelectionSetParams)
+      .handler(editor_ops::handle_editor_selection_set)
+      .raw_schema(schema::build_action_schema(kEditorSelectionSetActions,
                                   kEditorSelectionSetParams,
-                                  "Selection action: set|select_tree"),
-      {
+                                  "Selection action: set|select_tree"))
+      .aliases({
           ToolAlias{"set_editor_selection", "editor_selection_set",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "set");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"select_scene_tree_node", "editor_selection_set",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "select_tree");
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"set\",\"paths\":[\"Player\"]}",
-       "{\"action\":\"select_tree\",\"path\":\"Player\",\"focus\":true}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "editor_undo",
-      "Drive the editor undo/redo history in one action tool. action='create' opens a named action; action='add_do' and action='add_undo' register the redo/undo method calls for node_path/method with an optional value; action='commit' closes the action so it becomes one history step. add_do/add_undo keep the do/undo branch explicit and accept an optional side marker ('do' for add_do, 'undo' for add_undo) that is rejected when it would swap the branch, so merged calls cannot reorder the pair. action='undo' and action='redo' execute one step on the global history; action='history' reports has_undo, has_redo, current_action_name and history_count without changing anything; action='clear' wipes the global history (optional increase_version). Every action except history modifies editor state; none require confirmation. Verify the result through has_undo/has_redo and get_editor_state.",
-      "Editor", {"editor", "undo", "redo", "history", "clear", "create", "add_do", "add_undo", "commit", "create_editor_undo_redo_action", "add_editor_undo_redo_do", "add_editor_undo_redo_undo", "commit_editor_undo_redo"}, SideEffect::ModifiesWindow, tool_flags::kMutating | tool_flags::kUndoable,
-      kEditorUndoParams, editor_ops::handle_editor_undo,
-      schema::build_action_schema(kEditorUndoActions, kEditorUndoParams,
-                                  "Undo history action: create|add_do|add_undo|commit|undo|redo|history|clear"),
-      {
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"set\",\"paths\":[\"Player\"]}",
+       "{\"action\":\"select_tree\",\"path\":\"Player\",\"focus\":true}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("editor_undo")
+      .desc("Drive the editor undo/redo history in one action tool. action='create' opens a named action; action='add_do' and action='add_undo' register the redo/undo method calls for node_path/method with an optional value; action='commit' closes the action so it becomes one history step. add_do/add_undo keep the do/undo branch explicit and accept an optional side marker ('do' for add_do, 'undo' for add_undo) that is rejected when it would swap the branch, so merged calls cannot reorder the pair. action='undo' and action='redo' execute one step on the global history; action='history' reports has_undo, has_redo, current_action_name and history_count without changing anything; action='clear' wipes the global history (optional increase_version). Every action except history modifies editor state; none require confirmation. Verify the result through has_undo/has_redo and get_editor_state.")
+      .category("Editor")
+      .tags({"editor", "undo", "redo", "history", "clear", "create", "add_do", "add_undo", "commit", "create_editor_undo_redo_action", "add_editor_undo_redo_do", "add_editor_undo_redo_undo", "commit_editor_undo_redo"})
+      .side_effect(SideEffect::ModifiesWindow)
+      .flags(tool_flags::kNone)
+      .params(kEditorUndoParams)
+      .handler(editor_ops::handle_editor_undo)
+      .raw_schema(schema::build_action_schema(kEditorUndoActions, kEditorUndoParams,
+                                  "Undo history action: create|add_do|add_undo|commit|undo|redo|history|clear"))
+      .aliases({
           ToolAlias{"create_editor_undo_redo_action", "editor_undo",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "create");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"add_editor_undo_redo_do", "editor_undo",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "add_do");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"add_editor_undo_redo_undo", "editor_undo",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "add_undo");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"commit_editor_undo_redo", "editor_undo",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "commit");
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"create\",\"name\":\"Move player\"}",
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"create\",\"name\":\"Move player\"}",
        "{\"action\":\"add_do\",\"node_path\":\"Player\",\"method\":\"set_position\",\"value\":{\"x\":10,\"y\":20}}",
-       "{\"action\":\"history\"}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "script_editor",
-      "Open, navigate and maintain scripts in the editor's Script Editor in one action tool. action='open' opens path through EditorInterface.edit_script with optional 1-based line/column (line -1 keeps the caret) and grab_focus, then reports the resulting caret position; action='goto' jumps to a 1-based line in the current script through ScriptEditor.goto_line, or opens path at that line; action='list_open' lists open scripts with unsaved/current flags; action='current' reports the active script path, unsaved state and caret; action='unsaved' lists scripts with unsaved changes; action='save_all' saves every open script and returns saved_paths plus unsaved_after; action='reload_open' reloads open scripts from disk; action='close' closes path and discards unsaved changes. Every action modifies editor window state; none require confirmation. Read action=goto or action=current caret_line to prove the line jump.",
-      "Editor", {"editor", "script", "script_editor", "open", "goto", "save", "reload", "close", "unsaved"},
-      SideEffect::ModifiesWindow, tool_flags::kMutating,
-      kScriptEditorParams, editor_ops::handle_script_editor,
-      schema::build_action_schema(kScriptEditorActions, kScriptEditorParams,
-                                  "Script editor action: open|goto|list_open|current|unsaved|save_all|reload_open|close"),
-      {},
-      {"{\"action\":\"open\",\"path\":\"res://scripts/player.gd\",\"line\":12,\"column\":5}",
-       "{\"action\":\"goto\",\"line\":42}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "editor_session",
-      "Read and drive the editable scene session in one action tool. action='get' reports every open scene tab root (name/type/scene_file_path/unsaved), the unsaved scene list, edited_root and playing {is_playing, playing_scene}; action='mark_unsaved' marks the edited scene as dirty; action='play_main' runs the project's main scene; action='play_custom' runs path. get is read-tier; mark_unsaved/play_main/play_custom modify editor window state but never ask for confirmation. With several scene tabs open, use get instead of assuming a single edited root.",
-      "Editor", {"editor", "session", "scenes", "open", "unsaved", "playing", "play", "mark_unsaved"},
-      SideEffect::ModifiesWindow, tool_flags::kMutating,
-      kEditorSessionParams, editor_ops::handle_editor_session,
-      schema::build_action_schema(kEditorSessionActions, kEditorSessionParams,
-                                  "Session action: get|mark_unsaved|play_main|play_custom"),
-      {},
-      {"{\"action\":\"get\"}",
-       "{\"action\":\"play_custom\",\"path\":\"res://levels/level1.tscn\"}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "editor_inspect",
-      "Inspect resources and scene nodes in the editor Inspector in one action tool. action='inspect_object' opens resource_path or node_path in the Inspector (optional for_property, inspector_only); action='edit_resource' opens resource_path as an edited resource; action='edit_node' focuses node_path in the Inspector and scene dock; action='selected_path' reports the selected property path and the edited object; action='expand_all' and action='collapse_all' fold the Inspector tree. inspect_object/edit_resource/edit_node modify editor window state, selected_path/expand_all/collapse_all are read-tier; none require confirmation. inspect_editor_resource is the legacy alias of action=edit_resource.",
-      "Editor", {"editor", "inspect", "inspector", "resource", "node", "selected_path", "expand_all", "collapse_all", "inspect_editor_resource"},
-      SideEffect::ModifiesWindow, tool_flags::kMutating,
-      kEditorInspectParams, editor_ops::handle_editor_inspect,
-      schema::build_action_schema(kEditorInspectActions, kEditorInspectParams,
-                                  "Inspector action: inspect_object|edit_resource|edit_node|selected_path|expand_all|collapse_all"),
-      {
+       "{\"action\":\"history\"}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("script_editor")
+      .desc("Open, navigate and maintain scripts in the editor's Script Editor in one action tool. action='open' opens path through EditorInterface.edit_script with optional 1-based line/column (line -1 keeps the caret) and grab_focus, then reports the resulting caret position; action='goto' jumps to a 1-based line in the current script through ScriptEditor.goto_line, or opens path at that line; action='list_open' lists open scripts with unsaved/current flags; action='current' reports the active script path, unsaved state and caret; action='unsaved' lists scripts with unsaved changes; action='save_all' saves every open script and returns saved_paths plus unsaved_after; action='reload_open' reloads open scripts from disk; action='close' closes path and discards unsaved changes. Every action modifies editor window state; none require confirmation. Read action=goto or action=current caret_line to prove the line jump.")
+      .category("Editor")
+      .tags({"editor", "script", "script_editor", "open", "goto", "save", "reload", "close", "unsaved"})
+      .side_effect(SideEffect::ModifiesWindow)
+      .flags(tool_flags::kNone)
+      .params(kScriptEditorParams)
+      .handler(editor_ops::handle_script_editor)
+      .raw_schema(schema::build_action_schema(kScriptEditorActions, kScriptEditorParams,
+                                  "Script editor action: open|goto|list_open|current|unsaved|save_all|reload_open|close"))
+      .aliases({})
+      .examples({"{\"action\":\"open\",\"path\":\"res://scripts/player.gd\",\"line\":12,\"column\":5}",
+       "{\"action\":\"goto\",\"line\":42}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("editor_session")
+      .desc("Read and drive the editable scene session in one action tool. action='get' reports every open scene tab root (name/type/scene_file_path/unsaved), the unsaved scene list, edited_root and playing {is_playing, playing_scene}; action='mark_unsaved' marks the edited scene as dirty; action='play_main' runs the project's main scene; action='play_custom' runs path. get is read-tier; mark_unsaved/play_main/play_custom modify editor window state but never ask for confirmation. With several scene tabs open, use get instead of assuming a single edited root.")
+      .category("Editor")
+      .tags({"editor", "session", "scenes", "open", "unsaved", "playing", "play", "mark_unsaved"})
+      .side_effect(SideEffect::ModifiesWindow)
+      .flags(tool_flags::kNone)
+      .params(kEditorSessionParams)
+      .handler(editor_ops::handle_editor_session)
+      .raw_schema(schema::build_action_schema(kEditorSessionActions, kEditorSessionParams,
+                                  "Session action: get|mark_unsaved|play_main|play_custom"))
+      .aliases({})
+      .examples({"{\"action\":\"get\"}",
+       "{\"action\":\"play_custom\",\"path\":\"res://levels/level1.tscn\"}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("editor_inspect")
+      .desc("Inspect resources and scene nodes in the editor Inspector in one action tool. action='inspect_object' opens resource_path or node_path in the Inspector (optional for_property, inspector_only); action='edit_resource' opens resource_path as an edited resource; action='edit_node' focuses node_path in the Inspector and scene dock; action='selected_path' reports the selected property path and the edited object; action='expand_all' and action='collapse_all' fold the Inspector tree. inspect_object/edit_resource/edit_node modify editor window state, selected_path/expand_all/collapse_all are read-tier; none require confirmation. inspect_editor_resource is the legacy alias of action=edit_resource.")
+      .category("Editor")
+      .tags({"editor", "inspect", "inspector", "resource", "node", "selected_path", "expand_all", "collapse_all", "inspect_editor_resource"})
+      .side_effect(SideEffect::ModifiesWindow)
+      .flags(tool_flags::kNone)
+      .params(kEditorInspectParams)
+      .handler(editor_ops::handle_editor_inspect)
+      .raw_schema(schema::build_action_schema(kEditorInspectActions, kEditorInspectParams,
+                                  "Inspector action: inspect_object|edit_resource|edit_node|selected_path|expand_all|collapse_all"))
+      .aliases({
           ToolAlias{"inspect_editor_resource", "editor_inspect",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "edit_resource");
@@ -449,92 +496,120 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
                       legacy["result"] = godot_autopilot::util::JsonValue("ok");
                       return legacy;
                     },
-                    "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"edit_node\",\"node_path\":\"Player\"}",
-       "{\"action\":\"edit_resource\",\"resource_path\":\"res://player.tres\"}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "editor_files",
-      "Locate and inspect files in the editor FileSystem dock in one action tool. action='select' selects path in the dock and reports selected_paths; action='selected_paths' lists the dock selection; action='current_path' reports the focused file path; action='current_dir' reports the focused directory; action='navigate' scrolls the dock to path; action='file_meta' reports type, script_class, extends and import_valid for path from the editor file-system tree. select/navigate modify editor window state, selected_paths/current_path/current_dir/file_meta are read-tier; none require confirmation. get_editor_files action=tree still lists the raw resource tree.",
-      "Editor", {"editor", "files", "filesystem", "select", "navigate", "file_meta", "current_path", "current_dir", "selected_paths"},
-      SideEffect::ModifiesWindow, tool_flags::kMutating,
-      kEditorFilesPanelParams, editor_ops::handle_editor_files_panel,
-      schema::build_action_schema(kEditorFilesPanelActions,
+                    tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"edit_node\",\"node_path\":\"Player\"}",
+       "{\"action\":\"edit_resource\",\"resource_path\":\"res://player.tres\"}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("editor_files")
+      .desc("Locate and inspect files in the editor FileSystem dock in one action tool. action='select' selects path in the dock and reports selected_paths; action='selected_paths' lists the dock selection; action='current_path' reports the focused file path; action='current_dir' reports the focused directory; action='navigate' scrolls the dock to path; action='file_meta' reports type, script_class, extends and import_valid for path from the editor file-system tree. select/navigate modify editor window state, selected_paths/current_path/current_dir/file_meta are read-tier; none require confirmation. get_editor_files action=tree still lists the raw resource tree.")
+      .category("Editor")
+      .tags({"editor", "files", "filesystem", "select", "navigate", "file_meta", "current_path", "current_dir", "selected_paths"})
+      .side_effect(SideEffect::ModifiesWindow)
+      .flags(tool_flags::kNone)
+      .params(kEditorFilesPanelParams)
+      .handler(editor_ops::handle_editor_files_panel)
+      .raw_schema(schema::build_action_schema(kEditorFilesPanelActions,
                                   kEditorFilesPanelParams,
-                                  "FileSystem dock action: select|selected_paths|current_path|current_dir|navigate|file_meta"),
-      {},
-      {"{\"action\":\"file_meta\",\"path\":\"res://scripts/player.gd\"}",
-       "{\"action\":\"navigate\",\"path\":\"res://scenes\"}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "editor_info",
-      "Read editor-level information and push a toast in one action tool. action='theme' reports the editor theme base scale, default font flags and type count; action='scale' reports the editor UI scale; action='language' reports the editor UI language; action='paths' reports the EditorPaths data/config/cache/project-settings directories; action='multi_window' and action='distraction_free' report those editor modes; action='toast' pushes an EditorToaster notification with message, optional severity (info/warning/error) and tooltip. Only toast shows an alert; no action requires confirmation.",
-      "Editor", {"editor", "info", "theme", "scale", "language", "paths", "multi_window", "distraction_free", "toast"},
-      SideEffect::ShowsAlert, tool_flags::kMutating,
-      kEditorInfoParams, editor_ops::handle_editor_info,
-      schema::build_action_schema(kEditorInfoActions, kEditorInfoParams,
-                                  "Editor info action: theme|scale|language|paths|multi_window|distraction_free|toast"),
-      {},
-      {"{\"action\":\"scale\"}",
-       "{\"action\":\"toast\",\"message\":\"Build finished\",\"severity\":\"info\"}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "editor_ui_action",
-      "Act on editor UI elements in one action tool. action='click' clicks the element at path (optional button, double_click, warp, observe); action='type' focuses path and writes text (optional submit, observe); action='shortcut' injects a keyboard shortcut such as 'ctrl+s' or 'f5'. Element paths come from get_editor_ui action=elements or action=hit. Every action modifies editor window state; read the follow-up state with get_editor_state.",
-      "Editor", {"editor", "ui", "click", "type", "shortcut", "click_editor_element", "type_editor_element_text", "run_editor_shortcut"}, SideEffect::ModifiesWindow,
-      tool_flags::kMutating | tool_flags::kObserve | tool_flags::kCaptureImage,
-      kEditorUiActionParams, editor_ui_actions::handle_editor_ui_action,
-      schema::build_action_schema(kEditorUiActionActions,
+                                  "FileSystem dock action: select|selected_paths|current_path|current_dir|navigate|file_meta"))
+      .aliases({})
+      .examples({"{\"action\":\"file_meta\",\"path\":\"res://scripts/player.gd\"}",
+       "{\"action\":\"navigate\",\"path\":\"res://scenes\"}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("editor_info")
+      .desc("Read editor-level information and push a toast in one action tool. action='theme' reports the editor theme base scale, default font flags and type count; action='scale' reports the editor UI scale; action='language' reports the editor UI language; action='paths' reports the EditorPaths data/config/cache/project-settings directories; action='multi_window' and action='distraction_free' report those editor modes; action='toast' pushes an EditorToaster notification with message, optional severity (info/warning/error) and tooltip. Only toast shows an alert; no action requires confirmation.")
+      .category("Editor")
+      .tags({"editor", "info", "theme", "scale", "language", "paths", "multi_window", "distraction_free", "toast"})
+      .side_effect(SideEffect::ShowsAlert)
+      .flags(tool_flags::kNone)
+      .params(kEditorInfoParams)
+      .handler(editor_ops::handle_editor_info)
+      .raw_schema(schema::build_action_schema(kEditorInfoActions, kEditorInfoParams,
+                                  "Editor info action: theme|scale|language|paths|multi_window|distraction_free|toast"))
+      .aliases({})
+      .examples({"{\"action\":\"scale\"}",
+       "{\"action\":\"toast\",\"message\":\"Build finished\",\"severity\":\"info\"}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("editor_ui_action")
+      .desc("Act on editor UI elements in one action tool. action='click' clicks the element at path (optional button, double_click, warp, observe); action='type' focuses path and writes text (optional submit, observe); action='shortcut' injects a keyboard shortcut such as 'ctrl+s' or 'f5'. Element paths come from get_editor_ui action=elements or action=hit. Every action modifies editor window state; read the follow-up state with get_editor_state.")
+      .category("Editor")
+      .tags({"editor", "ui", "click", "type", "shortcut", "click_editor_element", "type_editor_element_text", "run_editor_shortcut"})
+      .side_effect(SideEffect::ModifiesWindow)
+      .flags(tool_flags::kObserve | tool_flags::kCaptureImage)
+      .params(kEditorUiActionParams)
+      .handler(editor_ui_actions::handle_editor_ui_action)
+      .raw_schema(schema::build_action_schema(kEditorUiActionActions,
                                   kEditorUiActionParams,
-                                  "UI action to run: click|type|shortcut"),
-      {
+                                  "UI action to run: click|type|shortcut"))
+      .aliases({
           ToolAlias{"click_editor_element", "editor_ui_action",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "click");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"type_editor_element_text", "editor_ui_action",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "type");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"run_editor_shortcut", "editor_ui_action",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "shortcut");
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"click\",\"path\":\"root/Editor/.../Save\"}",
-       "{\"action\":\"shortcut\",\"shortcut\":\"ctrl+s\"}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "editor_config",
-      "Change project-level editor configuration in one action tool. action='main_scene' sets application/run/main_scene to path and saves project.godot; action='plugin_enable' enables or disables the named plugin through EditorInterface.set_plugin_enabled. Both write project configuration; the setting takes effect immediately.",
-      "Editor", {"editor", "config", "main_scene", "plugin", "enable", "set_editor_main_scene", "set_editor_plugin_enabled"}, SideEffect::WritesConfig, tool_flags::kMutating,
-      kEditorConfigParams, editor_ops::handle_editor_config,
-      schema::build_action_schema(kEditorConfigActions, kEditorConfigParams,
-                                  "Configuration action: main_scene|plugin_enable"),
-      {
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"click\",\"path\":\"root/Editor/.../Save\"}",
+       "{\"action\":\"shortcut\",\"shortcut\":\"ctrl+s\"}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("editor_config")
+      .desc("Change project-level editor configuration in one action tool. action='main_scene' sets application/run/main_scene to path and saves project.godot; action='plugin_enable' enables or disables the named plugin through EditorInterface.set_plugin_enabled. Both write project configuration; the setting takes effect immediately.")
+      .category("Editor")
+      .tags({"editor", "config", "main_scene", "plugin", "enable", "set_editor_main_scene", "set_editor_plugin_enabled"})
+      .side_effect(SideEffect::WritesConfig)
+      .flags(tool_flags::kNone)
+      .params(kEditorConfigParams)
+      .handler(editor_ops::handle_editor_config)
+      .raw_schema(schema::build_action_schema(kEditorConfigActions, kEditorConfigParams,
+                                  "Configuration action: main_scene|plugin_enable"))
+      .aliases({
           ToolAlias{"set_editor_main_scene", "editor_config",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "main_scene");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"set_editor_plugin_enabled", "editor_config",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return editor_alias_action(args, "plugin_enable");
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"main_scene\",\"path\":\"res://game.tscn\"}",
-       "{\"action\":\"plugin_enable\",\"plugin\":\"godot_autopilot\",\"enabled\":true}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "build_csharp_assembly",
-      "Trigger a C# project build with dotnet build --nologo on the res:// root .csproj/.sln. The engine path is globalized to an OS absolute path (ProjectSettings.globalize_path) before it reaches dotnet, because dotnet cannot resolve res:// paths. Intended for CI/command-line compile verification only: it does NOT rewind to an in-editor Build and does not hot-reload the loaded .NET assembly. By default (wait omitted or false) it launches via OS.create_process and returns immediately with result {project_file,project_path,command,pid,started,note}. With wait=true it runs synchronously via OS.execute, temporarily pinning DOTNET_CLI_UI_LANGUAGE=en for the child process and restoring the previous value afterwards so that output_digest carries ASCII English text instead of ACP-mangled localized output, and waits for the BuildResult {project_file,project_path,command,exit_code,success,errors,output_digest,output_empty}: project_file is the res:// project file, project_path the OS absolute path handed to dotnet, command the logical dotnet invocation on the res:// file, exit_code the dotnet exit code, success exit_code==0, errors lists output lines containing error (capped at 50 with errors_truncated), output_digest the combined stdout/stderr truncated to 4000 chars when desensitized else 64000 chars with output_truncated when cut, output_empty true when nothing was captured (output_hint then explains the exit code); timeout_ms declares the wait budget (1-25000, default 25000) validated to stay below the dispatch default 27000ms; errors when the project is not a C# project or dotnet is not available. Both shapes also return next_action (array of executable follow-up steps), restart_required (true when the build succeeded or was launched, independent of whether a game is running, because nothing hot-reloads the loaded assemblies) and game_running. With probe_script the response additionally carries editor_assembly_probe {path,is_dotnet_editor,state,can_instantiate,base_class,hint}: the editor loads the .cs resource without instantiating it, state is 'available' when it loads and 'unavailable' with unavailable=true when the editor is not a .NET build or the load fails; can_instantiate=false on an available probe means the editor still runs the old assembly, so click Build or restart the editor.",
-      "Editor", {"build", "csharp", "dotnet"}, SideEffect::Process, tool_flags::kMutating,
-      kBuildCsharpAssemblyParams, editor_ops::handle_build_csharp_assembly}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "dotnet_environment",
-      "Probe the .NET/C# environment of the current project without building anything. Use it before build_csharp_assembly or any C# workflow to learn whether the project is a C# project, whether the dotnet CLI is usable and which SDK version it reports, whether the editor itself is a .NET build, and whether the C# runtime looks loaded. Locates the res:// root .csproj/.sln exactly like build_csharp_assembly, runs 'dotnet --version' synchronously to capture the version string, and decides is_dotnet_editor from the CSharpScript class registration (registered when the .NET module loads) with a version-aware fallback to OS.has_feature(dotnet) on 4.4+ or OS.has_feature(mono) before 4.4 — Godot 4.x registers no mono/dotnet feature tag, so both probes report false. Returns result with dotnet_available, dotnet_version, project_file, is_dotnet_editor, assembly_loaded, engine_version, mono_feature, dotnet_feature and hint; errors when the project is not a C# project or dotnet is not available. On a missing project the error carries a ready-to-write template {path, content, target_framework, assembly_name} derived from the engine version and the installed .NET SDK.",
-      "Editor", {"dotnet", "csharp", "environment"}, SideEffect::Process, tool_flags::kNone,
-      kDotnetEnvironmentParams, editor_ops::handle_dotnet_environment}));
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"main_scene\",\"path\":\"res://game.tscn\"}",
+       "{\"action\":\"plugin_enable\",\"plugin\":\"godot_autopilot\",\"enabled\":true}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("build_csharp_assembly")
+      .desc("Trigger a C# project build with dotnet build --nologo on the res:// root .csproj/.sln. The engine path is globalized to an OS absolute path (ProjectSettings.globalize_path) before it reaches dotnet, because dotnet cannot resolve res:// paths. Intended for CI/command-line compile verification only: it does NOT rewind to an in-editor Build and does not hot-reload the loaded .NET assembly. By default (wait omitted or false) it launches via OS.create_process and returns immediately with result {project_file,project_path,command,pid,started,note}. With wait=true it runs synchronously via OS.execute, temporarily pinning DOTNET_CLI_UI_LANGUAGE=en for the child process and restoring the previous value afterwards so that output_digest carries ASCII English text instead of ACP-mangled localized output, and waits for the BuildResult {project_file,project_path,command,exit_code,success,errors,output_digest,output_empty}: project_file is the res:// project file, project_path the OS absolute path handed to dotnet, command the logical dotnet invocation on the res:// file, exit_code the dotnet exit code, success exit_code==0, errors lists output lines containing error (capped at 50 with errors_truncated), output_digest the combined stdout/stderr truncated to 4000 chars when desensitized else 64000 chars with output_truncated when cut, output_empty true when nothing was captured (output_hint then explains the exit code); timeout_ms declares the wait budget (1-25000, default 25000) validated to stay below the dispatch default 27000ms; errors when the project is not a C# project or dotnet is not available. Both shapes also return next_action (array of executable follow-up steps), restart_required (true when the build succeeded or was launched, independent of whether a game is running, because nothing hot-reloads the loaded assemblies) and game_running. With probe_script the response additionally carries editor_assembly_probe {path,is_dotnet_editor,state,can_instantiate,base_class,hint}: the editor loads the .cs resource without instantiating it, state is 'available' when it loads and 'unavailable' with unavailable=true when the editor is not a .NET build or the load fails; can_instantiate=false on an available probe means the editor still runs the old assembly, so click Build or restart the editor.")
+      .category("Editor")
+      .tags({"build", "csharp", "dotnet"})
+      .side_effect(SideEffect::Process)
+      .flags(tool_flags::kNone)
+      .params(kBuildCsharpAssemblyParams)
+      .handler(editor_ops::handle_build_csharp_assembly)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("dotnet_environment")
+      .desc("Probe the .NET/C# environment of the current project without building anything. Use it before build_csharp_assembly or any C# workflow to learn whether the project is a C# project, whether the dotnet CLI is usable and which SDK version it reports, whether the editor itself is a .NET build, and whether the C# runtime looks loaded. Locates the res:// root .csproj/.sln exactly like build_csharp_assembly, runs 'dotnet --version' synchronously to capture the version string, and decides is_dotnet_editor from the CSharpScript class registration (registered when the .NET module loads) with a version-aware fallback to OS.has_feature(dotnet) on 4.4+ or OS.has_feature(mono) before 4.4 — Godot 4.x registers no mono/dotnet feature tag, so both probes report false. Returns result with dotnet_available, dotnet_version, project_file, is_dotnet_editor, assembly_loaded, engine_version, mono_feature, dotnet_feature and hint; errors when the project is not a C# project or dotnet is not available. On a missing project the error carries a ready-to-write template {path, content, target_framework, assembly_name} derived from the engine version and the installed .NET SDK.")
+      .category("Editor")
+      .tags({"dotnet", "csharp", "environment"})
+      .side_effect(SideEffect::Process)
+      .flags(tool_flags::kNone)
+      .params(kDotnetEnvironmentParams)
+      .handler(editor_ops::handle_dotnet_environment)
+      .build()));
   return v;
 }
 

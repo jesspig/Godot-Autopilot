@@ -87,54 +87,74 @@ const std::vector<std::string> kMultiMeshInstanceActions = {"assign_to_instance"
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(4);
-  v.push_back(make_spec_tool(ToolSpec{
-      "mesh_surface",
-      "Build an ArrayMesh from a SurfaceTool session (None side effect; the committed mesh stays in memory and is addressable as memory://name). action selects the operation: 'surface_begin' starts a session (primitive points/lines/line_strip/triangles/triangle_strip, default triangles; optional name, default surface_N); 'add_vertex' appends one vertex {x, y, z} or an array via vertices; 'add_triangle_fan' appends an ordered fan/strip of vertices with optional parallel uvs/colors/uv2s/normals arrays; 'set_uv', 'set_normal' and 'set_color' set the attribute applied to vertices added afterwards; 'set_material' assigns a Material resolved from memory://name, a bare name, object_id or a res:// path; 'commit' commits the session to an ArrayMesh (optional name registers it, optional mesh appends a surface to an existing ArrayMesh, optional generate_normals/flip_normals/generate_tangents/index/deindex/surface_name) and releases the session. Sessions are capped at 32 active entries and 65536 vertices per session. Locate a session by its name, memory://name or decimal object_id. Example: {\"action\": \"surface_begin\", \"name\": \"tri\", \"primitive\": \"triangles\"} then {\"action\": \"add_triangle_fan\", \"session\": \"tri\", \"vertices\": [{\"x\": 0, \"y\": 0, \"z\": 0}, {\"x\": 1, \"y\": 0, \"z\": 0}, {\"x\": 0, \"y\": 1, \"z\": 0}]} then {\"action\": \"commit\", \"session\": \"tri\", \"name\": \"tri_mesh\", \"generate_normals\": true}.",
-      "Resources", {"mesh", "surface", "surfacetool", "vertices", "triangle", "uv", "normal", "vertex_color", "material", "commit", "array_mesh"}, SideEffect::None, tool_flags::kNone,
-      kMeshSurfaceParams, mesh_ops::handle_surface_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("mesh_surface")
+      .desc("Build an ArrayMesh from a SurfaceTool session (None side effect; the committed mesh stays in memory and is addressable as memory://name). action selects the operation: 'surface_begin' starts a session (primitive points/lines/line_strip/triangles/triangle_strip, default triangles; optional name, default surface_N); 'add_vertex' appends one vertex {x, y, z} or an array via vertices; 'add_triangle_fan' appends an ordered fan/strip of vertices with optional parallel uvs/colors/uv2s/normals arrays; 'set_uv', 'set_normal' and 'set_color' set the attribute applied to vertices added afterwards; 'set_material' assigns a Material resolved from memory://name, a bare name, object_id or a res:// path; 'commit' commits the session to an ArrayMesh (optional name registers it, optional mesh appends a surface to an existing ArrayMesh, optional generate_normals/flip_normals/generate_tangents/index/deindex/surface_name) and releases the session. Sessions are capped at 32 active entries and 65536 vertices per session. Locate a session by its name, memory://name or decimal object_id. Example: {\"action\": \"surface_begin\", \"name\": \"tri\", \"primitive\": \"triangles\"} then {\"action\": \"add_triangle_fan\", \"session\": \"tri\", \"vertices\": [{\"x\": 0, \"y\": 0, \"z\": 0}, {\"x\": 1, \"y\": 0, \"z\": 0}, {\"x\": 0, \"y\": 1, \"z\": 0}]} then {\"action\": \"commit\", \"session\": \"tri\", \"name\": \"tri_mesh\", \"generate_normals\": true}.")
+      .category("Resources")
+      .tags({"mesh", "surface", "surfacetool", "vertices", "triangle", "uv", "normal", "vertex_color", "material", "commit", "array_mesh"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kMeshSurfaceParams)
+      .handler(mesh_ops::handle_surface_action)
+      .raw_schema(schema::build_action_schema(
           kMeshSurfaceActions, kMeshSurfaceParams,
-          "surface_begin: start a SurfaceTool session; add_vertex: append one vertex or a vertex array; add_triangle_fan: append a vertex fan/strip with optional attribute arrays; set_uv/set_normal/set_color: set attributes for following vertices; set_material: assign a Material; commit: build the ArrayMesh and release the session"),
-      {},
-      {"mesh_surface action=surface_begin name=tri primitive=triangles",
+          "surface_begin: start a SurfaceTool session; add_vertex: append one vertex or a vertex array; add_triangle_fan: append a vertex fan/strip with optional attribute arrays; set_uv/set_normal/set_color: set attributes for following vertices; set_material: assign a Material; commit: build the ArrayMesh and release the session"))
+      .aliases({})
+      .examples({"mesh_surface action=surface_begin name=tri primitive=triangles",
        "mesh_surface action=add_vertex session=tri vertex={\"x\":0,\"y\":0,\"z\":0}",
        "mesh_surface action=add_triangle_fan session=tri vertices=[{\"x\":0,\"y\":0,\"z\":0},{\"x\":1,\"y\":0,\"z\":0},{\"x\":0,\"y\":1,\"z\":0}]",
-       "mesh_surface action=commit session=tri name=tri_mesh generate_normals=true"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "mesh_inspect",
-      "Inspect a Mesh, derive collision shapes and bake a CSG tree (None side effect; every result stays in memory and is addressable as memory://name). action selects the operation: 'inspect' reports class, surface_count, aabb, per-surface vertex/index counts, format flags and material; 'surface_arrays' returns the named arrays (vertex, normal, tangent, color, tex_uv, tex_uv2, index) of one surface; 'faces' returns the triangle face list of the whole mesh; 'create_trimesh_shape' derives a ConcavePolygonShape3D for static collision; 'create_convex_shape' derives a ConvexPolygonShape3D with clean/simplify control; 'csg_bake' bakes a root CSGShape3D node, selected by node_path in the edited scene or by node object_id, into an ArrayMesh and/or a ConcavePolygonShape3D and is long blocking; 'free' releases a SurfaceTool session started by mesh_surface. Array payloads are cut at 10000 elements and reported through truncated. Bake failures only return an error and register nothing. Example: {\"action\": \"surface_arrays\", \"mesh\": \"memory://tri_mesh\", \"surface_index\": 0} or {\"action\": \"create_convex_shape\", \"mesh\": \"memory://tri_mesh\", \"name\": \"tri_convex\"} or {\"action\": \"csg_bake\", \"node_path\": \"Level/CSGRoot\", \"shape\": \"both\"}.",
-      "Resources", {"mesh", "inspect", "arrays", "faces", "collision", "trimesh", "convex", "csg", "bake", "shape", "surface", "release"}, SideEffect::None, tool_flags::kLongBlocking,
-      kMeshInspectParams, mesh_ops::handle_inspect_action,
-      schema::build_action_schema(
+       "mesh_surface action=commit session=tri name=tri_mesh generate_normals=true"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("mesh_inspect")
+      .desc("Inspect a Mesh, derive collision shapes and bake a CSG tree (None side effect; every result stays in memory and is addressable as memory://name). action selects the operation: 'inspect' reports class, surface_count, aabb, per-surface vertex/index counts, format flags and material; 'surface_arrays' returns the named arrays (vertex, normal, tangent, color, tex_uv, tex_uv2, index) of one surface; 'faces' returns the triangle face list of the whole mesh; 'create_trimesh_shape' derives a ConcavePolygonShape3D for static collision; 'create_convex_shape' derives a ConvexPolygonShape3D with clean/simplify control; 'csg_bake' bakes a root CSGShape3D node, selected by node_path in the edited scene or by node object_id, into an ArrayMesh and/or a ConcavePolygonShape3D and is long blocking; 'free' releases a SurfaceTool session started by mesh_surface. Array payloads are cut at 10000 elements and reported through truncated. Bake failures only return an error and register nothing. Example: {\"action\": \"surface_arrays\", \"mesh\": \"memory://tri_mesh\", \"surface_index\": 0} or {\"action\": \"create_convex_shape\", \"mesh\": \"memory://tri_mesh\", \"name\": \"tri_convex\"} or {\"action\": \"csg_bake\", \"node_path\": \"Level/CSGRoot\", \"shape\": \"both\"}.")
+      .category("Resources")
+      .tags({"mesh", "inspect", "arrays", "faces", "collision", "trimesh", "convex", "csg", "bake", "shape", "surface", "release"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kLongBlocking)
+      .params(kMeshInspectParams)
+      .handler(mesh_ops::handle_inspect_action)
+      .raw_schema(schema::build_action_schema(
           kMeshInspectActions, kMeshInspectParams,
-          "inspect: mesh metadata and per-surface counts; surface_arrays: named surface arrays; faces: triangle face list; create_trimesh_shape: derive a ConcavePolygonShape3D; create_convex_shape: derive a ConvexPolygonShape3D; csg_bake: bake a root CSGShape3D into mesh and/or collision shape; free: release a SurfaceTool session"),
-      {},
-      {"mesh_inspect action=inspect mesh=memory://tri_mesh",
+          "inspect: mesh metadata and per-surface counts; surface_arrays: named surface arrays; faces: triangle face list; create_trimesh_shape: derive a ConcavePolygonShape3D; create_convex_shape: derive a ConvexPolygonShape3D; csg_bake: bake a root CSGShape3D into mesh and/or collision shape; free: release a SurfaceTool session"))
+      .aliases({})
+      .examples({"mesh_inspect action=inspect mesh=memory://tri_mesh",
        "mesh_inspect action=surface_arrays mesh=memory://tri_mesh surface_index=0",
        "mesh_inspect action=create_convex_shape mesh=memory://tri_mesh name=tri_convex clean=true",
-       "mesh_inspect action=csg_bake node_path=Level/CSGRoot name=baked shape=both"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "multimesh",
-      "Create and fill an in-memory MultiMesh resource (None side effect; addressable as memory://name). action selects the operation: 'create' instantiates a MultiMesh with an optional mesh, transform_format 3d (default) or 2d, use_colors, use_custom_data and instance_count (0-100000; the count is set after the format flags because changing them resets the buffer); 'set_transforms' writes up to instance_count transforms, each {origin:{x,y,z}, rotation:{x,y,z} in degrees, scale:{x,y,z}, basis:{x|y|z:{x,y,z}} or [[3 floats] x3]} for 3d and {origin:{x,y}, rotation degrees, scale:{x,y}} for 2d; 'set_colors' writes per-instance colors when use_colors is enabled; 'set_buffer' writes the flat PackedFloat32Array buffer whose length must equal instance_count x stride, with stride 12 (3d) or 8 (2d) plus 4 for colors and 4 for custom data; 'info' reports instance_count, visible_instance_count, transform_format, use_colors, use_custom_data, mesh, aabb and buffer_length, optionally including the raw buffer cut at 10000 values. Locate the MultiMesh by memory://name, bare name, decimal object_id, res:// path or locator object. Example: {\"action\": \"create\", \"name\": \"scatter\", \"mesh\": \"memory://tri_mesh\", \"instance_count\": 100} then {\"action\": \"set_transforms\", \"multimesh\": \"memory://scatter\", \"transforms\": [{\"origin\": {\"x\": 0, \"y\": 0, \"z\": 0}}]}.",
-      "Resources", {"multimesh", "instances", "transforms", "colors", "buffer", "mesh", "scatter"}, SideEffect::None, tool_flags::kNone,
-      kMultiMeshParams, mesh_ops::handle_multimesh_action,
-      schema::build_action_schema(
+       "mesh_inspect action=csg_bake node_path=Level/CSGRoot name=baked shape=both"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("multimesh")
+      .desc("Create and fill an in-memory MultiMesh resource (None side effect; addressable as memory://name). action selects the operation: 'create' instantiates a MultiMesh with an optional mesh, transform_format 3d (default) or 2d, use_colors, use_custom_data and instance_count (0-100000; the count is set after the format flags because changing them resets the buffer); 'set_transforms' writes up to instance_count transforms, each {origin:{x,y,z}, rotation:{x,y,z} in degrees, scale:{x,y,z}, basis:{x|y|z:{x,y,z}} or [[3 floats] x3]} for 3d and {origin:{x,y}, rotation degrees, scale:{x,y}} for 2d; 'set_colors' writes per-instance colors when use_colors is enabled; 'set_buffer' writes the flat PackedFloat32Array buffer whose length must equal instance_count x stride, with stride 12 (3d) or 8 (2d) plus 4 for colors and 4 for custom data; 'info' reports instance_count, visible_instance_count, transform_format, use_colors, use_custom_data, mesh, aabb and buffer_length, optionally including the raw buffer cut at 10000 values. Locate the MultiMesh by memory://name, bare name, decimal object_id, res:// path or locator object. Example: {\"action\": \"create\", \"name\": \"scatter\", \"mesh\": \"memory://tri_mesh\", \"instance_count\": 100} then {\"action\": \"set_transforms\", \"multimesh\": \"memory://scatter\", \"transforms\": [{\"origin\": {\"x\": 0, \"y\": 0, \"z\": 0}}]}.")
+      .category("Resources")
+      .tags({"multimesh", "instances", "transforms", "colors", "buffer", "mesh", "scatter"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kMultiMeshParams)
+      .handler(mesh_ops::handle_multimesh_action)
+      .raw_schema(schema::build_action_schema(
           kMultiMeshActions, kMultiMeshParams,
-          "create: instantiate and register a MultiMesh; set_transforms: write instance transforms; set_colors: write per-instance colors; set_buffer: write the raw float buffer; info: report metadata"),
-      {},
-      {"multimesh action=create name=scatter mesh=memory://tri_mesh instance_count=100",
+          "create: instantiate and register a MultiMesh; set_transforms: write instance transforms; set_colors: write per-instance colors; set_buffer: write the raw float buffer; info: report metadata"))
+      .aliases({})
+      .examples({"multimesh action=create name=scatter mesh=memory://tri_mesh instance_count=100",
        "multimesh action=set_transforms multimesh=memory://scatter transforms=[{\"origin\":{\"x\":0,\"y\":1,\"z\":0}},{\"origin\":{\"x\":2,\"y\":1,\"z\":0}}]",
-       "multimesh action=info multimesh=memory://scatter"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "multimesh_instance",
-      "Assign an in-memory MultiMesh to a MultiMeshInstance3D node in the edited scene (WritesScene, no confirmation). action='assign_to_instance' requires node_path (scene-relative such as 'Level/Scatter' or absolute '/root/Level/Scatter') and multimesh (memory://name, bare name, decimal object_id, res:// path or locator object); nodes of any other class are rejected with their actual class. Returns assigned, node_path, class, multimesh_ref and instance_count. Example: {\"action\": \"assign_to_instance\", \"node_path\": \"Level/Scatter\", \"multimesh\": \"memory://scatter\"}.",
-      "Resources", {"multimesh", "instance", "scene", "assign"}, SideEffect::WritesScene, tool_flags::kMutating,
-      kMultiMeshInstanceParams, mesh_ops::handle_multimesh_instance_action,
-      schema::build_action_schema(
+       "multimesh action=info multimesh=memory://scatter"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("multimesh_instance")
+      .desc("Assign an in-memory MultiMesh to a MultiMeshInstance3D node in the edited scene (WritesScene, no confirmation). action='assign_to_instance' requires node_path (scene-relative such as 'Level/Scatter' or absolute '/root/Level/Scatter') and multimesh (memory://name, bare name, decimal object_id, res:// path or locator object); nodes of any other class are rejected with their actual class. Returns assigned, node_path, class, multimesh_ref and instance_count. Example: {\"action\": \"assign_to_instance\", \"node_path\": \"Level/Scatter\", \"multimesh\": \"memory://scatter\"}.")
+      .category("Resources")
+      .tags({"multimesh", "instance", "scene", "assign"})
+      .side_effect(SideEffect::WritesScene)
+      .flags(tool_flags::kNone)
+      .params(kMultiMeshInstanceParams)
+      .handler(mesh_ops::handle_multimesh_instance_action)
+      .raw_schema(schema::build_action_schema(
           kMultiMeshInstanceActions, kMultiMeshInstanceParams,
-          "assign_to_instance: set the MultiMesh on an existing MultiMeshInstance3D in the edited scene"),
-      {},
-      {"multimesh_instance action=assign_to_instance node_path=Level/Scatter multimesh=memory://scatter"}}));
+          "assign_to_instance: set the MultiMesh on an existing MultiMeshInstance3D in the edited scene"))
+      .aliases({})
+      .examples({"multimesh_instance action=assign_to_instance node_path=Level/Scatter multimesh=memory://scatter"})
+      .build()));
   return v;
 }
 

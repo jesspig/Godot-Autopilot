@@ -1,6 +1,7 @@
 #include <cstdlib>
 #include <exception>
 #include <functional>
+#include <memory>
 #include <new>
 #include <string>
 #include <typeinfo>
@@ -40,6 +41,7 @@
 #include "tools/base/autopilot_tools.hpp"
 #include "tools/domains/debugger/debugger_ops.hpp"
 #include "tools/base/runtime_ops.hpp"
+#include "tools/base/tool_runtime_adapter.hpp"
 #include "ui/gda_log_dock.hpp"
 
 static godot_autopilot::LogSystem &get_log_system() {
@@ -61,6 +63,7 @@ static void log_setup_failure(const char *step) {
 }
 
 static godot_autopilot::ServerContext *g_server_ctx = nullptr;
+static std::shared_ptr<godot_autopilot::RegisteredToolRuntime> g_tool_runtime;
 
 namespace godot_autopilot {
 
@@ -292,9 +295,11 @@ void GodotAutopilotPlugin::_enter_tree() {
     log_setup_failure("debugger plugin");
   }
 
+  g_tool_runtime = std::make_shared<godot_autopilot::RegisteredToolRuntime>();
   g_server_ctx = new (std::nothrow)
       godot_autopilot::ServerContext(GodotAutopilotPlugin::queue());
   if (g_server_ctx) {
+    g_server_ctx->set_tool_runtime(g_tool_runtime);
     bool started = g_server_ctx->start();
     if (started) {
       auto port = g_server_ctx->get_port();
@@ -354,6 +359,7 @@ void GodotAutopilotPlugin::_exit_tree() {
       delete g_server_ctx;
       g_server_ctx = nullptr;
     }
+    g_tool_runtime.reset();
 
     if (tools_singleton) {
       auto *engine = godot::Engine::get_singleton();

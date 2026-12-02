@@ -35,10 +35,12 @@ export const GCP_EXIT_CODES: Readonly<Record<number, number>> = {
   14: ExitCode.ToolFailure,
   15: ExitCode.Transport,
   16: ExitCode.ToolFailure,
+  [-32000]: ExitCode.ToolFailure,
+  [-32602]: ExitCode.ToolFailure,
+  [-32601]: ExitCode.ToolFailure,
 };
 
 export function exitCodeForGcpError(code: number): number {
-  if (code === -32000 || code === -32602 || code === -32601) return ExitCode.ToolFailure;
   return GCP_EXIT_CODES[code] ?? ExitCode.Transport;
 }
 

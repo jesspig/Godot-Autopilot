@@ -109,11 +109,11 @@
     "Theme": 3
   },
   "by_side_effect": {
-    "None": 150,
+    "None": 145,
     "WritesScene": 29,
     "Destructive": 7,
     "ModifiesWindow": 20,
-    "WritesFile": 16,
+    "WritesFile": 21,
     "WritesConfig": 8,
     "CodeExecute": 5,
     "ShowsAlert": 4,
@@ -121,11 +121,11 @@
     "GameRuntime": 7
   },
   "domain_by_side_effect": {
-    "None": 147,
+    "None": 142,
     "WritesScene": 29,
     "Destructive": 7,
     "ModifiesWindow": 20,
-    "WritesFile": 16,
+    "WritesFile": 21,
     "WritesConfig": 8,
     "CodeExecute": 4,
     "ShowsAlert": 4,
@@ -2355,7 +2355,7 @@
       "param_count": 6,
       "has_action_schema": true,
       "source": "src/tools/domains/analyze/analyze_tools.hpp",
-      "line": 57
+      "line": 58
     },
     {
       "name": "create_scene_animation_player",
@@ -2363,13 +2363,15 @@
       "domain": "Animation",
       "side_effect": "WritesScene",
       "flags": [
+        "kMutating",
         "kNone",
-        "kSceneTarget"
+        "kSceneTarget",
+        "kUndoable"
       ],
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/animation/animation_tools.hpp",
-      "line": 164
+      "line": 165
     },
     {
       "name": "create_animation",
@@ -2377,13 +2379,15 @@
       "domain": "Animation",
       "side_effect": "WritesScene",
       "flags": [
+        "kMutating",
         "kNone",
-        "kSceneTarget"
+        "kSceneTarget",
+        "kUndoable"
       ],
       "param_count": 4,
       "has_action_schema": false,
       "source": "src/tools/domains/animation/animation_tools.hpp",
-      "line": 169
+      "line": 175
     },
     {
       "name": "remove_animation",
@@ -2391,13 +2395,14 @@
       "domain": "Animation",
       "side_effect": "Destructive",
       "flags": [
+        "kMutating",
         "kNone",
         "kSceneTarget"
       ],
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/animation/animation_tools.hpp",
-      "line": 174
+      "line": 185
     },
     {
       "name": "get_animation_list",
@@ -2405,12 +2410,14 @@
       "domain": "Animation",
       "side_effect": "WritesScene",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone",
+        "kUndoable"
       ],
       "param_count": 9,
       "has_action_schema": false,
       "source": "src/tools/domains/animation/animation_tools.hpp",
-      "line": 179
+      "line": 195
     },
     {
       "name": "create_animation_track",
@@ -2418,13 +2425,15 @@
       "domain": "Animation",
       "side_effect": "WritesScene",
       "flags": [
+        "kMutating",
         "kNone",
-        "kSceneTarget"
+        "kSceneTarget",
+        "kUndoable"
       ],
       "param_count": 5,
       "has_action_schema": false,
       "source": "src/tools/domains/animation/animation_tools.hpp",
-      "line": 195
+      "line": 215
     },
     {
       "name": "insert_animation_keyframe",
@@ -2432,13 +2441,15 @@
       "domain": "Animation",
       "side_effect": "WritesScene",
       "flags": [
+        "kMutating",
         "kNone",
-        "kSceneTarget"
+        "kSceneTarget",
+        "kUndoable"
       ],
       "param_count": 5,
       "has_action_schema": false,
       "source": "src/tools/domains/animation/animation_tools.hpp",
-      "line": 200
+      "line": 225
     },
     {
       "name": "remove_animation_track",
@@ -2446,13 +2457,14 @@
       "domain": "Animation",
       "side_effect": "Destructive",
       "flags": [
+        "kMutating",
         "kNone",
         "kSceneTarget"
       ],
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/animation/animation_tools.hpp",
-      "line": 205
+      "line": 235
     },
     {
       "name": "set_animation_track_bundle",
@@ -2460,6 +2472,7 @@
       "domain": "Animation",
       "side_effect": "WritesScene",
       "flags": [
+        "kMutating",
         "kNone",
         "kSceneTarget",
         "kUndoable"
@@ -2467,7 +2480,7 @@
       "param_count": 7,
       "has_action_schema": false,
       "source": "src/tools/domains/animation/animation_tools.hpp",
-      "line": 210
+      "line": 245
     },
     {
       "name": "animation_runtime",
@@ -2475,12 +2488,13 @@
       "domain": "Animation",
       "side_effect": "ModifiesWindow",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 10,
       "has_action_schema": true,
       "source": "src/tools/domains/animation/animation_tools.hpp",
-      "line": 215
+      "line": 255
     },
     {
       "name": "animation_tree",
@@ -2489,12 +2503,13 @@
       "side_effect": "WritesScene",
       "flags": [
         "kMutating",
-        "kSceneTarget"
+        "kSceneTarget",
+        "kUndoable"
       ],
       "param_count": 16,
       "has_action_schema": true,
       "source": "src/tools/domains/animation/animation_tools.hpp",
-      "line": 232
+      "line": 276
     },
     {
       "name": "audio_bus",
@@ -2507,7 +2522,7 @@
       "param_count": 8,
       "has_action_schema": true,
       "source": "src/tools/domains/audio/audio_tools.hpp",
-      "line": 243
+      "line": 244
     },
     {
       "name": "audio_player",
@@ -2520,7 +2535,7 @@
       "param_count": 6,
       "has_action_schema": true,
       "source": "src/tools/domains/audio/audio_tools.hpp",
-      "line": 313
+      "line": 315
     },
     {
       "name": "audio_device",
@@ -2533,7 +2548,7 @@
       "param_count": 1,
       "has_action_schema": true,
       "source": "src/tools/domains/audio/audio_tools.hpp",
-      "line": 346
+      "line": 349
     },
     {
       "name": "audio_capture",
@@ -2546,7 +2561,7 @@
       "param_count": 7,
       "has_action_schema": true,
       "source": "src/tools/domains/audio/audio_tools.hpp",
-      "line": 379
+      "line": 383
     },
     {
       "name": "remove_audio_bus_effect",
@@ -2554,12 +2569,13 @@
       "domain": "Audio",
       "side_effect": "Destructive",
       "flags": [
+        "kMutating",
         "kNone"
       ],
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/audio/audio_tools.hpp",
-      "line": 400
+      "line": 405
     },
     {
       "name": "capture_editor_viewport",
@@ -2567,12 +2583,13 @@
       "domain": "Capture",
       "side_effect": "WritesFile",
       "flags": [
+        "kMutating",
         "kCaptureImage"
       ],
       "param_count": 17,
       "has_action_schema": false,
       "source": "src/tools/domains/capture/capture_tools.hpp",
-      "line": 180
+      "line": 181
     },
     {
       "name": "review_scene_visually",
@@ -2580,12 +2597,13 @@
       "domain": "Capture",
       "side_effect": "WritesFile",
       "flags": [
+        "kMutating",
         "kNone"
       ],
       "param_count": 14,
       "has_action_schema": false,
       "source": "src/tools/domains/capture/capture_tools.hpp",
-      "line": 190
+      "line": 196
     },
     {
       "name": "get_project_settings",
@@ -2598,7 +2616,7 @@
       "param_count": 2,
       "has_action_schema": true,
       "source": "src/tools/domains/config/config_tools.hpp",
-      "line": 156
+      "line": 157
     },
     {
       "name": "update_project_settings",
@@ -2606,12 +2624,13 @@
       "domain": "Config",
       "side_effect": "WritesConfig",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 2,
       "has_action_schema": true,
       "source": "src/tools/domains/config/config_tools.hpp",
-      "line": 178
+      "line": 180
     },
     {
       "name": "get_editor_settings",
@@ -2624,7 +2643,7 @@
       "param_count": 1,
       "has_action_schema": true,
       "source": "src/tools/domains/config/config_tools.hpp",
-      "line": 199
+      "line": 202
     },
     {
       "name": "update_editor_settings",
@@ -2632,12 +2651,13 @@
       "domain": "Config",
       "side_effect": "WritesConfig",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 2,
       "has_action_schema": true,
       "source": "src/tools/domains/config/config_tools.hpp",
-      "line": 221
+      "line": 225
     },
     {
       "name": "get_engine_state",
@@ -2650,7 +2670,7 @@
       "param_count": 0,
       "has_action_schema": true,
       "source": "src/tools/domains/config/config_tools.hpp",
-      "line": 239
+      "line": 244
     },
     {
       "name": "update_engine_state",
@@ -2658,12 +2678,13 @@
       "domain": "Config",
       "side_effect": "ModifiesWindow",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 2,
       "has_action_schema": true,
       "source": "src/tools/domains/config/config_tools.hpp",
-      "line": 265
+      "line": 271
     },
     {
       "name": "get_autoloads",
@@ -2676,7 +2697,7 @@
       "param_count": 0,
       "has_action_schema": true,
       "source": "src/tools/domains/config/config_tools.hpp",
-      "line": 286
+      "line": 293
     },
     {
       "name": "update_autoloads",
@@ -2684,12 +2705,13 @@
       "domain": "Config",
       "side_effect": "WritesConfig",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 4,
       "has_action_schema": true,
       "source": "src/tools/domains/config/config_tools.hpp",
-      "line": 302
+      "line": 310
     },
     {
       "name": "csharp_member",
@@ -2697,12 +2719,13 @@
       "domain": "C#",
       "side_effect": "CodeExecute",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 16,
       "has_action_schema": true,
       "source": "src/tools/domains/csharp_bridge/csharp_bridge_tools.hpp",
-      "line": 78
+      "line": 79
     },
     {
       "name": "csharp_event",
@@ -2710,12 +2733,13 @@
       "domain": "C#",
       "side_effect": "CodeExecute",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 14,
       "has_action_schema": true,
       "source": "src/tools/domains/csharp_bridge/csharp_bridge_tools.hpp",
-      "line": 116
+      "line": 121
     },
     {
       "name": "print_debug_log",
@@ -2728,7 +2752,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/debug/debug_tools.hpp",
-      "line": 117
+      "line": 118
     },
     {
       "name": "get_debug_stack",
@@ -2741,7 +2765,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/debug/debug_tools.hpp",
-      "line": 122
+      "line": 128
     },
     {
       "name": "set_debug_physics_fps",
@@ -2749,12 +2773,13 @@
       "domain": "Debug",
       "side_effect": "ModifiesWindow",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/debug/debug_tools.hpp",
-      "line": 127
+      "line": 138
     },
     {
       "name": "set_debug_visuals",
@@ -2762,12 +2787,13 @@
       "domain": "Debug",
       "side_effect": "WritesConfig",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 1,
       "has_action_schema": true,
       "source": "src/tools/domains/debug/debug_tools.hpp",
-      "line": 132
+      "line": 148
     },
     {
       "name": "get_debug_info",
@@ -2780,7 +2806,7 @@
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/debug/debug_tools.hpp",
-      "line": 164
+      "line": 184
     },
     {
       "name": "remove_debug_custom_monitor",
@@ -2788,12 +2814,13 @@
       "domain": "Debug",
       "side_effect": "Destructive",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/debug/debug_tools.hpp",
-      "line": 268
+      "line": 292
     },
     {
       "name": "get_debugger_stream",
@@ -2806,7 +2833,7 @@
       "param_count": 8,
       "has_action_schema": true,
       "source": "src/tools/domains/debugger/debugger_tools.hpp",
-      "line": 70
+      "line": 71
     },
     {
       "name": "debugger_breakpoints",
@@ -2814,12 +2841,13 @@
       "domain": "Debugger",
       "side_effect": "ModifiesWindow",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 2,
       "has_action_schema": true,
       "source": "src/tools/domains/debugger/debugger_tools.hpp",
-      "line": 109
+      "line": 114
     },
     {
       "name": "get_plugin_log",
@@ -2832,7 +2860,7 @@
       "param_count": 5,
       "has_action_schema": false,
       "source": "src/tools/domains/debugger/debugger_tools.hpp",
-      "line": 121
+      "line": 130
     },
     {
       "name": "get_debugger_scene_tree",
@@ -2845,7 +2873,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/debugger/debugger_tools.hpp",
-      "line": 130
+      "line": 143
     },
     {
       "name": "get_display_info",
@@ -2858,7 +2886,7 @@
       "param_count": 2,
       "has_action_schema": true,
       "source": "src/tools/domains/display/display_tools.hpp",
-      "line": 154
+      "line": 155
     },
     {
       "name": "set_display_clipboard",
@@ -2866,12 +2894,13 @@
       "domain": "Display",
       "side_effect": "ModifiesWindow",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/display/display_tools.hpp",
-      "line": 234
+      "line": 239
     },
     {
       "name": "show_display_dialog",
@@ -2879,12 +2908,13 @@
       "domain": "Display",
       "side_effect": "ShowsAlert",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/display/display_tools.hpp",
-      "line": 241
+      "line": 252
     },
     {
       "name": "capture_display_screen",
@@ -2897,7 +2927,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/display/display_tools.hpp",
-      "line": 248
+      "line": 265
     },
     {
       "name": "display_window",
@@ -2905,12 +2935,13 @@
       "domain": "Display",
       "side_effect": "ModifiesWindow",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 13,
       "has_action_schema": true,
       "source": "src/tools/domains/display/display_tools.hpp",
-      "line": 255
+      "line": 278
     },
     {
       "name": "display_mouse",
@@ -2918,12 +2949,13 @@
       "domain": "Display",
       "side_effect": "ModifiesWindow",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/display/display_tools.hpp",
-      "line": 320
+      "line": 347
     },
     {
       "name": "display_tts",
@@ -2931,12 +2963,13 @@
       "domain": "Display",
       "side_effect": "ShowsAlert",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 5,
       "has_action_schema": true,
       "source": "src/tools/domains/display/display_tools.hpp",
-      "line": 346
+      "line": 377
     },
     {
       "name": "delete_display_window",
@@ -2944,12 +2977,13 @@
       "domain": "Display",
       "side_effect": "Destructive",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/display/display_tools.hpp",
-      "line": 374
+      "line": 409
     },
     {
       "name": "get_docs_class",
@@ -2962,7 +2996,7 @@
       "param_count": 5,
       "has_action_schema": false,
       "source": "src/tools/domains/doc/doc_tools.hpp",
-      "line": 39
+      "line": 40
     },
     {
       "name": "get_editor_state",
@@ -2975,7 +3009,7 @@
       "param_count": 0,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 215
+      "line": 216
     },
     {
       "name": "get_editor_ui",
@@ -2988,7 +3022,7 @@
       "param_count": 13,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 235
+      "line": 241
     },
     {
       "name": "get_editor_files",
@@ -3001,7 +3035,7 @@
       "param_count": 4,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 266
+      "line": 277
     },
     {
       "name": "editor_scene_control",
@@ -3009,12 +3043,13 @@
       "domain": "Editor",
       "side_effect": "ModifiesWindow",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 9,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 292
+      "line": 308
     },
     {
       "name": "save_editor_scene",
@@ -3022,12 +3057,13 @@
       "domain": "Editor",
       "side_effect": "WritesFile",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 5,
       "has_action_schema": false,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 334
+      "line": 355
     },
     {
       "name": "editor_selection_set",
@@ -3035,12 +3071,13 @@
       "domain": "Editor",
       "side_effect": "ModifiesWindow",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 5,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 356
+      "line": 382
     },
     {
       "name": "editor_undo",
@@ -3049,12 +3086,12 @@
       "side_effect": "ModifiesWindow",
       "flags": [
         "kMutating",
-        "kUndoable"
+        "kNone"
       ],
       "param_count": 6,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 378
+      "line": 409
     },
     {
       "name": "script_editor",
@@ -3062,12 +3099,13 @@
       "domain": "Editor",
       "side_effect": "ModifiesWindow",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 4,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 410
+      "line": 446
     },
     {
       "name": "editor_session",
@@ -3075,12 +3113,13 @@
       "domain": "Editor",
       "side_effect": "ModifiesWindow",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 1,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 421
+      "line": 461
     },
     {
       "name": "editor_inspect",
@@ -3088,12 +3127,13 @@
       "domain": "Editor",
       "side_effect": "ModifiesWindow",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 4,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 432
+      "line": 476
     },
     {
       "name": "editor_files",
@@ -3101,12 +3141,13 @@
       "domain": "Editor",
       "side_effect": "ModifiesWindow",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 1,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 456
+      "line": 504
     },
     {
       "name": "editor_info",
@@ -3114,12 +3155,13 @@
       "domain": "Editor",
       "side_effect": "ShowsAlert",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 468
+      "line": 520
     },
     {
       "name": "editor_ui_action",
@@ -3134,7 +3176,7 @@
       "param_count": 8,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 479
+      "line": 535
     },
     {
       "name": "editor_config",
@@ -3142,12 +3184,13 @@
       "domain": "Editor",
       "side_effect": "WritesConfig",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 507
+      "line": 567
     },
     {
       "name": "build_csharp_assembly",
@@ -3155,12 +3198,13 @@
       "domain": "Editor",
       "side_effect": "Process",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 528
+      "line": 593
     },
     {
       "name": "dotnet_environment",
@@ -3168,12 +3212,13 @@
       "domain": "Editor",
       "side_effect": "Process",
       "flags": [
+        "kMutating",
         "kNone"
       ],
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 533
+      "line": 603
     },
     {
       "name": "get_game_state",
@@ -3186,7 +3231,7 @@
       "param_count": 6,
       "has_action_schema": true,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 189
+      "line": 190
     },
     {
       "name": "get_game_ui",
@@ -3199,7 +3244,7 @@
       "param_count": 7,
       "has_action_schema": true,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 216
+      "line": 222
     },
     {
       "name": "get_game_evidence",
@@ -3212,7 +3257,7 @@
       "param_count": 20,
       "has_action_schema": true,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 231
+      "line": 242
     },
     {
       "name": "game_script",
@@ -3220,12 +3265,13 @@
       "domain": "Game",
       "side_effect": "GameRuntime",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 15,
       "has_action_schema": true,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 258
+      "line": 274
     },
     {
       "name": "game_input",
@@ -3233,12 +3279,13 @@
       "domain": "Game",
       "side_effect": "GameRuntime",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 20,
       "has_action_schema": true,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 280
+      "line": 301
     },
     {
       "name": "click_game_ui_element",
@@ -3246,12 +3293,13 @@
       "domain": "Game",
       "side_effect": "GameRuntime",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 10,
       "has_action_schema": false,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 308
+      "line": 334
     },
     {
       "name": "reload_game_scripts",
@@ -3259,12 +3307,13 @@
       "domain": "Game",
       "side_effect": "GameRuntime",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 313
+      "line": 344
     },
     {
       "name": "set_game_locale",
@@ -3272,12 +3321,13 @@
       "domain": "Game",
       "side_effect": "GameRuntime",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 318
+      "line": 354
     },
     {
       "name": "get_game_localization",
@@ -3290,7 +3340,7 @@
       "param_count": 1,
       "has_action_schema": true,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 323
+      "line": 364
     },
     {
       "name": "create_gridmap",
@@ -3305,22 +3355,21 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/gridmap/gridmap_tools.hpp",
-      "line": 115
+      "line": 116
     },
     {
       "name": "create_meshlibrary_item",
       "category": "TileMap",
       "domain": "GridMap",
-      "side_effect": "None",
+      "side_effect": "WritesFile",
       "flags": [
         "kMutating",
-        "kSceneTarget",
-        "kUndoable"
+        "kSceneTarget"
       ],
       "param_count": 4,
       "has_action_schema": false,
       "source": "src/tools/domains/gridmap/gridmap_tools.hpp",
-      "line": 120
+      "line": 126
     },
     {
       "name": "set_gridmap_cells",
@@ -3335,7 +3384,7 @@
       "param_count": 6,
       "has_action_schema": false,
       "source": "src/tools/domains/gridmap/gridmap_tools.hpp",
-      "line": 125
+      "line": 136
     },
     {
       "name": "get_gridmap_used_cells",
@@ -3343,14 +3392,12 @@
       "domain": "GridMap",
       "side_effect": "None",
       "flags": [
-        "kMutating",
-        "kSceneTarget",
-        "kUndoable"
+        "kSceneTarget"
       ],
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/gridmap/gridmap_tools.hpp",
-      "line": 168
+      "line": 183
     },
     {
       "name": "node_group",
@@ -3358,6 +3405,7 @@
       "domain": "Group",
       "side_effect": "WritesScene",
       "flags": [
+        "kMutating",
         "kNone",
         "kSceneTarget",
         "kUndoable"
@@ -3365,7 +3413,7 @@
       "param_count": 2,
       "has_action_schema": true,
       "source": "src/tools/domains/group/group_tools.hpp",
-      "line": 53
+      "line": 54
     },
     {
       "name": "image_edit",
@@ -3391,7 +3439,7 @@
       "param_count": 13,
       "has_action_schema": true,
       "source": "src/tools/domains/image/image_tools.hpp",
-      "line": 107
+      "line": 112
     },
     {
       "name": "image_save",
@@ -3399,12 +3447,13 @@
       "domain": "Image",
       "side_effect": "WritesFile",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 2,
       "has_action_schema": true,
       "source": "src/tools/domains/image/image_tools.hpp",
-      "line": 119
+      "line": 129
     },
     {
       "name": "texture_gen",
@@ -3417,7 +3466,7 @@
       "param_count": 21,
       "has_action_schema": true,
       "source": "src/tools/domains/image/image_tools.hpp",
-      "line": 129
+      "line": 144
     },
     {
       "name": "get_input_state",
@@ -3430,7 +3479,7 @@
       "param_count": 1,
       "has_action_schema": true,
       "source": "src/tools/domains/input/input_tools.hpp",
-      "line": 136
+      "line": 137
     },
     {
       "name": "input_action",
@@ -3438,12 +3487,13 @@
       "domain": "Input",
       "side_effect": "ModifiesWindow",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 2,
       "has_action_schema": true,
       "source": "src/tools/domains/input/input_tools.hpp",
-      "line": 167
+      "line": 169
     },
     {
       "name": "input_key",
@@ -3451,12 +3501,13 @@
       "domain": "Input",
       "side_effect": "ModifiesWindow",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 1,
       "has_action_schema": true,
       "source": "src/tools/domains/input/input_tools.hpp",
-      "line": 196
+      "line": 199
     },
     {
       "name": "input_mouse",
@@ -3471,7 +3522,7 @@
       "param_count": 11,
       "has_action_schema": true,
       "source": "src/tools/domains/input/input_tools.hpp",
-      "line": 215
+      "line": 219
     },
     {
       "name": "input_text",
@@ -3486,7 +3537,7 @@
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/input/input_tools.hpp",
-      "line": 245
+      "line": 250
     },
     {
       "name": "input_gamepad",
@@ -3494,12 +3545,13 @@
       "domain": "Input",
       "side_effect": "ModifiesWindow",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 4,
       "has_action_schema": true,
       "source": "src/tools/domains/input/input_tools.hpp",
-      "line": 262
+      "line": 268
     },
     {
       "name": "get_input_map",
@@ -3512,7 +3564,7 @@
       "param_count": 1,
       "has_action_schema": true,
       "source": "src/tools/domains/input_map/input_map_tools.hpp",
-      "line": 259
+      "line": 260
     },
     {
       "name": "set_input_map_action",
@@ -3520,12 +3572,13 @@
       "domain": "InputMap",
       "side_effect": "WritesConfig",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 4,
       "has_action_schema": true,
       "source": "src/tools/domains/input_map/input_map_tools.hpp",
-      "line": 308
+      "line": 310
     },
     {
       "name": "erase_input_map",
@@ -3533,12 +3586,13 @@
       "domain": "InputMap",
       "side_effect": "WritesConfig",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 2,
       "has_action_schema": true,
       "source": "src/tools/domains/input_map/input_map_tools.hpp",
-      "line": 361
+      "line": 364
     },
     {
       "name": "save_input_map",
@@ -3546,12 +3600,13 @@
       "domain": "InputMap",
       "side_effect": "WritesConfig",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/input_map/input_map_tools.hpp",
-      "line": 391
+      "line": 395
     },
     {
       "name": "get_game_log_entries",
@@ -3590,7 +3645,7 @@
       "param_count": 10,
       "has_action_schema": true,
       "source": "src/tools/domains/mesh/mesh_tools.hpp",
-      "line": 103
+      "line": 108
     },
     {
       "name": "multimesh",
@@ -3603,7 +3658,7 @@
       "param_count": 11,
       "has_action_schema": true,
       "source": "src/tools/domains/mesh/mesh_tools.hpp",
-      "line": 116
+      "line": 126
     },
     {
       "name": "multimesh_instance",
@@ -3611,12 +3666,14 @@
       "domain": "Mesh",
       "side_effect": "WritesScene",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone",
+        "kUndoable"
       ],
       "param_count": 2,
       "has_action_schema": true,
       "source": "src/tools/domains/mesh/mesh_tools.hpp",
-      "line": 128
+      "line": 143
     },
     {
       "name": "game_monitor",
@@ -3624,7 +3681,8 @@
       "domain": "Monitor",
       "side_effect": "WritesFile",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 2,
       "has_action_schema": true,
@@ -3642,7 +3700,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/nav/nav_tools.hpp",
-      "line": 199
+      "line": 200
     },
     {
       "name": "create_nav_2d_region",
@@ -3655,7 +3713,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/nav/nav_tools.hpp",
-      "line": 204
+      "line": 210
     },
     {
       "name": "create_nav_2d_agent",
@@ -3668,7 +3726,7 @@
       "param_count": 5,
       "has_action_schema": false,
       "source": "src/tools/domains/nav/nav_tools.hpp",
-      "line": 209
+      "line": 220
     },
     {
       "name": "set_nav_2d_agent_velocity",
@@ -3681,7 +3739,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/nav/nav_tools.hpp",
-      "line": 214
+      "line": 230
     },
     {
       "name": "create_nav_3d_map",
@@ -3694,7 +3752,7 @@
       "param_count": 4,
       "has_action_schema": false,
       "source": "src/tools/domains/nav/nav_tools.hpp",
-      "line": 219
+      "line": 240
     },
     {
       "name": "set_nav_3d_map_cell_size",
@@ -3707,7 +3765,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/nav/nav_tools.hpp",
-      "line": 224
+      "line": 250
     },
     {
       "name": "create_nav_3d_region",
@@ -3720,7 +3778,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/nav/nav_tools.hpp",
-      "line": 229
+      "line": 260
     },
     {
       "name": "set_nav_3d_region_navigation_mesh",
@@ -3733,7 +3791,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/nav/nav_tools.hpp",
-      "line": 234
+      "line": 270
     },
     {
       "name": "create_nav_3d_agent",
@@ -3746,7 +3804,7 @@
       "param_count": 6,
       "has_action_schema": false,
       "source": "src/tools/domains/nav/nav_tools.hpp",
-      "line": 239
+      "line": 280
     },
     {
       "name": "set_nav_3d_agent_velocity",
@@ -3759,7 +3817,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/nav/nav_tools.hpp",
-      "line": 244
+      "line": 290
     },
     {
       "name": "create_nav_3d_obstacle",
@@ -3772,7 +3830,7 @@
       "param_count": 4,
       "has_action_schema": false,
       "source": "src/tools/domains/nav/nav_tools.hpp",
-      "line": 249
+      "line": 300
     },
     {
       "name": "nav_query",
@@ -3785,7 +3843,7 @@
       "param_count": 16,
       "has_action_schema": false,
       "source": "src/tools/domains/nav/nav_tools.hpp",
-      "line": 254
+      "line": 310
     },
     {
       "name": "bake_navigation_mesh",
@@ -3798,7 +3856,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/nav/nav_tools.hpp",
-      "line": 299
+      "line": 359
     },
     {
       "name": "astar_path",
@@ -3811,7 +3869,7 @@
       "param_count": 17,
       "has_action_schema": true,
       "source": "src/tools/domains/nav/nav_tools.hpp",
-      "line": 307
+      "line": 372
     },
     {
       "name": "os_process",
@@ -3819,12 +3877,13 @@
       "domain": "OS",
       "side_effect": "Process",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 5,
       "has_action_schema": true,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 145
+      "line": 146
     },
     {
       "name": "os_environment",
@@ -3832,12 +3891,13 @@
       "domain": "OS",
       "side_effect": "Process",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 2,
       "has_action_schema": true,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 169
+      "line": 171
     },
     {
       "name": "os_time",
@@ -3850,7 +3910,7 @@
       "param_count": 1,
       "has_action_schema": true,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 189
+      "line": 192
     },
     {
       "name": "os_system_info",
@@ -3863,7 +3923,7 @@
       "param_count": 0,
       "has_action_schema": true,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 208
+      "line": 212
     },
     {
       "name": "get_os_unique_id",
@@ -3876,7 +3936,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 233
+      "line": 238
     },
     {
       "name": "get_os_user_data_dir",
@@ -3889,7 +3949,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 238
+      "line": 248
     },
     {
       "name": "os_file_text",
@@ -3902,7 +3962,7 @@
       "param_count": 6,
       "has_action_schema": true,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 245
+      "line": 260
     },
     {
       "name": "os_file_write",
@@ -3910,12 +3970,13 @@
       "domain": "OS",
       "side_effect": "WritesFile",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 6,
       "has_action_schema": true,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 264
+      "line": 280
     },
     {
       "name": "os_file_manager",
@@ -3928,7 +3989,7 @@
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 288
+      "line": 305
     },
     {
       "name": "create_csharp_script",
@@ -3936,12 +3997,13 @@
       "domain": "OS",
       "side_effect": "WritesFile",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 305
+      "line": 323
     },
     {
       "name": "open_os_path",
@@ -3949,12 +4011,13 @@
       "domain": "OS",
       "side_effect": "Process",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 310
+      "line": 333
     },
     {
       "name": "show_os_alert",
@@ -3962,12 +4025,13 @@
       "domain": "OS",
       "side_effect": "ShowsAlert",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 315
+      "line": 343
     },
     {
       "name": "get_physics_2d_space_direct_state",
@@ -3980,7 +4044,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 340
+      "line": 341
     },
     {
       "name": "physics_query",
@@ -3993,7 +4057,7 @@
       "param_count": 22,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 345
+      "line": 351
     },
     {
       "name": "create_physics_2d_body",
@@ -4006,7 +4070,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 374
+      "line": 384
     },
     {
       "name": "set_physics_2d_body_mode",
@@ -4019,7 +4083,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 379
+      "line": 394
     },
     {
       "name": "apply_physics_2d_body_force",
@@ -4032,7 +4096,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 384
+      "line": 404
     },
     {
       "name": "apply_physics_2d_body_impulse",
@@ -4045,7 +4109,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 389
+      "line": 414
     },
     {
       "name": "set_physics_2d_body_state",
@@ -4058,7 +4122,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 394
+      "line": 424
     },
     {
       "name": "get_physics_2d_body_state",
@@ -4071,7 +4135,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 399
+      "line": 434
     },
     {
       "name": "create_physics_2d_joint",
@@ -4084,7 +4148,7 @@
       "param_count": 8,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 404
+      "line": 444
     },
     {
       "name": "create_physics_2d_area",
@@ -4097,7 +4161,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 409
+      "line": 454
     },
     {
       "name": "set_physics_2d_area_monitorable",
@@ -4110,7 +4174,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 414
+      "line": 464
     },
     {
       "name": "create_physics_2d_circle_shape",
@@ -4123,7 +4187,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 419
+      "line": 474
     },
     {
       "name": "set_physics_2d_shape_data",
@@ -4136,7 +4200,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 424
+      "line": 484
     },
     {
       "name": "get_physics_3d_space_direct_state",
@@ -4149,7 +4213,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 429
+      "line": 494
     },
     {
       "name": "create_physics_3d_body",
@@ -4162,7 +4226,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 434
+      "line": 504
     },
     {
       "name": "set_physics_3d_body_mode",
@@ -4175,7 +4239,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 439
+      "line": 514
     },
     {
       "name": "apply_physics_3d_body_force",
@@ -4188,7 +4252,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 444
+      "line": 524
     },
     {
       "name": "apply_physics_3d_body_impulse",
@@ -4201,7 +4265,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 449
+      "line": 534
     },
     {
       "name": "set_physics_3d_body_state",
@@ -4214,7 +4278,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 454
+      "line": 544
     },
     {
       "name": "get_physics_3d_body_state",
@@ -4227,7 +4291,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 459
+      "line": 554
     },
     {
       "name": "create_physics_3d_joint",
@@ -4240,7 +4304,7 @@
       "param_count": 9,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 464
+      "line": 564
     },
     {
       "name": "create_physics_3d_area",
@@ -4253,7 +4317,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 469
+      "line": 574
     },
     {
       "name": "set_physics_3d_area_monitorable",
@@ -4266,7 +4330,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 474
+      "line": 584
     },
     {
       "name": "apply_physics_3d_body_torque",
@@ -4279,7 +4343,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 479
+      "line": 594
     },
     {
       "name": "set_physics_3d_body_axis_lock",
@@ -4292,7 +4356,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 484
+      "line": 604
     },
     {
       "name": "add_physics_3d_body_collision_exception",
@@ -4305,7 +4369,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 489
+      "line": 614
     },
     {
       "name": "remove_physics_3d_body_collision_exception",
@@ -4318,7 +4382,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 494
+      "line": 624
     },
     {
       "name": "set_physics_3d_joint_param",
@@ -4331,7 +4395,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 499
+      "line": 634
     },
     {
       "name": "set_physics_3d_area_space",
@@ -4344,7 +4408,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 504
+      "line": 644
     },
     {
       "name": "set_physics_3d_space_solver_iterations",
@@ -4357,7 +4421,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 509
+      "line": 654
     },
     {
       "name": "set_physics_3d_space_solver_params",
@@ -4370,7 +4434,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 514
+      "line": 664
     },
     {
       "name": "create_physics_3d_soft_body",
@@ -4383,7 +4447,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 519
+      "line": 674
     },
     {
       "name": "set_physics_3d_soft_body_mesh",
@@ -4396,7 +4460,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 524
+      "line": 684
     },
     {
       "name": "create_physics_3d_sphere_shape",
@@ -4409,7 +4473,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 529
+      "line": 694
     },
     {
       "name": "set_physics_3d_shape_data",
@@ -4422,7 +4486,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 534
+      "line": 704
     },
     {
       "name": "add_physics_3d_body_shape",
@@ -4435,7 +4499,7 @@
       "param_count": 4,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 539
+      "line": 714
     },
     {
       "name": "set_physics_3d_body_param",
@@ -4448,7 +4512,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 544
+      "line": 724
     },
     {
       "name": "set_physics_3d_area_param",
@@ -4461,7 +4525,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 549
+      "line": 734
     },
     {
       "name": "set_physics_3d_space_param",
@@ -4474,7 +4538,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 554
+      "line": 744
     },
     {
       "name": "set_physics_3d_area_transform",
@@ -4487,7 +4551,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 559
+      "line": 754
     },
     {
       "name": "set_physics_3d_body_transform",
@@ -4500,7 +4564,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 564
+      "line": 764
     },
     {
       "name": "get_physics_node_rid",
@@ -4513,7 +4577,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 569
+      "line": 774
     },
     {
       "name": "get_debug_object_info",
@@ -4526,13 +4590,13 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 574
+      "line": 784
     },
     {
       "name": "set_physics_body_bundle",
       "category": "Physics",
       "domain": "Physics",
-      "side_effect": "None",
+      "side_effect": "WritesFile",
       "flags": [
         "kMutating",
         "kSceneTarget"
@@ -4540,22 +4604,21 @@
       "param_count": 11,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 579
+      "line": 794
     },
     {
       "name": "create_collision_shape",
       "category": "Physics",
       "domain": "Physics",
-      "side_effect": "None",
+      "side_effect": "WritesFile",
       "flags": [
         "kMutating",
-        "kSceneTarget",
-        "kUndoable"
+        "kSceneTarget"
       ],
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 584
+      "line": 804
     },
     {
       "name": "assign_collision_shape",
@@ -4570,7 +4633,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 589
+      "line": 814
     },
     {
       "name": "property_get",
@@ -4583,7 +4646,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/property/property_tools.hpp",
-      "line": 102
+      "line": 103
     },
     {
       "name": "property_set",
@@ -4591,6 +4654,7 @@
       "domain": "Properties",
       "side_effect": "WritesScene",
       "flags": [
+        "kMutating",
         "kNone",
         "kSceneTarget",
         "kUndoable"
@@ -4598,7 +4662,7 @@
       "param_count": 6,
       "has_action_schema": false,
       "source": "src/tools/domains/property/property_tools.hpp",
-      "line": 107
+      "line": 113
     },
     {
       "name": "property_get_list",
@@ -4611,7 +4675,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/property/property_tools.hpp",
-      "line": 118
+      "line": 129
     },
     {
       "name": "signal_connect",
@@ -4619,12 +4683,14 @@
       "domain": "Properties",
       "side_effect": "WritesScene",
       "flags": [
-        "kNone"
+        "kMutating",
+        "kNone",
+        "kUndoable"
       ],
       "param_count": 5,
       "has_action_schema": false,
       "source": "src/tools/domains/property/property_tools.hpp",
-      "line": 123
+      "line": 139
     },
     {
       "name": "signal_disconnect",
@@ -4632,12 +4698,14 @@
       "domain": "Properties",
       "side_effect": "WritesScene",
       "flags": [
-        "kNone"
+        "kMutating",
+        "kNone",
+        "kUndoable"
       ],
       "param_count": 4,
       "has_action_schema": false,
       "source": "src/tools/domains/property/property_tools.hpp",
-      "line": 128
+      "line": 149
     },
     {
       "name": "set_node_transform",
@@ -4652,7 +4720,7 @@
       "param_count": 5,
       "has_action_schema": false,
       "source": "src/tools/domains/property/property_tools.hpp",
-      "line": 138
+      "line": 164
     },
     {
       "name": "render_environment",
@@ -4665,7 +4733,7 @@
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 310
+      "line": 311
     },
     {
       "name": "render_instance",
@@ -4678,7 +4746,7 @@
       "param_count": 16,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 335
+      "line": 340
     },
     {
       "name": "render_viewport",
@@ -4691,7 +4759,7 @@
       "param_count": 9,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 354
+      "line": 363
     },
     {
       "name": "render_camera",
@@ -4704,7 +4772,7 @@
       "param_count": 15,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 374
+      "line": 387
     },
     {
       "name": "render_canvas_item",
@@ -4717,7 +4785,7 @@
       "param_count": 21,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 396
+      "line": 413
     },
     {
       "name": "render_light",
@@ -4730,20 +4798,21 @@
       "param_count": 5,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 425
+      "line": 446
     },
     {
       "name": "render_particles",
       "category": "Render",
       "domain": "Render",
-      "side_effect": "None",
+      "side_effect": "WritesFile",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 9,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 442
+      "line": 467
     },
     {
       "name": "render_material",
@@ -4756,7 +4825,7 @@
       "param_count": 4,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 467
+      "line": 496
     },
     {
       "name": "render_shader",
@@ -4769,7 +4838,7 @@
       "param_count": 5,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 484
+      "line": 517
     },
     {
       "name": "render_sky",
@@ -4782,7 +4851,7 @@
       "param_count": 2,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 502
+      "line": 539
     },
     {
       "name": "render_fog_volume",
@@ -4795,7 +4864,7 @@
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 518
+      "line": 559
     },
     {
       "name": "render_decal",
@@ -4808,7 +4877,7 @@
       "param_count": 0,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 536
+      "line": 581
     },
     {
       "name": "render_reflection_probe",
@@ -4821,7 +4890,7 @@
       "param_count": 0,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 549
+      "line": 598
     },
     {
       "name": "render_mesh",
@@ -4834,7 +4903,7 @@
       "param_count": 5,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 564
+      "line": 617
     },
     {
       "name": "render_texture",
@@ -4847,7 +4916,7 @@
       "param_count": 1,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 583
+      "line": 640
     },
     {
       "name": "render_inspect",
@@ -4860,7 +4929,7 @@
       "param_count": 7,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 597
+      "line": 658
     },
     {
       "name": "free_render_rid",
@@ -4868,12 +4937,13 @@
       "domain": "Render",
       "side_effect": "Destructive",
       "flags": [
+        "kMutating",
         "kNone"
       ],
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 610
+      "line": 675
     },
     {
       "name": "create_render_scenario",
@@ -4886,7 +4956,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 619
+      "line": 688
     },
     {
       "name": "set_render_scenario_environment",
@@ -4899,7 +4969,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 627
+      "line": 701
     },
     {
       "name": "get_render_canvas_item_rid",
@@ -4912,7 +4982,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 635
+      "line": 714
     },
     {
       "name": "find_render_node_from_rid",
@@ -4925,7 +4995,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 643
+      "line": 727
     },
     {
       "name": "create_render_material",
@@ -4938,7 +5008,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 651
+      "line": 740
     },
     {
       "name": "create_render_shader",
@@ -4951,7 +5021,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 656
+      "line": 750
     },
     {
       "name": "create_render_sky",
@@ -4964,7 +5034,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 661
+      "line": 760
     },
     {
       "name": "create_render_reflection_probe",
@@ -4977,7 +5047,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 666
+      "line": 770
     },
     {
       "name": "create_render_decal",
@@ -4990,7 +5060,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 671
+      "line": 780
     },
     {
       "name": "restart_particles",
@@ -4998,12 +5068,14 @@
       "domain": "Render",
       "side_effect": "WritesScene",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone",
+        "kUndoable"
       ],
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 676
+      "line": 790
     },
     {
       "name": "set_particles_params",
@@ -5011,12 +5083,14 @@
       "domain": "Render",
       "side_effect": "WritesScene",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone",
+        "kUndoable"
       ],
       "param_count": 7,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 681
+      "line": 800
     },
     {
       "name": "get_particles_state",
@@ -5029,7 +5103,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 686
+      "line": 810
     },
     {
       "name": "resource_load",
@@ -5042,7 +5116,7 @@
       "param_count": 4,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 287
+      "line": 288
     },
     {
       "name": "resource_query",
@@ -5055,7 +5129,7 @@
       "param_count": 10,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 311
+      "line": 317
     },
     {
       "name": "resource_create",
@@ -5068,20 +5142,21 @@
       "param_count": 11,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 344
+      "line": 355
     },
     {
       "name": "resource_mesh",
       "category": "Resources",
       "domain": "Resources",
-      "side_effect": "None",
+      "side_effect": "WritesFile",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 369
+      "line": 385
     },
     {
       "name": "resource_property",
@@ -5089,12 +5164,13 @@
       "domain": "Resources",
       "side_effect": "WritesFile",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 7,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 383
+      "line": 404
     },
     {
       "name": "resource_file",
@@ -5102,12 +5178,13 @@
       "domain": "Resources",
       "side_effect": "WritesFile",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 7,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 399
+      "line": 425
     },
     {
       "name": "resource_save",
@@ -5115,12 +5192,13 @@
       "domain": "Resources",
       "side_effect": "WritesFile",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 7,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 421
+      "line": 452
     },
     {
       "name": "resource_uid_set",
@@ -5128,12 +5206,13 @@
       "domain": "Resources",
       "side_effect": "WritesFile",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 4,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 433
+      "line": 469
     },
     {
       "name": "resource_import",
@@ -5141,12 +5220,13 @@
       "domain": "Resources",
       "side_effect": "WritesFile",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 446
+      "line": 487
     },
     {
       "name": "assign_mesh_to_instance",
@@ -5154,12 +5234,14 @@
       "domain": "Resources",
       "side_effect": "WritesScene",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone",
+        "kUndoable"
       ],
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 462
+      "line": 508
     },
     {
       "name": "create_scene_node",
@@ -5167,13 +5249,15 @@
       "domain": "Scene",
       "side_effect": "WritesScene",
       "flags": [
+        "kMutating",
         "kNone",
-        "kSceneTarget"
+        "kSceneTarget",
+        "kUndoable"
       ],
       "param_count": 15,
       "has_action_schema": false,
       "source": "src/tools/domains/scene/scene_tools.hpp",
-      "line": 417
+      "line": 418
     },
     {
       "name": "edit_scene_node",
@@ -5181,6 +5265,7 @@
       "domain": "Scene",
       "side_effect": "WritesScene",
       "flags": [
+        "kMutating",
         "kNone",
         "kSceneTarget",
         "kUndoable"
@@ -5188,7 +5273,7 @@
       "param_count": 13,
       "has_action_schema": true,
       "source": "src/tools/domains/scene/scene_tools.hpp",
-      "line": 440
+      "line": 444
     },
     {
       "name": "delete_scene_node",
@@ -5196,14 +5281,14 @@
       "domain": "Scene",
       "side_effect": "Destructive",
       "flags": [
+        "kMutating",
         "kNone",
-        "kSceneTarget",
-        "kUndoable"
+        "kSceneTarget"
       ],
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/scene/scene_tools.hpp",
-      "line": 466
+      "line": 472
     },
     {
       "name": "pack_scene",
@@ -5217,7 +5302,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/scene/scene_tools.hpp",
-      "line": 471
+      "line": 482
     },
     {
       "name": "get_scene_tree",
@@ -5230,7 +5315,7 @@
       "param_count": 15,
       "has_action_schema": false,
       "source": "src/tools/domains/scene/scene_tools.hpp",
-      "line": 481
+      "line": 496
     },
     {
       "name": "scene_camera",
@@ -5245,7 +5330,7 @@
       "param_count": 7,
       "has_action_schema": true,
       "source": "src/tools/domains/scene/scene_tools.hpp",
-      "line": 507
+      "line": 527
     },
     {
       "name": "get_camera_view_rect",
@@ -5258,7 +5343,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/scene/scene_tools.hpp",
-      "line": 525
+      "line": 549
     },
     {
       "name": "game_scene_tree",
@@ -5266,12 +5351,13 @@
       "domain": "SceneTree",
       "side_effect": "GameRuntime",
       "flags": [
+        "kMutating",
         "kNone"
       ],
       "param_count": 9,
       "has_action_schema": true,
       "source": "src/tools/domains/scene_tree/scene_tree_tools.hpp",
-      "line": 63
+      "line": 64
     },
     {
       "name": "execute_script",
@@ -5279,7 +5365,8 @@
       "domain": "Scripts",
       "side_effect": "CodeExecute",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 2,
       "has_action_schema": false,
@@ -5292,12 +5379,13 @@
       "domain": "Scripts",
       "side_effect": "WritesFile",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/script/script_tools.hpp",
-      "line": 84
+      "line": 89
     },
     {
       "name": "patch_script",
@@ -5305,12 +5393,13 @@
       "domain": "Scripts",
       "side_effect": "WritesFile",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 6,
       "has_action_schema": false,
       "source": "src/tools/domains/script/script_tools.hpp",
-      "line": 89
+      "line": 99
     },
     {
       "name": "attach_script_to_node",
@@ -5318,6 +5407,7 @@
       "domain": "Scripts",
       "side_effect": "WritesScene",
       "flags": [
+        "kMutating",
         "kNone",
         "kSceneTarget",
         "kUndoable"
@@ -5325,7 +5415,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/script/script_tools.hpp",
-      "line": 94
+      "line": 109
     },
     {
       "name": "detach_script_from_node",
@@ -5333,13 +5423,14 @@
       "domain": "Scripts",
       "side_effect": "WritesScene",
       "flags": [
+        "kMutating",
         "kNone",
         "kUndoable"
       ],
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/script/script_tools.hpp",
-      "line": 99
+      "line": 119
     },
     {
       "name": "get_script_property",
@@ -5352,7 +5443,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/script/script_tools.hpp",
-      "line": 104
+      "line": 129
     },
     {
       "name": "set_script_property",
@@ -5360,12 +5451,14 @@
       "domain": "Scripts",
       "side_effect": "WritesScene",
       "flags": [
-        "kNone"
+        "kMutating",
+        "kNone",
+        "kUndoable"
       ],
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/script/script_tools.hpp",
-      "line": 109
+      "line": 139
     },
     {
       "name": "call_script_node",
@@ -5378,7 +5471,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/script/script_tools.hpp",
-      "line": 114
+      "line": 149
     },
     {
       "name": "reload_script",
@@ -5391,7 +5484,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/script/script_tools.hpp",
-      "line": 119
+      "line": 159
     },
     {
       "name": "get_script_property_list",
@@ -5404,7 +5497,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/script/script_tools.hpp",
-      "line": 124
+      "line": 169
     },
     {
       "name": "update_spriteframes",
@@ -5417,7 +5510,7 @@
       "param_count": 9,
       "has_action_schema": true,
       "source": "src/tools/domains/spriteframes/spriteframes_tools.hpp",
-      "line": 52
+      "line": 53
     },
     {
       "name": "run_gdscript_tests",
@@ -5425,12 +5518,13 @@
       "domain": "Testing",
       "side_effect": "CodeExecute",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 4,
       "has_action_schema": false,
       "source": "src/tools/domains/test/test_tools.hpp",
-      "line": 46
+      "line": 47
     },
     {
       "name": "font",
@@ -5443,7 +5537,7 @@
       "param_count": 8,
       "has_action_schema": true,
       "source": "src/tools/domains/text/text_tools.hpp",
-      "line": 70
+      "line": 71
     },
     {
       "name": "shaped_text",
@@ -5456,7 +5550,7 @@
       "param_count": 7,
       "has_action_schema": true,
       "source": "src/tools/domains/text/text_tools.hpp",
-      "line": 114
+      "line": 119
     },
     {
       "name": "text_query",
@@ -5469,7 +5563,7 @@
       "param_count": 2,
       "has_action_schema": true,
       "source": "src/tools/domains/text/text_tools.hpp",
-      "line": 146
+      "line": 155
     },
     {
       "name": "get_theme_info",
@@ -5482,7 +5576,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/theme/theme_tools.hpp",
-      "line": 259
+      "line": 260
     },
     {
       "name": "update_theme",
@@ -5490,12 +5584,13 @@
       "domain": "Theme",
       "side_effect": "WritesFile",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 6,
       "has_action_schema": true,
       "source": "src/tools/domains/theme/theme_tools.hpp",
-      "line": 264
+      "line": 270
     },
     {
       "name": "update_control_layout",
@@ -5510,7 +5605,7 @@
       "param_count": 12,
       "has_action_schema": true,
       "source": "src/tools/domains/theme/theme_tools.hpp",
-      "line": 334
+      "line": 344
     },
     {
       "name": "create_tilemap",
@@ -5518,13 +5613,15 @@
       "domain": "TileMap",
       "side_effect": "WritesScene",
       "flags": [
+        "kMutating",
         "kNone",
-        "kSceneTarget"
+        "kSceneTarget",
+        "kUndoable"
       ],
       "param_count": 4,
       "has_action_schema": false,
       "source": "src/tools/domains/tilemap/tilemap_tools.hpp",
-      "line": 107
+      "line": 108
     },
     {
       "name": "set_tilemap_cells",
@@ -5532,13 +5629,15 @@
       "domain": "TileMap",
       "side_effect": "WritesScene",
       "flags": [
+        "kMutating",
         "kNone",
-        "kSceneTarget"
+        "kSceneTarget",
+        "kUndoable"
       ],
       "param_count": 9,
       "has_action_schema": false,
       "source": "src/tools/domains/tilemap/tilemap_tools.hpp",
-      "line": 112
+      "line": 118
     },
     {
       "name": "create_tilemap_tileset",
@@ -5551,7 +5650,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/tilemap/tilemap_tools.hpp",
-      "line": 155
+      "line": 165
     },
     {
       "name": "update_tileset",
@@ -5564,7 +5663,7 @@
       "param_count": 12,
       "has_action_schema": true,
       "source": "src/tools/domains/tileset/tileset_tools.hpp",
-      "line": 55
+      "line": 56
     },
     {
       "name": "game_tween",
@@ -5572,12 +5671,13 @@
       "domain": "Tween",
       "side_effect": "GameRuntime",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone"
       ],
       "param_count": 17,
       "has_action_schema": true,
       "source": "src/tools/domains/tween/tween_tools.hpp",
-      "line": 97
+      "line": 98
     },
     {
       "name": "get_game_tween_list",
@@ -5590,7 +5690,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/tween/tween_tools.hpp",
-      "line": 123
+      "line": 129
     },
     {
       "name": "tween_editor_property",
@@ -5598,12 +5698,14 @@
       "domain": "Tween",
       "side_effect": "WritesScene",
       "flags": [
-        "kMutating"
+        "kMutating",
+        "kNone",
+        "kUndoable"
       ],
       "param_count": 13,
       "has_action_schema": true,
       "source": "src/tools/domains/tween/tween_tools.hpp",
-      "line": 128
+      "line": 139
     }
   ],
   "meta_tools": [
@@ -5616,8 +5718,9 @@
         "kMeta"
       ],
       "param_count": null,
+      "has_action_schema": false,
       "source": "src/tools/base/register_all.cpp",
-      "line": 454
+      "line": 703
     },
     {
       "name": "get_tool_detail",
@@ -5628,8 +5731,9 @@
         "kMeta"
       ],
       "param_count": null,
+      "has_action_schema": false,
       "source": "src/tools/base/register_all.cpp",
-      "line": 503
+      "line": 765
     },
     {
       "name": "code_execute",
@@ -5637,12 +5741,14 @@
       "domain": "Meta",
       "side_effect": "CodeExecute",
       "flags": [
+        "kMutating",
         "kMeta",
         "kLongBlocking"
       ],
       "param_count": null,
+      "has_action_schema": false,
       "source": "src/tools/base/register_all.cpp",
-      "line": 516
+      "line": 783
     }
   ],
   "system_tools": [
@@ -5655,8 +5761,9 @@
         "kHealthProbe"
       ],
       "param_count": null,
+      "has_action_schema": false,
       "source": "src/tools/base/register_all.cpp",
-      "line": 352
+      "line": 596
     }
   ],
   "side_effect_review": [
@@ -5665,14 +5772,14 @@
       "domain": "Nav",
       "side_effect": "None",
       "source": "src/tools/domains/nav/nav_tools.hpp",
-      "line": 299
+      "line": 359
     },
     {
       "name": "remove_physics_3d_body_collision_exception",
       "domain": "Physics",
       "side_effect": "None",
       "source": "src/tools/domains/physics/physics_tools.hpp",
-      "line": 494
+      "line": 624
     }
   ]
 }

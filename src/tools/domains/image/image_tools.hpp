@@ -92,52 +92,72 @@ const std::vector<std::string> kTextureGenActions = {
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(4);
-  v.push_back(make_spec_tool(ToolSpec{
-      "image_edit",
-      "Create, load and edit in-memory Image resources (None side effect; nothing is written to disk). action selects the operation: 'create' makes a blank width x height image (format default rgba8, optional color fill) and registers it; 'load' reads a PNG/JPG/WebP/TGA/BMP file inside res:// and registers it; 'info' reports class, width, height, format, used_rect, data_size, is_empty and is_compressed; 'resize' scales to width x height with optional interpolation; 'crop' keeps the x/y/width/height region; 'flip' mirrors along axis (x, y or both); 'rotate' rotates by degrees (90/180/270) with optional direction; 'fill' replaces every pixel with color. Locate images by the returned name (memory://name or bare name), decimal object_id, res:// path, or a {name|path|object_id} object. Images are capped at 4096 x 4096. Chain with image_pixel (pixel edits, compression, to_texture) and image_save. Example: {\"action\": \"create\", \"width\": 64, \"height\": 64, \"name\": \"icon\"} then {\"action\": \"fill\", \"image\": \"memory://icon\", \"color\": {\"r\": 1, \"g\": 0, \"b\": 0, \"a\": 1}}.",
-      "Resources", {"image", "create", "load", "resize", "crop", "flip", "rotate", "fill", "info", "pixel", "png"}, SideEffect::None, tool_flags::kNone,
-      kImageEditParams, image_ops::handle_edit_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("image_edit")
+      .desc("Create, load and edit in-memory Image resources (None side effect; nothing is written to disk). action selects the operation: 'create' makes a blank width x height image (format default rgba8, optional color fill) and registers it; 'load' reads a PNG/JPG/WebP/TGA/BMP file inside res:// and registers it; 'info' reports class, width, height, format, used_rect, data_size, is_empty and is_compressed; 'resize' scales to width x height with optional interpolation; 'crop' keeps the x/y/width/height region; 'flip' mirrors along axis (x, y or both); 'rotate' rotates by degrees (90/180/270) with optional direction; 'fill' replaces every pixel with color. Locate images by the returned name (memory://name or bare name), decimal object_id, res:// path, or a {name|path|object_id} object. Images are capped at 4096 x 4096. Chain with image_pixel (pixel edits, compression, to_texture) and image_save. Example: {\"action\": \"create\", \"width\": 64, \"height\": 64, \"name\": \"icon\"} then {\"action\": \"fill\", \"image\": \"memory://icon\", \"color\": {\"r\": 1, \"g\": 0, \"b\": 0, \"a\": 1}}.")
+      .category("Resources")
+      .tags({"image", "create", "load", "resize", "crop", "flip", "rotate", "fill", "info", "pixel", "png"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kImageEditParams)
+      .handler(image_ops::handle_edit_action)
+      .raw_schema(schema::build_action_schema(
           kImageEditActions, kImageEditParams,
-          "create: blank image; load: read an image file from res://; info: report image metadata; resize: scale; crop: keep a region; flip: mirror; rotate: 90/180/270 degrees; fill: replace all pixels with one color"),
-      {},
-      {"image_edit action=create width=64 height=64 name=icon format=rgba8",
+          "create: blank image; load: read an image file from res://; info: report image metadata; resize: scale; crop: keep a region; flip: mirror; rotate: 90/180/270 degrees; fill: replace all pixels with one color"))
+      .aliases({})
+      .examples({"image_edit action=create width=64 height=64 name=icon format=rgba8",
        "image_edit action=resize image=memory://icon width=32 height=32 interpolation=nearest",
-       "image_edit action=fill image=memory://icon color={\"r\":1,\"g\":0,\"b\":0,\"a\":1}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "image_pixel",
-      "Read or modify pixels of in-memory Image resources and convert them to textures (None side effect). action selects the operation: 'blit' copies src onto image at x/y (replaces destination pixels), 'blend' alpha-blends src onto image, both accepting an optional source region via src_x/src_y/src_width/src_height; 'get_pixel' returns the color at x/y; 'set_pixel' writes color at x/y; 'compress' encodes with mode s3tc/etc/etc2/bptc/astc and source generic/srgb/normal; 'decompress' restores an uncompressed image; 'to_texture' wraps the image in an ImageTexture registered as a Resource. image is required for every action; locate it by memory://name, bare registration name, decimal object_id, res:// path or {name|path|object_id}. Example: {\"action\": \"set_pixel\", \"image\": \"memory://icon\", \"x\": 0, \"y\": 0, \"color\": {\"r\": 0, \"g\": 1, \"b\": 0, \"a\": 1}} or {\"action\": \"to_texture\", \"image\": \"memory://icon\", \"name\": \"icon_tex\"}.",
-      "Resources", {"image", "pixel", "blit", "blend", "compress", "decompress", "texture", "image_texture"}, SideEffect::None, tool_flags::kNone,
-      kImagePixelParams, image_ops::handle_pixel_action,
-      schema::build_action_schema(
+       "image_edit action=fill image=memory://icon color={\"r\":1,\"g\":0,\"b\":0,\"a\":1}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("image_pixel")
+      .desc("Read or modify pixels of in-memory Image resources and convert them to textures (None side effect). action selects the operation: 'blit' copies src onto image at x/y (replaces destination pixels), 'blend' alpha-blends src onto image, both accepting an optional source region via src_x/src_y/src_width/src_height; 'get_pixel' returns the color at x/y; 'set_pixel' writes color at x/y; 'compress' encodes with mode s3tc/etc/etc2/bptc/astc and source generic/srgb/normal; 'decompress' restores an uncompressed image; 'to_texture' wraps the image in an ImageTexture registered as a Resource. image is required for every action; locate it by memory://name, bare registration name, decimal object_id, res:// path or {name|path|object_id}. Example: {\"action\": \"set_pixel\", \"image\": \"memory://icon\", \"x\": 0, \"y\": 0, \"color\": {\"r\": 0, \"g\": 1, \"b\": 0, \"a\": 1}} or {\"action\": \"to_texture\", \"image\": \"memory://icon\", \"name\": \"icon_tex\"}.")
+      .category("Resources")
+      .tags({"image", "pixel", "blit", "blend", "compress", "decompress", "texture", "image_texture"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kImagePixelParams)
+      .handler(image_ops::handle_pixel_action)
+      .raw_schema(schema::build_action_schema(
           kImagePixelActions, kImagePixelParams,
-          "blit: copy src pixels onto image; blend: alpha-blend src onto image; get_pixel: read one color; set_pixel: write one color; compress: encode with an import compression mode; decompress: decode to an uncompressed format; to_texture: create an ImageTexture"),
-      {},
-      {"image_pixel action=blit image=memory://base src=memory://overlay x=0 y=0",
+          "blit: copy src pixels onto image; blend: alpha-blend src onto image; get_pixel: read one color; set_pixel: write one color; compress: encode with an import compression mode; decompress: decode to an uncompressed format; to_texture: create an ImageTexture"))
+      .aliases({})
+      .examples({"image_pixel action=blit image=memory://base src=memory://overlay x=0 y=0",
        "image_pixel action=get_pixel image=memory://icon x=0 y=0",
-       "image_pixel action=to_texture image=memory://icon name=icon_tex"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "image_save",
-      "Save an in-memory Image to a PNG file inside res:// (WritesFile, no confirmation). action='save' writes image to path, creating missing parent directories recursively and overwriting an existing file; the response reports path, bytes, width, height and verified (true when the file exists after saving). The image handle comes from image_edit, image_pixel or texture_gen. Example: {\"action\": \"save\", \"image\": \"memory://icon\", \"path\": \"res://assets/icon.png\"}.",
-      "Resources", {"image", "save", "png", "export", "write"}, SideEffect::WritesFile, tool_flags::kMutating,
-      kImageSaveParams, image_ops::handle_save_action,
-      schema::build_action_schema(
+       "image_pixel action=to_texture image=memory://icon name=icon_tex"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("image_save")
+      .desc("Save an in-memory Image to a PNG file inside res:// (WritesFile, no confirmation). action='save' writes image to path, creating missing parent directories recursively and overwriting an existing file; the response reports path, bytes, width, height and verified (true when the file exists after saving). The image handle comes from image_edit, image_pixel or texture_gen. Example: {\"action\": \"save\", \"image\": \"memory://icon\", \"path\": \"res://assets/icon.png\"}.")
+      .category("Resources")
+      .tags({"image", "save", "png", "export", "write"})
+      .side_effect(SideEffect::WritesFile)
+      .flags(tool_flags::kNone)
+      .params(kImageSaveParams)
+      .handler(image_ops::handle_save_action)
+      .raw_schema(schema::build_action_schema(
           kImageSaveActions, kImageSaveParams,
-          "save: write the image as PNG and verify the file"),
-      {},
-      {"image_save action=save image=memory://icon path=res://assets/icon.png"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "texture_gen",
-      "Generate noise and gradient images and textures (None side effect; nothing is written to disk). action selects the operation: 'noise' renders a FastNoiseLite image (width, height, seed, frequency, noise_type, fractal_type, fractal_octaves, seamless, normalize, invert) and registers an Image; 'gradient' renders a Gradient image along axis horizontal/vertical and registers an Image; 'noise_texture' creates a NoiseTexture2D resource (same noise options plus optional gradient color_ramp) and also registers a synchronously rendered preview Image so it can be saved immediately; 'gradient_texture' creates a GradientTexture1D (dimension='1d') or GradientTexture2D (dimension='2d', fill linear/radial/square/conic, repeat none/repeat/mirror, fill_from/fill_to) and also registers a preview Image. gradient points are [{\"offset\": 0..1, \"color\": {\"r\", \"g\", \"b\", \"a\"}}] and default to black to white. Sizes are capped at 4096. Textures register under name, preview images under image_name (default: '<name>_image'); save either with image_save. NoiseTexture2D renders on demand in the editor, so the preview Image is generated synchronously and is never read back as an empty texture. Example: {\"action\": \"noise_texture\", \"name\": \"clouds\", \"width\": 256, \"height\": 256, \"seed\": 42, \"seamless\": true} then {\"action\": \"save\", \"image\": \"memory://clouds_image\", \"path\": \"res://assets/clouds.png\"}.",
-      "Resources", {"noise", "gradient", "texture", "generate", "fast_noise_lite", "noise_texture", "gradient_texture", "seamless"}, SideEffect::None, tool_flags::kNone,
-      kTextureGenParams, image_ops::handle_texture_gen_action,
-      schema::build_action_schema(
+          "save: write the image as PNG and verify the file"))
+      .aliases({})
+      .examples({"image_save action=save image=memory://icon path=res://assets/icon.png"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("texture_gen")
+      .desc("Generate noise and gradient images and textures (None side effect; nothing is written to disk). action selects the operation: 'noise' renders a FastNoiseLite image (width, height, seed, frequency, noise_type, fractal_type, fractal_octaves, seamless, normalize, invert) and registers an Image; 'gradient' renders a Gradient image along axis horizontal/vertical and registers an Image; 'noise_texture' creates a NoiseTexture2D resource (same noise options plus optional gradient color_ramp) and also registers a synchronously rendered preview Image so it can be saved immediately; 'gradient_texture' creates a GradientTexture1D (dimension='1d') or GradientTexture2D (dimension='2d', fill linear/radial/square/conic, repeat none/repeat/mirror, fill_from/fill_to) and also registers a preview Image. gradient points are [{\"offset\": 0..1, \"color\": {\"r\", \"g\", \"b\", \"a\"}}] and default to black to white. Sizes are capped at 4096. Textures register under name, preview images under image_name (default: '<name>_image'); save either with image_save. NoiseTexture2D renders on demand in the editor, so the preview Image is generated synchronously and is never read back as an empty texture. Example: {\"action\": \"noise_texture\", \"name\": \"clouds\", \"width\": 256, \"height\": 256, \"seed\": 42, \"seamless\": true} then {\"action\": \"save\", \"image\": \"memory://clouds_image\", \"path\": \"res://assets/clouds.png\"}.")
+      .category("Resources")
+      .tags({"noise", "gradient", "texture", "generate", "fast_noise_lite", "noise_texture", "gradient_texture", "seamless"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kTextureGenParams)
+      .handler(image_ops::handle_texture_gen_action)
+      .raw_schema(schema::build_action_schema(
           kTextureGenActions, kTextureGenParams,
-          "noise: render a FastNoiseLite image; gradient: render a Gradient image; noise_texture: create a NoiseTexture2D plus a preview image; gradient_texture: create a GradientTexture1D/2D plus a preview image"),
-      {},
-      {"texture_gen action=noise width=256 height=256 seed=7 frequency=0.02 seamless=true name=noise_img",
+          "noise: render a FastNoiseLite image; gradient: render a Gradient image; noise_texture: create a NoiseTexture2D plus a preview image; gradient_texture: create a GradientTexture1D/2D plus a preview image"))
+      .aliases({})
+      .examples({"texture_gen action=noise width=256 height=256 seed=7 frequency=0.02 seamless=true name=noise_img",
        "texture_gen action=gradient width=128 height=16 gradient=[{\"offset\":0,\"color\":{\"r\":0,\"g\":0,\"b\":0,\"a\":1}},{\"offset\":1,\"color\":{\"r\":1,\"g\":1,\"b\":1,\"a\":1}}] name=ramp",
-       "texture_gen action=gradient_texture name=radial dimension=2d fill=radial width=256 height=256"}}));
+       "texture_gen action=gradient_texture name=radial dimension=2d fill=radial width=256 height=256"})
+      .build()));
   return v;
 }
 

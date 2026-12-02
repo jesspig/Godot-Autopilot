@@ -1,5 +1,5 @@
 #include "tools/base/debugger_access.hpp"
-#include "tools/domains/debugger/debugger_ops.hpp"
+#include "tools/base/domain_hooks.hpp"
 #include "tools/base/ready_policy.hpp"
 #include "runtime/gda_protocol.hpp"
 #include <cstdint>
@@ -7,6 +7,7 @@
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/string.hpp>
 #include "util/json_value.hpp"
+#include "util/variant_json.hpp"
 #include <mutex>
 #include <string>
 #include <vector>
@@ -23,19 +24,23 @@ std::shared_ptr<const DebuggerRequestBackend> request_backend() {
   return g_request_backend;
 }
 
+std::shared_ptr<const domain_hooks::DebuggerSessionBackend> session_backend() {
+  return domain_hooks::debugger_session_backend();
+}
+
 std::vector<DebuggerSessionSnapshot> engine_sessions() {
   std::vector<DebuggerSessionSnapshot> snapshots;
-  auto *plugin = debugger_ops::DebugCapturePlugin::get_instance();
-  if (!plugin) {
+  auto backend = session_backend();
+  if (!backend) {
     return snapshots;
   }
-  for (int32_t id : plugin->get_session_ids()) {
-    auto session = plugin->get_session(id);
-    if (!session.is_valid()) {
+  for (int32_t id : backend->session_ids()) {
+    const domain_hooks::DebuggerSessionHandle session = backend->session(id);
+    if (!session.valid) {
       continue;
     }
-    snapshots.push_back({id, session->is_active(), plugin->is_session_ready(id),
-                         plugin->is_session_scene_ready(id)});
+    snapshots.push_back({id, session.active, backend->session_ready(id),
+                         backend->session_scene_ready(id)});
   }
   return snapshots;
 }
@@ -54,26 +59,22 @@ void clear_debugger_request_backend() {
 }
 
 bool debugger_capture_initialized() {
-  return request_backend() != nullptr ||
-         debugger_ops::DebugCapturePlugin::get_instance() != nullptr;
+  return request_backend() != nullptr || session_backend() != nullptr;
 }
 
 bool debugger_send_request(const std::string &payload, int32_t session_id) {
   if (auto backend = request_backend()) {
     return backend->send_request(session_id, payload);
   }
-  auto *plugin = debugger_ops::DebugCapturePlugin::get_instance();
-  if (!plugin) {
+  auto backend = session_backend();
+  if (!backend) {
     return false;
   }
-  auto session = plugin->get_session(session_id);
-  if (!(session.is_valid() && session->is_active())) {
+  const domain_hooks::DebuggerSessionHandle session = backend->session(session_id);
+  if (!(session.valid && session.active)) {
     return false;
   }
-  godot::Array arr;
-  arr.push_back(godot::String::utf8(payload.c_str()));
-  session->send_message(godot::String(std::string(GDA_MSG_REQUEST).c_str()),
-                        arr);
+  session.send_message(std::string(GDA_MSG_REQUEST), payload);
   return true;
 }
 
@@ -132,23 +133,12 @@ int32_t debugger_scene_ready_session_count() {
 
 bool debugger_broadcast_engine_command(const godot::String &command,
                                        const godot::Array &data) {
-  auto *plugin = debugger_ops::DebugCapturePlugin::get_instance();
-  if (!plugin)
+  auto backend = session_backend();
+  if (!backend) {
     return false;
-  bool sent = false;
-  for (int32_t id : plugin->get_session_ids()) {
-    auto session = plugin->get_session(id);
-    if (!(session.is_valid() && session->is_active())) {
-      if (session.is_valid())
-        plugin->forget_ready_session(id);
-      continue;
-    }
-    if (!plugin->is_session_ready(id))
-      continue;
-    session->send_message(command, data);
-    sent = true;
   }
-  return sent;
+  const std::string command_text(command.utf8().get_data());
+  return backend->broadcast(command_text, VariantJson::serialize(data).Dump());
 }
 
 godot_autopilot::util::JsonValue build_cancel_request_body(int64_t request_id) {
@@ -167,61 +157,57 @@ void debugger_send_cancel(int32_t session_id, int64_t request_id) {
     backend->send_cancel(session_id, request_id);
     return;
   }
-  auto *plugin = debugger_ops::DebugCapturePlugin::get_instance();
-  if (!plugin)
+  auto backend = session_backend();
+  if (!backend) {
     return;
-  auto session = plugin->get_session(session_id);
-  if (!(session.is_valid() && session->is_active()))
+  }
+  const domain_hooks::DebuggerSessionHandle session = backend->session(session_id);
+  if (!(session.valid && session.active)) {
     return;
+  }
   const godot_autopilot::util::JsonValue cancel_body = build_cancel_request_body(request_id);
-  godot::Array arr;
-  arr.push_back(godot::String(cancel_body.Dump().c_str()));
-  session->send_message(
-      godot::String(std::string(GDA_MSG_REQUEST).c_str()), arr);
+  session.send_message(std::string(GDA_MSG_REQUEST), cancel_body.Dump());
 }
 
 std::vector<int32_t> debugger_breaked_session_ids() {
   std::vector<int32_t> ids;
-  auto *plugin = debugger_ops::DebugCapturePlugin::get_instance();
-  if (!plugin)
+  auto backend = session_backend();
+  if (!backend) {
     return ids;
-  for (int32_t id : plugin->get_session_ids()) {
-    auto session = plugin->get_session(id);
-    if (session.is_valid() && session->is_active() && session->is_breaked())
+  }
+  for (int32_t id : backend->session_ids()) {
+    const domain_hooks::DebuggerSessionHandle session = backend->session(id);
+    if (session.valid && session.active && session.breaked)
       ids.push_back(id);
   }
   return ids;
 }
 
 void debugger_continue_session(int32_t session_id) {
-  auto *plugin = debugger_ops::DebugCapturePlugin::get_instance();
-  if (!plugin)
+  auto backend = session_backend();
+  if (!backend) {
     return;
-  auto session = plugin->get_session(session_id);
-  if (!(session.is_valid() && session->is_active() && session->is_breaked()))
+  }
+  const domain_hooks::DebuggerSessionHandle session = backend->session(session_id);
+  if (!(session.valid && session.active && session.breaked))
     return;
-  session->send_message(godot::String("continue"), godot::Array());
+  session.send_message("continue", std::string());
 }
 
 bool debugger_reload_scripts(int32_t session_id,
                               const std::vector<std::string> &script_paths) {
-  auto *plugin = debugger_ops::DebugCapturePlugin::get_instance();
-  if (!plugin)
+  auto backend = session_backend();
+  if (!backend) {
     return false;
-  auto session = plugin->get_session(session_id);
-  if (!(session.is_valid() && session->is_active() &&
-        plugin->is_session_ready(session_id)))
+  }
+  const domain_hooks::DebuggerSessionHandle session = backend->session(session_id);
+  if (!(session.valid && session.active && backend->session_ready(session_id)))
     return false;
-  godot::Array arr;
-  if (script_paths.empty()) {
-    session->send_message(godot::String("reload_all_scripts"), godot::Array());
-    return true;
+  godot_autopilot::util::JsonValue paths(godot_autopilot::util::JsonValue::array_tag);
+  for (const std::string &path : script_paths) {
+    paths.PushBack(godot_autopilot::util::JsonValue(path));
   }
-  for (const auto &path : script_paths) {
-    arr.push_back(godot::String::utf8(path.c_str()));
-  }
-  session->send_message(godot::String("reload_scripts"), arr);
-  return true;
+  return backend->reload_scripts(session_id, paths.Dump());
 }
 
 } // namespace godot_autopilot

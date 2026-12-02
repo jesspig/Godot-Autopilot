@@ -5,8 +5,8 @@
 #include "core/export_guard.hpp"
 #include "core/observability/log_system.hpp"
 #include "core/resource_registry.hpp"
-#include "tools/domains/debugger/debugger_ops.hpp"
 #include "tools/base/dispatch.hpp"
+#include "tools/base/domain_hooks.hpp"
 #include "tools/base/runtime_ops.hpp"
 #include "tools/base/tool_invoke.hpp"
 #include "util/error_util.hpp"
@@ -260,7 +260,7 @@ bool compile_and_map_errors(ExecContext &ctx, std::string &error_out) {
 
   ctx.script->set_source_code(godot::String::utf8(ctx.wrapped.c_str()));
 
-  size_t compile_log_before = godot_autopilot::debugger_ops::capture_log_count();
+  size_t compile_log_before = godot_autopilot::domain_hooks::debugger_log_count();
   godot::Error parse_err = ctx.script->reload();
   if (parse_err != godot::OK) {
     int code = static_cast<int>(parse_err);
@@ -270,7 +270,7 @@ bool compile_and_map_errors(ExecContext &ctx, std::string &error_out) {
     std::string message = gdscript_wrap::compose_compile_failure_message(
         "GDScript compilation failed: " + err_name +
             " (code " + std::to_string(code) + ")",
-        godot_autopilot::debugger_ops::capture_new_error_text(
+        godot_autopilot::domain_hooks::debugger_new_error_text(
             compile_log_before),
         ctx.wrapped,
         [&](const std::string &captured) {
@@ -287,7 +287,7 @@ bool compile_and_map_errors(ExecContext &ctx, std::string &error_out) {
 }
 
 bool run_with_timeout(ExecContext &ctx, std::string &error_out) {
-  size_t log_before = godot_autopilot::debugger_ops::capture_log_count();
+  size_t log_before = godot_autopilot::domain_hooks::debugger_log_count();
 
   ctx.child_count_before = 0;
   ctx.scene_root_for_leak = nullptr;
@@ -353,9 +353,9 @@ bool run_with_timeout(ExecContext &ctx, std::string &error_out) {
 
     ctx.result = temp_node->call(fn_name);
     ctx.new_error_text =
-        godot_autopilot::debugger_ops::capture_new_error_text(log_before);
+        godot_autopilot::domain_hooks::debugger_new_error_text(log_before);
     ctx.new_output_text =
-        godot_autopilot::debugger_ops::capture_new_output_text(log_before);
+        godot_autopilot::domain_hooks::debugger_new_output_text(log_before);
     ctx.execution_time_ms = elapsed_ms_since(ctx.start_time);
     if (is_timeout_sentinel(ctx.result) ||
         ctx.execution_time_ms >= ctx.timeout_ms) {
@@ -502,9 +502,9 @@ void batch_undo_snapshot(godot::UndoRedo *&history, uint64_t &version_before,
   }
   const tools::TraceContext ctx = tools::capture_trace_context();
   auto state = std::make_shared<UndoHistorySnapshot>();
-  dispatch::BoundedWaitOutcome outcome =
-      dispatch::run_bounded_on_main_thread(
-          get_editor_queue(), "undo snapshot", state,
+  dispatch::SubmitOutcome outcome = dispatch::submit_with_budget(
+      get_editor_queue(), dispatch::make_submit_request("undo snapshot", GDA_DISPATCH_WAIT_DEFAULT_MS),
+      dispatch::bind_state_task(state,
           [state, ctx](UndoHistorySnapshot &snapshot) {
             tools::ScopedTraceContext restore(ctx);
             if (ExportGuard::is_exporting()) {
@@ -526,8 +526,7 @@ void batch_undo_snapshot(godot::UndoRedo *&history, uint64_t &version_before,
             snapshot.history = manager->get_history_undo_redo(history_id);
             if (snapshot.history)
               snapshot.version_before = snapshot.history->get_version();
-          },
-          GDA_DISPATCH_WAIT_DEFAULT_MS);
+          }));
   if (!outcome.ok) {
     error = outcome.error;
     return;
@@ -548,9 +547,9 @@ bool batch_rollback_undo(godot::UndoRedo *history, uint64_t version_before,
   }
   const tools::TraceContext ctx = tools::capture_trace_context();
   auto state = std::make_shared<BatchUndoRollback>();
-  dispatch::BoundedWaitOutcome outcome =
-      dispatch::run_bounded_on_main_thread(
-          get_editor_queue(), "undo rollback", state,
+  dispatch::SubmitOutcome outcome = dispatch::submit_with_budget(
+      get_editor_queue(), dispatch::make_submit_request("undo rollback", GDA_DISPATCH_WAIT_DEFAULT_MS),
+      dispatch::bind_state_task(state,
           [state, history, version_before, ctx](BatchUndoRollback &result) {
             tools::ScopedTraceContext restore(ctx);
             if (ExportGuard::is_exporting()) {
@@ -564,8 +563,7 @@ bool batch_rollback_undo(godot::UndoRedo *history, uint64_t version_before,
                 break;
               ++result.rolled_back;
             }
-          },
-          GDA_DISPATCH_WAIT_DEFAULT_MS);
+          }));
   if (!outcome.ok) {
     return false;
   }

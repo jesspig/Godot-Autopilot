@@ -2,7 +2,6 @@
 
 #include "core/control/catalog_service.hpp"
 #include "core/control/request_ledger.hpp"
-#include "core/control/confirmation_service.hpp"
 #include "core/control/event_service.hpp"
 #include "core/control/invocation_service.hpp"
 #include "core/control/job_service.hpp"
@@ -18,8 +17,6 @@ public:
   RequestLedger &ledger();
   const RequestLedger &ledger() const;
 
-  ConfirmationService &confirmation();
-  const ConfirmationService &confirmation() const;
   CatalogService &catalog();
   const CatalogService &catalog() const;
   JobService &jobs();
@@ -33,7 +30,6 @@ public:
 
 private:
   RequestLedger ledger_;
-  ConfirmationService confirmation_;
   CatalogService catalog_;
   SystemClock clock_;
   ExportGuardProbe export_probe_;

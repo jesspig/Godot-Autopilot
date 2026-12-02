@@ -8,6 +8,7 @@
 
 #include "tools/domains/render/render_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace render_tools {
@@ -257,8 +258,8 @@ inline ToolAlias render_alias(const char *name, const char *canonical,
   alias.adapt_args = [action](const godot_autopilot::util::JsonValue &args) {
     return render_action_args(args, action);
   };
-  alias.deprecated_since = "0.4.0";
-  alias.removal_version = "0.6.0";
+  alias.deprecated_since = tool_lifecycle::kDeprecatedSince;
+  alias.removal_version = tool_lifecycle::kRemovalVersion;
   return alias;
 }
 
@@ -270,8 +271,8 @@ inline ToolAlias render_environment_alias(const char *name,
   alias.adapt_args = [group](const godot_autopilot::util::JsonValue &args) {
     return render_environment_group_args(args, group);
   };
-  alias.deprecated_since = "0.4.0";
-  alias.removal_version = "0.6.0";
+  alias.deprecated_since = tool_lifecycle::kDeprecatedSince;
+  alias.removal_version = tool_lifecycle::kRemovalVersion;
   return alias;
 }
 
@@ -307,19 +308,23 @@ const std::vector<ParamSpec> kGetParticlesStateParams = {
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(29);
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "render_environment",
-      "Create and configure a server-side Environment RID for background, ambient light, glow, SSR, tone mapping, SDFGI and volumetric fog (None side effect). action selects the operation: 'create' calls environment_create and returns result.rid; 'set_params' applies a nested params object whose optional bg, ambient, glow, ssr, tonemap, sdfgi and volumetric_fog groups use the same fields as the former dedicated environment tools, and groups omitted from params keep their stored values; 'set_sky' attaches sky_rid with environment_set_sky; 'get' returns the stored params. Attach the environment to a scenario with set_render_scenario_environment. Example: {\"action\": \"create\"} then {\"action\": \"set_params\", \"environment_rid\": 7, \"params\": {\"bg\": {\"mode\": 1, \"color\": {\"r\": 0.1, \"g\": 0.2, \"b\": 0.4, \"a\": 1}}, \"glow\": {\"enabled\": true, \"level\": 0.85}}}.",
-      "Render", {"render", "environment", "bg", "ambient", "glow", "ssr", "tonemap", "sdfgi", "volumetric_fog", "set_render_environment_bg_color", "set_render_environment_ambient_light", "set_render_environment_glow", "set_render_environment_ssr", "set_render_environment_tonemap", "set_render_environment_sdfgi", "set_render_environment_volumetric_fog"},
-      SideEffect::None, tool_flags::kNone,
-      kRenderEnvironmentParams, render_ops::handle_environment_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("render_environment")
+      .desc("Create and configure a server-side Environment RID for background, ambient light, glow, SSR, tone mapping, SDFGI and volumetric fog (None side effect). action selects the operation: 'create' calls environment_create and returns result.rid; 'set_params' applies a nested params object whose optional bg, ambient, glow, ssr, tonemap, sdfgi and volumetric_fog groups use the same fields as the former dedicated environment tools, and groups omitted from params keep their stored values; 'set_sky' attaches sky_rid with environment_set_sky; 'get' returns the stored params. Attach the environment to a scenario with set_render_scenario_environment. Example: {\"action\": \"create\"} then {\"action\": \"set_params\", \"environment_rid\": 7, \"params\": {\"bg\": {\"mode\": 1, \"color\": {\"r\": 0.1, \"g\": 0.2, \"b\": 0.4, \"a\": 1}}, \"glow\": {\"enabled\": true, \"level\": 0.85}}}.")
+      .category("Render")
+      .tags({"render", "environment", "bg", "ambient", "glow", "ssr", "tonemap", "sdfgi", "volumetric_fog", "set_render_environment_bg_color", "set_render_environment_ambient_light", "set_render_environment_glow", "set_render_environment_ssr", "set_render_environment_tonemap", "set_render_environment_sdfgi", "set_render_environment_volumetric_fog"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kRenderEnvironmentParams)
+      .handler(render_ops::handle_environment_action)
+      .raw_schema(schema::build_action_schema(
           kRenderEnvironmentActions, kRenderEnvironmentParams,
-          "create: create an environment RID; set_params: apply nested bg/ambient/glow/ssr/tonemap/sdfgi/volumetric_fog groups; set_sky: attach a sky RID; get: return the stored params"),
-      {},
-      {"render_environment action=create",
+          "create: create an environment RID; set_params: apply nested bg/ambient/glow/ssr/tonemap/sdfgi/volumetric_fog groups; set_sky: attach a sky RID; get: return the stored params"))
+      .aliases({})
+      .examples({"render_environment action=create",
        "render_environment action=set_params environment_rid=7 params={\"bg\":{\"mode\":1,\"color\":{\"r\":0.1,\"g\":0.2,\"b\":0.4,\"a\":1}},\"glow\":{\"enabled\":true}}",
-       "render_environment action=set_sky environment_rid=7 sky_rid=8"}},
+       "render_environment action=set_sky environment_rid=7 sky_rid=8"})
+      .build(),
       {
           render_environment_alias("set_render_environment_bg_color", "bg"),
           render_environment_alias("set_render_environment_ambient_light",
@@ -332,38 +337,46 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
           render_environment_alias("set_render_environment_volumetric_fog",
                                    "volumetric_fog"),
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "render_instance",
-      "Create and control a RenderingServer instance that makes a mesh or another RID renderable (None side effect). action selects the operation: 'create' calls instance_create2(base_rid, scenario_rid) and returns result.rid, with scenario_rid optional; 'attach' moves the instance to scenario_rid; 'set_transform' builds a Transform3D from optional transform/origin/basis objects or rotation/origin_x/y/z with Euler degrees; 'set_visible' toggles visibility; 'set_layer_mask' sets the mask bitfield; 'free' is destructive and requires confirm=true; instance_rid must be owned by the GDA render RID store (external RIDs must use render_rid_free, which is Destructive); it then calls free_rid and invalidates the RID in the store. Example: {\"action\": \"create\", \"base_rid\": 12, \"scenario_rid\": 3} or {\"action\": \"set_transform\", \"instance_rid\": 9, \"origin\": {\"x\": 0, \"y\": 1, \"z\": -4}, \"rotation\": {\"x\": 0, \"y\": 180, \"z\": 0}}.",
-      "Render", {"render", "instance", "set_render_instance_visible", "set_render_instance_layer_mask"},
-      SideEffect::None, tool_flags::kNone,
-      kRenderInstanceParams, render_ops::handle_instance_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("render_instance")
+      .desc("Create and control a RenderingServer instance that makes a mesh or another RID renderable (None side effect). action selects the operation: 'create' calls instance_create2(base_rid, scenario_rid) and returns result.rid, with scenario_rid optional; 'attach' moves the instance to scenario_rid; 'set_transform' builds a Transform3D from optional transform/origin/basis objects or rotation/origin_x/y/z with Euler degrees; 'set_visible' toggles visibility; 'set_layer_mask' sets the mask bitfield; 'free' is destructive and requires confirm=true; instance_rid must be owned by the GDA render RID store (external RIDs must use render_rid_free, which is Destructive); it then calls free_rid and invalidates the RID in the store. Example: {\"action\": \"create\", \"base_rid\": 12, \"scenario_rid\": 3} or {\"action\": \"set_transform\", \"instance_rid\": 9, \"origin\": {\"x\": 0, \"y\": 1, \"z\": -4}, \"rotation\": {\"x\": 0, \"y\": 180, \"z\": 0}}.")
+      .category("Render")
+      .tags({"render", "instance", "set_render_instance_visible", "set_render_instance_layer_mask"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kRenderInstanceParams)
+      .handler(render_ops::handle_instance_action)
+      .raw_schema(schema::build_action_schema(
           kRenderInstanceActions, kRenderInstanceParams,
-          "create: instance a base RID into a scenario; attach: move the instance to another scenario; set_transform: set origin, basis or Euler rotation; set_visible: toggle visibility; set_layer_mask: set the layer mask; free: free the instance RID"),
-      {},
-      {"render_instance action=create base_rid=12 scenario_rid=3",
+          "create: instance a base RID into a scenario; attach: move the instance to another scenario; set_transform: set origin, basis or Euler rotation; set_visible: toggle visibility; set_layer_mask: set the layer mask; free: free the instance RID"))
+      .aliases({})
+      .examples({"render_instance action=create base_rid=12 scenario_rid=3",
        "render_instance action=set_transform instance_rid=9 origin={\"x\":0,\"y\":1,\"z\":-4} rotation={\"x\":0,\"y\":180,\"z\":0}}",
-       "render_instance action=free instance_rid=9 confirm=true"}},
+       "render_instance action=free instance_rid=9 confirm=true"})
+      .build(),
       {
           render_alias("set_render_instance_visible", "render_instance",
                        "set_visible"),
           render_alias("set_render_instance_layer_mask", "render_instance",
                        "set_layer_mask"),
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "render_viewport",
-      "Create and wire a server-side Viewport RID and optionally capture its texture as PNG (None side effect). action selects the operation: 'create' returns result.rid; 'attach_camera' binds camera_rid; 'set_scenario' binds scenario_rid; 'attach_canvas' binds canvas_rid; 'attach_to_screen' maps the viewport to the screen with optional rect {x, y, width, height} and screen; 'set_size' sets width and height; 'set_clear_mode' sets 0=always, 1=never, 2=only_next_frame; 'capture_texture' forces a draw, reads viewport_get_texture plus texture_2d_get, retries after one more rendered frame when the image is still empty, and returns result {format: 'png', data, width, height}; a still-empty texture returns code viewport_texture_not_ready. Example: {\"action\": \"create\"} then {\"action\": \"capture_texture\", \"viewport_rid\": 11}.",
-      "Render", {"render", "viewport", "create_render_viewport", "set_render_viewport_size", "set_render_viewport_clear_mode", "capture"},
-      SideEffect::None, tool_flags::kCaptureImage,
-      kRenderViewportParams, render_ops::handle_viewport_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("render_viewport")
+      .desc("Create and wire a server-side Viewport RID and optionally capture its texture as PNG (None side effect). action selects the operation: 'create' returns result.rid; 'attach_camera' binds camera_rid; 'set_scenario' binds scenario_rid; 'attach_canvas' binds canvas_rid; 'attach_to_screen' maps the viewport to the screen with optional rect {x, y, width, height} and screen; 'set_size' sets width and height; 'set_clear_mode' sets 0=always, 1=never, 2=only_next_frame; 'capture_texture' forces a draw, reads viewport_get_texture plus texture_2d_get, retries after one more rendered frame when the image is still empty, and returns result {format: 'png', data, width, height}; a still-empty texture returns code viewport_texture_not_ready. Example: {\"action\": \"create\"} then {\"action\": \"capture_texture\", \"viewport_rid\": 11}.")
+      .category("Render")
+      .tags({"render", "viewport", "create_render_viewport", "set_render_viewport_size", "set_render_viewport_clear_mode", "capture"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kCaptureImage)
+      .params(kRenderViewportParams)
+      .handler(render_ops::handle_viewport_action)
+      .raw_schema(schema::build_action_schema(
           kRenderViewportActions, kRenderViewportParams,
-          "create: create a viewport RID; attach_camera: bind a camera; set_scenario: bind a scenario; attach_canvas: bind a canvas; attach_to_screen: map to a screen rectangle; set_size: resize the render target; set_clear_mode: select the clear mode; capture_texture: read the viewport texture back as PNG"),
-      {},
-      {"render_viewport action=create",
+          "create: create a viewport RID; attach_camera: bind a camera; set_scenario: bind a scenario; attach_canvas: bind a canvas; attach_to_screen: map to a screen rectangle; set_size: resize the render target; set_clear_mode: select the clear mode; capture_texture: read the viewport texture back as PNG"))
+      .aliases({})
+      .examples({"render_viewport action=create",
        "render_viewport action=set_size viewport_rid=11 width=640 height=480",
-       "render_viewport action=capture_texture viewport_rid=11"}},
+       "render_viewport action=capture_texture viewport_rid=11"})
+      .build(),
       {
           render_alias("create_render_viewport", "render_viewport", "create"),
           render_alias("set_render_viewport_size", "render_viewport",
@@ -371,19 +384,23 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
           render_alias("set_render_viewport_clear_mode", "render_viewport",
                        "set_clear_mode"),
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "render_camera",
-      "Create and configure a server-side 3D camera (None side effect). action selects the operation: 'create' returns result.rid; 'transform' accepts a Transform3D via transform/origin/basis objects or rotation/origin_x/y/z Euler degrees; 'perspective' sets fovy_degrees, z_near and z_far; 'orthogonal' sets size, z_near and z_far. Example: {\"action\": \"transform\", \"camera_rid\": 4, \"origin\": {\"x\": 0, \"y\": 2, \"z\": -8}, \"rotation\": {\"x\": -10, \"y\": 0, \"z\": 0}}.",
-      "Render", {"render", "camera", "create_render_camera", "set_render_camera_transform", "set_render_camera_perspective", "set_render_camera_orthogonal"},
-      SideEffect::None, tool_flags::kNone,
-      kRenderCameraParams, render_ops::handle_camera_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("render_camera")
+      .desc("Create and configure a server-side 3D camera (None side effect). action selects the operation: 'create' returns result.rid; 'transform' accepts a Transform3D via transform/origin/basis objects or rotation/origin_x/y/z Euler degrees; 'perspective' sets fovy_degrees, z_near and z_far; 'orthogonal' sets size, z_near and z_far. Example: {\"action\": \"transform\", \"camera_rid\": 4, \"origin\": {\"x\": 0, \"y\": 2, \"z\": -8}, \"rotation\": {\"x\": -10, \"y\": 0, \"z\": 0}}.")
+      .category("Render")
+      .tags({"render", "camera", "create_render_camera", "set_render_camera_transform", "set_render_camera_perspective", "set_render_camera_orthogonal"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kRenderCameraParams)
+      .handler(render_ops::handle_camera_action)
+      .raw_schema(schema::build_action_schema(
           kRenderCameraActions, kRenderCameraParams,
-          "create: create a camera RID; transform: set origin, basis or Euler rotation; perspective: set a frustum projection; orthogonal: set an orthogonal projection"),
-      {},
-      {"render_camera action=create",
+          "create: create a camera RID; transform: set origin, basis or Euler rotation; perspective: set a frustum projection; orthogonal: set an orthogonal projection"))
+      .aliases({})
+      .examples({"render_camera action=create",
        "render_camera action=transform camera_rid=4 origin={\"x\":0,\"y\":2,\"z\":-8} rotation={\"x\":-10,\"y\":0,\"z\":0}",
-       "render_camera action=perspective camera_rid=4 fovy_degrees=60"}},
+       "render_camera action=perspective camera_rid=4 fovy_degrees=60"})
+      .build(),
       {
           render_alias("create_render_camera", "render_camera", "create"),
           render_alias("set_render_camera_transform", "render_camera",
@@ -393,19 +410,23 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
           render_alias("set_render_camera_orthogonal", "render_camera",
                        "orthogonal"),
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "render_canvas_item",
-      "Create and draw on a server-side 2D canvas item (None side effect). action selects the operation: 'create' returns result.rid; 'add_rect', 'add_circle', 'add_line', 'add_texture_rect' and 'add_polygon' append draw commands (points and colors arrays for polygons); 'set_transform' sets the 2D transform; 'set_visible' toggles visibility. Use get_render_canvas_item_rid to obtain the RID of an edited-scene CanvasItem node. Example: {\"action\": \"create\"} then {\"action\": \"add_rect\", \"canvas_item_rid\": 5, \"rect\": {\"position\": {\"x\": 0, \"y\": 0}, \"size\": {\"x\": 64, \"y\": 32}}, \"color\": {\"r\": 1, \"g\": 0.5, \"b\": 0, \"a\": 1}}.",
-      "Render", {"render", "canvas", "create_render_canvas_item", "add_render_canvas_item_rect", "add_render_canvas_item_circle", "add_render_canvas_item_line", "add_render_canvas_item_texture_rect", "set_render_canvas_item_transform", "set_render_canvas_item_visible"},
-      SideEffect::None, tool_flags::kNone,
-      kRenderCanvasItemParams, render_ops::handle_canvas_item_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("render_canvas_item")
+      .desc("Create and draw on a server-side 2D canvas item (None side effect). action selects the operation: 'create' returns result.rid; 'add_rect', 'add_circle', 'add_line', 'add_texture_rect' and 'add_polygon' append draw commands (points and colors arrays for polygons); 'set_transform' sets the 2D transform; 'set_visible' toggles visibility. Use get_render_canvas_item_rid to obtain the RID of an edited-scene CanvasItem node. Example: {\"action\": \"create\"} then {\"action\": \"add_rect\", \"canvas_item_rid\": 5, \"rect\": {\"position\": {\"x\": 0, \"y\": 0}, \"size\": {\"x\": 64, \"y\": 32}}, \"color\": {\"r\": 1, \"g\": 0.5, \"b\": 0, \"a\": 1}}.")
+      .category("Render")
+      .tags({"render", "canvas", "create_render_canvas_item", "add_render_canvas_item_rect", "add_render_canvas_item_circle", "add_render_canvas_item_line", "add_render_canvas_item_texture_rect", "set_render_canvas_item_transform", "set_render_canvas_item_visible"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kRenderCanvasItemParams)
+      .handler(render_ops::handle_canvas_item_action)
+      .raw_schema(schema::build_action_schema(
           kRenderCanvasItemActions, kRenderCanvasItemParams,
-          "create: create a canvas item RID; add_rect/add_circle/add_line/add_texture_rect/add_polygon: append draw commands; set_transform: set the 2D transform; set_visible: toggle visibility"),
-      {},
-      {"render_canvas_item action=create",
+          "create: create a canvas item RID; add_rect/add_circle/add_line/add_texture_rect/add_polygon: append draw commands; set_transform: set the 2D transform; set_visible: toggle visibility"))
+      .aliases({})
+      .examples({"render_canvas_item action=create",
        "render_canvas_item action=add_polygon canvas_item_rid=5 points=[{\"x\":0,\"y\":0},{\"x\":32,\"y\":0},{\"x\":16,\"y\":32}] colors=[{\"r\":1,\"g\":0,\"b\":0,\"a\":1}]",
-       "render_canvas_item action=set_visible canvas_item_rid=5 visible=false"}},
+       "render_canvas_item action=set_visible canvas_item_rid=5 visible=false"})
+      .build(),
       {
           render_alias("create_render_canvas_item", "render_canvas_item",
                        "create"),
@@ -422,36 +443,44 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
           render_alias("set_render_canvas_item_visible", "render_canvas_item",
                        "set_visible"),
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "render_light",
-      "Create and configure a server-side light (None side effect). action selects the operation: 'create' creates a directional, omni or spot light and returns result.rid; 'set_param' sets a numeric parameter (0=energy, 1=specular, 2=range, 3=size, 4=attenuation); 'set_color' sets the light color, alpha is ignored. Example: {\"action\": \"create\", \"type\": \"omni\"} then {\"action\": \"set_param\", \"light_rid\": 6, \"param\": 0, \"value\": 2.0}.",
-      "Render", {"render", "light", "create_render_light", "set_render_light_param", "set_render_light_color"},
-      SideEffect::None, tool_flags::kNone,
-      kRenderLightParams, render_ops::handle_light_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("render_light")
+      .desc("Create and configure a server-side light (None side effect). action selects the operation: 'create' creates a directional, omni or spot light and returns result.rid; 'set_param' sets a numeric parameter (0=energy, 1=specular, 2=range, 3=size, 4=attenuation); 'set_color' sets the light color, alpha is ignored. Example: {\"action\": \"create\", \"type\": \"omni\"} then {\"action\": \"set_param\", \"light_rid\": 6, \"param\": 0, \"value\": 2.0}.")
+      .category("Render")
+      .tags({"render", "light", "create_render_light", "set_render_light_param", "set_render_light_color"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kRenderLightParams)
+      .handler(render_ops::handle_light_action)
+      .raw_schema(schema::build_action_schema(
           kRenderLightActions, kRenderLightParams,
-          "create: create a directional/omni/spot light RID; set_param: set a numeric light parameter; set_color: set the light color"),
-      {},
-      {"render_light action=create type=omni",
-       "render_light action=set_param light_rid=6 param=0 value=2.0"}},
+          "create: create a directional/omni/spot light RID; set_param: set a numeric light parameter; set_color: set the light color"))
+      .aliases({})
+      .examples({"render_light action=create type=omni",
+       "render_light action=set_param light_rid=6 param=0 value=2.0"})
+      .build(),
       {
           render_alias("create_render_light", "render_light", "create"),
           render_alias("set_render_light_param", "render_light", "set_param"),
           render_alias("set_render_light_color", "render_light", "set_color"),
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "render_particles",
-      "Create and control server-side particle systems or edited-scene particle nodes (None side effect except scene writes for node actions). action selects the operation: 'create' creates a server particle system (mode 0=2D, 1=3D) and returns result.rid; 'set_emitting' starts or stops emission; 'restart' restarts the emission cycle; 'set_lifetime' sets particle lifetime in seconds; 'set_params' sets emitting, amount, lifetime, one_shot, speed_scale and explosiveness on a particle node; 'get_state' reads the playback state of a particle node. Server actions use particles_rid, node actions use path. Example: {\"action\": \"create\", \"mode\": 1} or {\"action\": \"get_state\", \"path\": \"Level1/Sparks\"}.",
-      "Render", {"render", "particles", "create_render_particles", "set_render_particles_emitting", "restart_render_particles", "set_render_particles_lifetime", "restart_particles", "set_particles_params", "get_particles_state"},
-      SideEffect::None, tool_flags::kMutating,
-      kRenderParticlesParams, render_ops::handle_particles_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("render_particles")
+      .desc("Create and control server-side particle systems or edited-scene particle nodes (None side effect except scene writes for node actions). action selects the operation: 'create' creates a server particle system (mode 0=2D, 1=3D) and returns result.rid; 'set_emitting' starts or stops emission; 'restart' restarts the emission cycle; 'set_lifetime' sets particle lifetime in seconds; 'set_params' sets emitting, amount, lifetime, one_shot, speed_scale and explosiveness on a particle node; 'get_state' reads the playback state of a particle node. Server actions use particles_rid, node actions use path. Example: {\"action\": \"create\", \"mode\": 1} or {\"action\": \"get_state\", \"path\": \"Level1/Sparks\"}.")
+      .category("Render")
+      .tags({"render", "particles", "create_render_particles", "set_render_particles_emitting", "restart_render_particles", "set_render_particles_lifetime", "restart_particles", "set_particles_params", "get_particles_state"})
+      .side_effect(SideEffect::WritesFile)
+      .flags(tool_flags::kNone)
+      .params(kRenderParticlesParams)
+      .handler(render_ops::handle_particles_action)
+      .raw_schema(schema::build_action_schema(
           kRenderParticlesActions, kRenderParticlesParams,
-          "create: create a server particle system RID; set_emitting: toggle emission; restart: restart emission; set_lifetime: set server particle lifetime; set_params: write node playback parameters; get_state: read node playback state"),
-      {},
-      {"render_particles action=create mode=1",
+          "create: create a server particle system RID; set_emitting: toggle emission; restart: restart emission; set_lifetime: set server particle lifetime; set_params: write node playback parameters; get_state: read node playback state"))
+      .aliases({})
+      .examples({"render_particles action=create mode=1",
        "render_particles action=set_emitting particles_rid=8 emitting=false",
-       "render_particles action=get_state path=Level1/Sparks"}},
+       "render_particles action=get_state path=Level1/Sparks"})
+      .build(),
       {
           render_alias("create_render_particles", "render_particles", "create"),
           render_alias("set_render_particles_emitting", "render_particles",
@@ -464,230 +493,330 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
           render_alias("set_particles_params", "render_particles", "set_params"),
           render_alias("get_particles_state", "render_particles", "get_state"),
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "render_material",
-      "Create a server-side material and set its parameters (None side effect). action selects the operation: 'create' returns result.rid; 'set_param' writes a named parameter from a JSON value, with type_hint controlling Variant deserialization (e.g. Vector2, Color, int, float) and the value matching the shader's declared parameter type. Example: {\"action\": \"create\"} then {\"action\": \"set_param\", \"material_rid\": 3, \"parameter\": \"albedo_color\", \"value\": {\"r\": 1, \"g\": 0, \"b\": 0, \"a\": 1}, \"type_hint\": \"Color\"}.",
-      "Render", {"render", "material", "create_render_material", "set_render_material_param"},
-      SideEffect::None, tool_flags::kNone,
-      kRenderMaterialParams, render_ops::handle_material_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("render_material")
+      .desc("Create a server-side material and set its parameters (None side effect). action selects the operation: 'create' returns result.rid; 'set_param' writes a named parameter from a JSON value, with type_hint controlling Variant deserialization (e.g. Vector2, Color, int, float) and the value matching the shader's declared parameter type. Example: {\"action\": \"create\"} then {\"action\": \"set_param\", \"material_rid\": 3, \"parameter\": \"albedo_color\", \"value\": {\"r\": 1, \"g\": 0, \"b\": 0, \"a\": 1}, \"type_hint\": \"Color\"}.")
+      .category("Render")
+      .tags({"render", "material", "create_render_material", "set_render_material_param"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kRenderMaterialParams)
+      .handler(render_ops::handle_material_action)
+      .raw_schema(schema::build_action_schema(
           kRenderMaterialActions, kRenderMaterialParams,
-          "create: create a material RID; set_param: write a named material parameter"),
-      {},
-      {"render_material action=create",
-       "render_material action=set_param material_rid=3 parameter=albedo_color value={\"r\":1,\"g\":0,\"b\":0,\"a\":1} type_hint=Color"}},
+          "create: create a material RID; set_param: write a named material parameter"))
+      .aliases({})
+      .examples({"render_material action=create",
+       "render_material action=set_param material_rid=3 parameter=albedo_color value={\"r\":1,\"g\":0,\"b\":0,\"a\":1} type_hint=Color"})
+      .build(),
       {
           render_alias("create_render_material", "render_material", "create"),
           render_alias("set_render_material_param", "render_material",
                        "set_param"),
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "render_shader",
-      "Create a server-side shader, replace its code and set global shader parameters (None side effect). action selects the operation: 'create' creates a shader and optionally applies code, returning result.rid; 'set_code' replaces the shader source, which must be a full shader file; 'set_global_param' writes a global shader parameter declared with the global keyword, with type_hint controlling Variant deserialization. Example: {\"action\": \"create\", \"code\": \"shader_type canvas_item;\"} or {\"action\": \"set_global_param\", \"name\": \"wind\", \"value\": {\"x\": 1, \"y\": 0}}.",
-      "Render", {"render", "shader", "create_render_shader", "set_render_shader_code", "set_render_shader_parameter_global"},
-      SideEffect::None, tool_flags::kNone,
-      kRenderShaderParams, render_ops::handle_shader_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("render_shader")
+      .desc("Create a server-side shader, replace its code and set global shader parameters (None side effect). action selects the operation: 'create' creates a shader and optionally applies code, returning result.rid; 'set_code' replaces the shader source, which must be a full shader file; 'set_global_param' writes a global shader parameter declared with the global keyword, with type_hint controlling Variant deserialization. Example: {\"action\": \"create\", \"code\": \"shader_type canvas_item;\"} or {\"action\": \"set_global_param\", \"name\": \"wind\", \"value\": {\"x\": 1, \"y\": 0}}.")
+      .category("Render")
+      .tags({"render", "shader", "create_render_shader", "set_render_shader_code", "set_render_shader_parameter_global"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kRenderShaderParams)
+      .handler(render_ops::handle_shader_action)
+      .raw_schema(schema::build_action_schema(
           kRenderShaderActions, kRenderShaderParams,
-          "create: create a shader RID with optional code; set_code: replace the shader source; set_global_param: write a global shader parameter"),
-      {},
-      {"render_shader action=create code=shader_type canvas_item;",
-       "render_shader action=set_global_param name=wind value={\"x\":1,\"y\":0}"}},
+          "create: create a shader RID with optional code; set_code: replace the shader source; set_global_param: write a global shader parameter"))
+      .aliases({})
+      .examples({"render_shader action=create code=shader_type canvas_item;",
+       "render_shader action=set_global_param name=wind value={\"x\":1,\"y\":0}"})
+      .build(),
       {
           render_alias("create_render_shader", "render_shader", "create"),
           render_alias("set_render_shader_code", "render_shader", "set_code"),
           render_alias("set_render_shader_parameter_global", "render_shader",
                        "set_global_param"),
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "render_sky",
-      "Create a server-side sky and assign its material (None side effect). action selects the operation: 'create' returns result.rid; 'set_material' assigns a material RID from render_material action=create to define the sky appearance. Attach the sky to an environment with render_environment action=set_sky. Example: {\"action\": \"create\"} then {\"action\": \"set_material\", \"sky_rid\": 8, \"material_rid\": 3}.",
-      "Render", {"render", "sky", "create_render_sky", "set_render_sky_material"},
-      SideEffect::None, tool_flags::kNone,
-      kRenderSkyParams, render_ops::handle_sky_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("render_sky")
+      .desc("Create a server-side sky and assign its material (None side effect). action selects the operation: 'create' returns result.rid; 'set_material' assigns a material RID from render_material action=create to define the sky appearance. Attach the sky to an environment with render_environment action=set_sky. Example: {\"action\": \"create\"} then {\"action\": \"set_material\", \"sky_rid\": 8, \"material_rid\": 3}.")
+      .category("Render")
+      .tags({"render", "sky", "create_render_sky", "set_render_sky_material"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kRenderSkyParams)
+      .handler(render_ops::handle_sky_action)
+      .raw_schema(schema::build_action_schema(
           kRenderSkyActions, kRenderSkyParams,
-          "create: create a sky RID; set_material: assign a material to the sky"),
-      {},
-      {"render_sky action=create",
-       "render_sky action=set_material sky_rid=8 material_rid=3"}},
+          "create: create a sky RID; set_material: assign a material to the sky"))
+      .aliases({})
+      .examples({"render_sky action=create",
+       "render_sky action=set_material sky_rid=8 material_rid=3"})
+      .build(),
       {
           render_alias("create_render_sky", "render_sky", "create"),
           render_alias("set_render_sky_material", "render_sky", "set_material"),
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "render_fog_volume",
-      "Create a server-side fog volume and change its shape (None side effect). action selects the operation: 'create' creates a fog volume with optional shape and size and returns result.rid; 'set_shape' changes the shape later (0=ellipsoid, 1=cone, 2=cylinder, 3=box, 4=world). Combine with an environment that has volumetric fog enabled. Example: {\"action\": \"create\", \"shape\": 3, \"size\": {\"x\": 4, \"y\": 2, \"z\": 4}}.",
-      "Render", {"render", "fog", "create_render_fog_volume", "set_render_fog_volume_shape"},
-      SideEffect::None, tool_flags::kNone,
-      kRenderFogVolumeParams, render_ops::handle_fog_volume_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("render_fog_volume")
+      .desc("Create a server-side fog volume and change its shape (None side effect). action selects the operation: 'create' creates a fog volume with optional shape and size and returns result.rid; 'set_shape' changes the shape later (0=ellipsoid, 1=cone, 2=cylinder, 3=box, 4=world). Combine with an environment that has volumetric fog enabled. Example: {\"action\": \"create\", \"shape\": 3, \"size\": {\"x\": 4, \"y\": 2, \"z\": 4}}.")
+      .category("Render")
+      .tags({"render", "fog", "create_render_fog_volume", "set_render_fog_volume_shape"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kRenderFogVolumeParams)
+      .handler(render_ops::handle_fog_volume_action)
+      .raw_schema(schema::build_action_schema(
           kRenderFogVolumeActions, kRenderFogVolumeParams,
-          "create: create a fog volume RID with optional shape and size; set_shape: change the fog volume shape"),
-      {},
-      {"render_fog_volume action=create shape=3 size={\"x\":4,\"y\":2,\"z\":4}",
-       "render_fog_volume action=set_shape fog_rid=10 shape=0"}},
+          "create: create a fog volume RID with optional shape and size; set_shape: change the fog volume shape"))
+      .aliases({})
+      .examples({"render_fog_volume action=create shape=3 size={\"x\":4,\"y\":2,\"z\":4}",
+       "render_fog_volume action=set_shape fog_rid=10 shape=0"})
+      .build(),
       {
           render_alias("create_render_fog_volume", "render_fog_volume",
                        "create"),
           render_alias("set_render_fog_volume_shape", "render_fog_volume",
                        "set_shape"),
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "render_decal",
-      "Create a server-side decal that projects a texture onto nearby surfaces (None side effect). action='create' returns result.rid; instance the decal with render_instance action=create to place it in a scenario. Example: {\"action\": \"create\"}.",
-      "Render", {"render", "decal", "create_render_decal"},
-      SideEffect::None, tool_flags::kNone,
-      kRenderDecalParams, render_ops::handle_decal_action,
-      schema::build_action_schema(kRenderDecalActions, kRenderDecalParams,
-                                  "create: create a decal RID"),
-      {},
-      {"render_decal action=create"}},
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("render_decal")
+      .desc("Create a server-side decal that projects a texture onto nearby surfaces (None side effect). action='create' returns result.rid; instance the decal with render_instance action=create to place it in a scenario. Example: {\"action\": \"create\"}.")
+      .category("Render")
+      .tags({"render", "decal", "create_render_decal"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kRenderDecalParams)
+      .handler(render_ops::handle_decal_action)
+      .raw_schema(schema::build_action_schema(kRenderDecalActions, kRenderDecalParams,
+                                  "create: create a decal RID"))
+      .aliases({})
+      .examples({"render_decal action=create"})
+      .build(),
       {
           render_alias("create_render_decal", "render_decal", "create"),
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "render_reflection_probe",
-      "Create a server-side reflection probe that captures surrounding geometry and lights for reflective materials (None side effect). action='create' returns result.rid; instance the probe with render_instance action=create to place it in a scenario. Example: {\"action\": \"create\"}.",
-      "Render", {"render", "reflection_probe", "create_render_reflection_probe"},
-      SideEffect::None, tool_flags::kNone,
-      kRenderReflectionProbeParams, render_ops::handle_reflection_probe_action,
-      schema::build_action_schema(kRenderReflectionProbeActions,
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("render_reflection_probe")
+      .desc("Create a server-side reflection probe that captures surrounding geometry and lights for reflective materials (None side effect). action='create' returns result.rid; instance the probe with render_instance action=create to place it in a scenario. Example: {\"action\": \"create\"}.")
+      .category("Render")
+      .tags({"render", "reflection_probe", "create_render_reflection_probe"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kRenderReflectionProbeParams)
+      .handler(render_ops::handle_reflection_probe_action)
+      .raw_schema(schema::build_action_schema(kRenderReflectionProbeActions,
                                   kRenderReflectionProbeParams,
-                                  "create: create a reflection probe RID"),
-      {},
-      {"render_reflection_probe action=create"}},
+                                  "create: create a reflection probe RID"))
+      .aliases({})
+      .examples({"render_reflection_probe action=create"})
+      .build(),
       {
           render_alias("create_render_reflection_probe",
                        "render_reflection_probe", "create"),
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "render_mesh",
-      "Create a server-side mesh, add surfaces from vertex arrays and assign surface materials (None side effect). action selects the operation: 'create' returns result.rid; 'add_surface' appends a surface built from vertices, normals, tangents, colors, uvs and indices with an optional primitive type; 'set_surface_material' assigns a material RID to a 0-based surface. A mesh alone is not visible; instance it with render_instance action=create. Example: {\"action\": \"create\"} then {\"action\": \"add_surface\", \"mesh_rid\": 12, \"arrays\": {\"vertices\": [{\"x\": 0, \"y\": 0, \"z\": 0}]}}.",
-      "Render", {"render", "mesh", "create_render_mesh", "add_render_mesh_surface", "set_render_mesh_surface_material"},
-      SideEffect::None, tool_flags::kNone,
-      kRenderMeshParams, render_ops::handle_mesh_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("render_mesh")
+      .desc("Create a server-side mesh, add surfaces from vertex arrays and assign surface materials (None side effect). action selects the operation: 'create' returns result.rid; 'add_surface' appends a surface built from vertices, normals, tangents, colors, uvs and indices with an optional primitive type; 'set_surface_material' assigns a material RID to a 0-based surface. A mesh alone is not visible; instance it with render_instance action=create. Example: {\"action\": \"create\"} then {\"action\": \"add_surface\", \"mesh_rid\": 12, \"arrays\": {\"vertices\": [{\"x\": 0, \"y\": 0, \"z\": 0}]}}.")
+      .category("Render")
+      .tags({"render", "mesh", "create_render_mesh", "add_render_mesh_surface", "set_render_mesh_surface_material"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kRenderMeshParams)
+      .handler(render_ops::handle_mesh_action)
+      .raw_schema(schema::build_action_schema(
           kRenderMeshActions, kRenderMeshParams,
-          "create: create a mesh RID; add_surface: append a surface from vertex arrays; set_surface_material: assign a material to a surface"),
-      {},
-      {"render_mesh action=create",
+          "create: create a mesh RID; add_surface: append a surface from vertex arrays; set_surface_material: assign a material to a surface"))
+      .aliases({})
+      .examples({"render_mesh action=create",
        "render_mesh action=add_surface mesh_rid=12 arrays={\"vertices\":[{\"x\":0,\"y\":0,\"z\":0},{\"x\":1,\"y\":0,\"z\":0},{\"x\":0,\"y\":1,\"z\":0}]}",
-       "render_mesh action=set_surface_material mesh_rid=12 surface=0 material_rid=3"}},
+       "render_mesh action=set_surface_material mesh_rid=12 surface=0 material_rid=3"})
+      .build(),
       {
           render_alias("create_render_mesh", "render_mesh", "create"),
           render_alias("add_render_mesh_surface", "render_mesh", "add_surface"),
           render_alias("set_render_mesh_surface_material", "render_mesh",
                        "set_surface_material"),
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "render_texture",
-      "Create a server-side 2D texture from an image file (None side effect). action='create_from_image' loads image_path (res://, user:// or absolute; relative paths are not supported) and returns result.rid for use with render_canvas_item action=add_texture_rect or add_polygon. Example: {\"action\": \"create_from_image\", \"image_path\": \"res://icon.svg\"}.",
-      "Render", {"render", "texture", "create_render_texture_from_image"},
-      SideEffect::None, tool_flags::kNone,
-      kRenderTextureParams, render_ops::handle_texture_action,
-      schema::build_action_schema(kRenderTextureActions, kRenderTextureParams,
-                                  "create_from_image: create a 2D texture RID from an image file"),
-      {},
-      {"render_texture action=create_from_image image_path=res://icon.svg"}},
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("render_texture")
+      .desc("Create a server-side 2D texture from an image file (None side effect). action='create_from_image' loads image_path (res://, user:// or absolute; relative paths are not supported) and returns result.rid for use with render_canvas_item action=add_texture_rect or add_polygon. Example: {\"action\": \"create_from_image\", \"image_path\": \"res://icon.svg\"}.")
+      .category("Render")
+      .tags({"render", "texture", "create_render_texture_from_image"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kRenderTextureParams)
+      .handler(render_ops::handle_texture_action)
+      .raw_schema(schema::build_action_schema(kRenderTextureActions, kRenderTextureParams,
+                                  "create_from_image: create a 2D texture RID from an image file"))
+      .aliases({})
+      .examples({"render_texture action=create_from_image image_path=res://icon.svg"})
+      .build(),
       {
           render_alias("create_render_texture_from_image", "render_texture",
                        "create_from_image"),
       })));
-  v.push_back(make_spec_tool(ToolSpec{
-      "render_inspect",
-      "Read back RenderingServer objects without mutating them (None side effect). action selects the operation: 'material_get_param' reads a named material parameter (material_rid, parameter); 'shader_get_code' returns the shader source (shader_rid); 'shader_get_param_list' parses uniform declarations from the shader source and returns parameters with name, type, hint and global (shader_rid); 'mesh_surface_get_arrays' returns the vertex arrays of a mesh surface (mesh_rid, surface); 'texture_2d_get' reads a texture back as PNG (texture_rid); 'global_shader_parameter_get' reads a global parameter by name; 'global_shader_parameter_list' lists every global parameter; 'global_shader_parameter_remove' removes one by name. Example: {\"action\": \"texture_2d_get\", \"texture_rid\": 14} or {\"action\": \"shader_get_param_list\", \"shader_rid\": 8}.",
-      "Render", {"render", "inspect", "material", "shader", "mesh", "texture", "readback", "global_shader_parameter"},
-      SideEffect::None, tool_flags::kCaptureImage,
-      kRenderInspectParams, render_ops::handle_inspect_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("render_inspect")
+      .desc("Read back RenderingServer objects without mutating them (None side effect). action selects the operation: 'material_get_param' reads a named material parameter (material_rid, parameter); 'shader_get_code' returns the shader source (shader_rid); 'shader_get_param_list' parses uniform declarations from the shader source and returns parameters with name, type, hint and global (shader_rid); 'mesh_surface_get_arrays' returns the vertex arrays of a mesh surface (mesh_rid, surface); 'texture_2d_get' reads a texture back as PNG (texture_rid); 'global_shader_parameter_get' reads a global parameter by name; 'global_shader_parameter_list' lists every global parameter; 'global_shader_parameter_remove' removes one by name. Example: {\"action\": \"texture_2d_get\", \"texture_rid\": 14} or {\"action\": \"shader_get_param_list\", \"shader_rid\": 8}.")
+      .category("Render")
+      .tags({"render", "inspect", "material", "shader", "mesh", "texture", "readback", "global_shader_parameter"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kCaptureImage)
+      .params(kRenderInspectParams)
+      .handler(render_ops::handle_inspect_action)
+      .raw_schema(schema::build_action_schema(
           kRenderInspectActions, kRenderInspectParams,
-          "material_get_param: read a material parameter; shader_get_code: read shader source; shader_get_param_list: list shader uniforms; mesh_surface_get_arrays: read mesh surface arrays; texture_2d_get: read a texture back as PNG; global_shader_parameter_get/list/remove: manage global shader parameters"),
-      {},
-      {"render_inspect action=material_get_param material_rid=3 parameter=albedo_color",
+          "material_get_param: read a material parameter; shader_get_code: read shader source; shader_get_param_list: list shader uniforms; mesh_surface_get_arrays: read mesh surface arrays; texture_2d_get: read a texture back as PNG; global_shader_parameter_get/list/remove: manage global shader parameters"))
+      .aliases({})
+      .examples({"render_inspect action=material_get_param material_rid=3 parameter=albedo_color",
        "render_inspect action=global_shader_parameter_list",
-       "render_inspect action=texture_2d_get texture_rid=14"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "free_render_rid",
-      "Free any RenderingServer RID and invalidate it in the render RID store (Destructive, requires confirm=true). Pass rid from any render create action; the call runs RenderingServer::free_rid, erases the RID from the render store and drops stored environment params. Example: {\"rid\": 123, \"confirm\": true}.",
-      "Render", {"render", "free", "rid", "release"},
-      SideEffect::Destructive, tool_flags::kNone,
-      kFreeRenderRidParams, render_ops::handle_free_rid,
-      {},
-      {},
-      {"free_render_rid rid=123 confirm=true"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_render_scenario",
-      "Create a server-side 3D scenario and return its RID as result.rid. A scenario hosts 3D instances, cameras, lights and fog; attach an environment with set_render_scenario_environment and instance meshes with render_instance action=create. Returns an error if the RenderingServer is unavailable.",
-      "Render", {"render", "scenario", "create"}, SideEffect::None, tool_flags::kNone,
-      kCreateRenderScenarioParams, render_ops::handle_scenario_create,
-      {},
-      {},
-      {"create_render_scenario"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "set_render_scenario_environment",
-      "Attach an environment to a 3D scenario to drive background, ambient light, fog and post-processing. Pass the scenario RID from create_render_scenario and an environment RID from render_environment action=create (external RIDs are also accepted). Returns 'ok'. Errors if a required parameter is missing.",
-      "Render", {"render", "scenario", "environment"}, SideEffect::None, tool_flags::kNone,
-      kSetRenderScenarioEnvironmentParams, render_ops::handle_scenario_set_environment,
-      {},
-      {},
-      {"set_render_scenario_environment scenario_rid=3 environment_rid=7"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "get_render_canvas_item_rid",
-      "Get the canvas item RID of a CanvasItem node in the edited scene, the reverse of find_render_node_from_rid. Pass a node path (leading slash and root/ prefix are tolerated). Returns result.rid for use with render_canvas_item actions. Errors if the node is missing or is not a CanvasItem.",
-      "Render", {"render", "rid", "bridge"}, SideEffect::None, tool_flags::kNone,
-      kGetRenderCanvasItemRidParams, render_ops::handle_canvas_item_get_rid,
-      {},
-      {},
-      {"get_render_canvas_item_rid path=/root/Node2D/Sprite"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "find_render_node_from_rid",
-      "Check whether an RID is valid and find edited-scene nodes that use it, mainly for debugging render RIDs. Returns rid, is_valid and, when matching nodes exist, a nodes array with node_path and type entries. It is the reverse of get_render_canvas_item_rid. Returns 'ok' even for invalid RIDs.",
-      "Render", {"utility", "debug", "render"}, SideEffect::None, tool_flags::kNone,
-      kFindRenderNodeFromRidParams, render_ops::handle_resolve_rid,
-      {},
-      {},
-      {"find_render_node_from_rid rid=123"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_render_material",
-      "Create a server-side material and return its RID as result.rid. Set parameters with render_material action=set_param and assign via set_render_mesh_surface_material. Returns an error if the RenderingServer is unavailable.",
-      "Render", {"render", "material", "create"}, SideEffect::None, tool_flags::kNone,
-      kCreateRenderMaterialParams, render_ops::handle_material_create}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_render_shader",
-      "Create a server-side shader and return its RID as result.rid. Optional code sets the source immediately; set_render_shader_code replaces it later. Returns an error if the RenderingServer is unavailable.",
-      "Render", {"render", "shader", "create"}, SideEffect::None, tool_flags::kNone,
-      kCreateRenderShaderParams, render_ops::handle_shader_create}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_render_sky",
-      "Create a server-side sky and return its RID as result.rid. Assign a material with set_render_sky_material. Returns an error if the RenderingServer is unavailable.",
-      "Render", {"render", "sky"}, SideEffect::None, tool_flags::kNone,
-      kCreateRenderSkyParams, render_ops::handle_sky_create}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_render_reflection_probe",
-      "Create a server-side reflection probe and return its RID as result.rid. Returns an error if the RenderingServer is unavailable.",
-      "Render", {"render", "reflection_probe"}, SideEffect::None, tool_flags::kNone,
-      kCreateRenderReflectionProbeParams, render_ops::handle_reflection_probe_create}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_render_decal",
-      "Create a server-side decal and return its RID as result.rid. Returns an error if the RenderingServer is unavailable.",
-      "Render", {"render", "decal"}, SideEffect::None, tool_flags::kNone,
-      kCreateRenderDecalParams, render_ops::handle_decal_create}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "restart_particles",
-      "Restart a particle node in the edited scene from the beginning, even while emitting. Pass the node path of a GPUParticles2D, GPUParticles3D, CPUParticles2D or CPUParticles3D node. Returns 'ok'. Errors if the node is missing or is not a particle node.",
-      "Render", {"render", "particles", "restart"}, SideEffect::WritesScene, tool_flags::kMutating,
-      kRestartParticlesParams, render_ops::handle_node_particles_restart}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "set_particles_params",
-      "Set playback parameters on a particle node in the edited scene. Optional fields: emitting, amount, lifetime, one_shot, speed_scale and explosiveness; only supplied fields are applied. Returns 'ok'. Errors if the node is missing, not a particle node, or a value has the wrong type.",
-      "Render", {"render", "particles", "params"}, SideEffect::WritesScene, tool_flags::kMutating,
-      kSetParticlesParamsParams, render_ops::handle_node_particles_set_params}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "get_particles_state",
-      "Get the playback state of a particle node in the edited scene. Returns type plus emitting, amount, lifetime, one_shot, speed_scale and explosiveness in result. Read-only.",
-      "Render", {"render", "particles", "state"}, SideEffect::None, tool_flags::kNone,
-      kGetParticlesStateParams, render_ops::handle_node_particles_get_state}));
+       "render_inspect action=texture_2d_get texture_rid=14"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("free_render_rid")
+      .desc("Free any RenderingServer RID and invalidate it in the render RID store (Destructive, requires confirm=true). Pass rid from any render create action; the call runs RenderingServer::free_rid, erases the RID from the render store and drops stored environment params. Example: {\"rid\": 123, \"confirm\": true}.")
+      .category("Render")
+      .tags({"render", "free", "rid", "release"})
+      .side_effect(SideEffect::Destructive)
+      .flags(tool_flags::kNone)
+      .params(kFreeRenderRidParams)
+      .handler(render_ops::handle_free_rid)
+      .raw_schema({})
+      .aliases({})
+      .examples({"free_render_rid rid=123 confirm=true"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_render_scenario")
+      .desc("Create a server-side 3D scenario and return its RID as result.rid. A scenario hosts 3D instances, cameras, lights and fog; attach an environment with set_render_scenario_environment and instance meshes with render_instance action=create. Returns an error if the RenderingServer is unavailable.")
+      .category("Render")
+      .tags({"render", "scenario", "create"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kCreateRenderScenarioParams)
+      .handler(render_ops::handle_scenario_create)
+      .raw_schema({})
+      .aliases({})
+      .examples({"create_render_scenario"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("set_render_scenario_environment")
+      .desc("Attach an environment to a 3D scenario to drive background, ambient light, fog and post-processing. Pass the scenario RID from create_render_scenario and an environment RID from render_environment action=create (external RIDs are also accepted). Returns 'ok'. Errors if a required parameter is missing.")
+      .category("Render")
+      .tags({"render", "scenario", "environment"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kSetRenderScenarioEnvironmentParams)
+      .handler(render_ops::handle_scenario_set_environment)
+      .raw_schema({})
+      .aliases({})
+      .examples({"set_render_scenario_environment scenario_rid=3 environment_rid=7"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("get_render_canvas_item_rid")
+      .desc("Get the canvas item RID of a CanvasItem node in the edited scene, the reverse of find_render_node_from_rid. Pass a node path (leading slash and root/ prefix are tolerated). Returns result.rid for use with render_canvas_item actions. Errors if the node is missing or is not a CanvasItem.")
+      .category("Render")
+      .tags({"render", "rid", "bridge"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kGetRenderCanvasItemRidParams)
+      .handler(render_ops::handle_canvas_item_get_rid)
+      .raw_schema({})
+      .aliases({})
+      .examples({"get_render_canvas_item_rid path=/root/Node2D/Sprite"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("find_render_node_from_rid")
+      .desc("Check whether an RID is valid and find edited-scene nodes that use it, mainly for debugging render RIDs. Returns rid, is_valid and, when matching nodes exist, a nodes array with node_path and type entries. It is the reverse of get_render_canvas_item_rid. Returns 'ok' even for invalid RIDs.")
+      .category("Render")
+      .tags({"utility", "debug", "render"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kFindRenderNodeFromRidParams)
+      .handler(render_ops::handle_resolve_rid)
+      .raw_schema({})
+      .aliases({})
+      .examples({"find_render_node_from_rid rid=123"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_render_material")
+      .desc("Create a server-side material and return its RID as result.rid. Set parameters with render_material action=set_param and assign via set_render_mesh_surface_material. Returns an error if the RenderingServer is unavailable.")
+      .category("Render")
+      .tags({"render", "material", "create"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kCreateRenderMaterialParams)
+      .handler(render_ops::handle_material_create)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_render_shader")
+      .desc("Create a server-side shader and return its RID as result.rid. Optional code sets the source immediately; set_render_shader_code replaces it later. Returns an error if the RenderingServer is unavailable.")
+      .category("Render")
+      .tags({"render", "shader", "create"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kCreateRenderShaderParams)
+      .handler(render_ops::handle_shader_create)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_render_sky")
+      .desc("Create a server-side sky and return its RID as result.rid. Assign a material with set_render_sky_material. Returns an error if the RenderingServer is unavailable.")
+      .category("Render")
+      .tags({"render", "sky"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kCreateRenderSkyParams)
+      .handler(render_ops::handle_sky_create)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_render_reflection_probe")
+      .desc("Create a server-side reflection probe and return its RID as result.rid. Returns an error if the RenderingServer is unavailable.")
+      .category("Render")
+      .tags({"render", "reflection_probe"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kCreateRenderReflectionProbeParams)
+      .handler(render_ops::handle_reflection_probe_create)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_render_decal")
+      .desc("Create a server-side decal and return its RID as result.rid. Returns an error if the RenderingServer is unavailable.")
+      .category("Render")
+      .tags({"render", "decal"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kCreateRenderDecalParams)
+      .handler(render_ops::handle_decal_create)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("restart_particles")
+      .desc("Restart a particle node in the edited scene from the beginning, even while emitting. Pass the node path of a GPUParticles2D, GPUParticles3D, CPUParticles2D or CPUParticles3D node. Returns 'ok'. Errors if the node is missing or is not a particle node.")
+      .category("Render")
+      .tags({"render", "particles", "restart"})
+      .side_effect(SideEffect::WritesScene)
+      .flags(tool_flags::kNone)
+      .params(kRestartParticlesParams)
+      .handler(render_ops::handle_node_particles_restart)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("set_particles_params")
+      .desc("Set playback parameters on a particle node in the edited scene. Optional fields: emitting, amount, lifetime, one_shot, speed_scale and explosiveness; only supplied fields are applied. Returns 'ok'. Errors if the node is missing, not a particle node, or a value has the wrong type.")
+      .category("Render")
+      .tags({"render", "particles", "params"})
+      .side_effect(SideEffect::WritesScene)
+      .flags(tool_flags::kNone)
+      .params(kSetParticlesParamsParams)
+      .handler(render_ops::handle_node_particles_set_params)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("get_particles_state")
+      .desc("Get the playback state of a particle node in the edited scene. Returns type plus emitting, amount, lifetime, one_shot, speed_scale and explosiveness in result. Read-only.")
+      .category("Render")
+      .tags({"render", "particles", "state"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kGetParticlesStateParams)
+      .handler(render_ops::handle_node_particles_get_state)
+      .build()));
   return v;
 }
 
