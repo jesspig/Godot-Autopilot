@@ -110,8 +110,12 @@ inline bool is_error(const JsonValue &result) {
   if (!result.IsObject()) {
     return false;
   }
-  if (result.Find("structured_error") != nullptr) {
-    return true;
+  if (const JsonValue *structured = result.Find("structured_error");
+      structured != nullptr && structured->IsObject()) {
+    const JsonValue *code = structured->Find("code");
+    if (code != nullptr && code->IsString() && !code->GetString().empty()) {
+      return true;
+    }
   }
   if (const JsonValue *error = result.Find("error"); error != nullptr) {
     return !error->IsNull();
