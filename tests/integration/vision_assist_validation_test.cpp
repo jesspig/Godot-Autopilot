@@ -34,7 +34,7 @@ TEST_F(VisionAssistSuite, EditorAnnotateNodesNotArray) {
   godot_autopilot::util::JsonValue result = call("capture_editor_viewport", args);
   assert_exact_error(
       result,
-      "invalid parameter: annotate_nodes must be an array of node path strings");
+      "invalid parameter: annotate_nodes must be an array");
 }
 
 TEST_F(VisionAssistSuite, EditorAnnotateNodesEmpty) {

@@ -17,15 +17,16 @@ godot_autopilot::util::JsonValue make_args() {
   return godot_autopilot::util::JsonValue(godot_autopilot::util::JsonValue::object_tag);
 }
 
-void assert_error_and_hint_non_empty(const godot_autopilot::util::JsonValue &result) {
+void assert_risk_ack_required(const godot_autopilot::util::JsonValue &result) {
+  const auto *code = result.Find("code");
+  ASSERT_NE(code, nullptr) << result.Dump();
+  ASSERT_TRUE(code->IsString()) << result.Dump();
+  EXPECT_EQ(code->GetString(), "risk_ack_required");
   const auto *error = result.Find("error");
   ASSERT_NE(error, nullptr) << result.Dump();
   ASSERT_TRUE(error->IsString()) << result.Dump();
-  EXPECT_FALSE(error->GetString().empty());
-  const auto *hint = result.Find("hint");
-  ASSERT_NE(hint, nullptr) << result.Dump();
-  ASSERT_TRUE(hint->IsString()) << result.Dump();
-  EXPECT_FALSE(hint->GetString().empty());
+  EXPECT_EQ(error->GetString(),
+            "risk acknowledgement required before calling 'game_input'");
 }
 
 TEST_F(KeycodeAliasSuite, QueueGameInputPrefixedKeycodeAcceptedToChannel) {
@@ -33,7 +34,7 @@ TEST_F(KeycodeAliasSuite, QueueGameInputPrefixedKeycodeAcceptedToChannel) {
   args["type"] = godot_autopilot::util::JsonValue("key");
   args["keycode"] = godot_autopilot::util::JsonValue("KEY_P");
   godot_autopilot::util::JsonValue result = call("queue_game_input", args);
-  assert_error_and_hint_non_empty(result);
+  assert_risk_ack_required(result);
 }
 
 TEST_F(KeycodeAliasSuite, QueueGameInputBareKeycodeAcceptedToChannel) {
@@ -41,7 +42,7 @@ TEST_F(KeycodeAliasSuite, QueueGameInputBareKeycodeAcceptedToChannel) {
   args["type"] = godot_autopilot::util::JsonValue("key");
   args["keycode"] = godot_autopilot::util::JsonValue("P");
   godot_autopilot::util::JsonValue result = call("queue_game_input", args);
-  assert_error_and_hint_non_empty(result);
+  assert_risk_ack_required(result);
 }
 
 } // namespace
