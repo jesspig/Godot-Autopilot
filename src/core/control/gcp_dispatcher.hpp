@@ -3,11 +3,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <set>
 #include <string>
 #include <vector>
 
 #include "core/control/control_service.hpp"
+#include "core/control/request_ledger.hpp"
 #include "core/control/invocation_service.hpp"
 #include "core/protocol/gcp_envelope.hpp"
 #include "util/json_value.hpp"
@@ -86,6 +86,7 @@ public:
   bool was_written(const std::string &request_id) const;
   std::size_t completed_count() const;
   DispatchState state() const;
+  void close_connection(std::uint64_t connection_id);
   void reset();
 
   ControlService &service();
@@ -107,6 +108,8 @@ private:
                           const std::string &task_id = std::string());
   DispatchResult dispatch_request(std::uint64_t connection_id,
                                   const gcp::GcpEnvelope &request);
+  LedgerOwner ledger_owner(std::uint64_t connection_id,
+                           const gcp::GcpEnvelope &request) const;
   gcp::GcpEnvelope response_envelope(const gcp::GcpEnvelope &request,
                                      gcp::Status status) const;
 
@@ -114,7 +117,6 @@ private:
   std::string instance_id_;
   InvocationSink *sink_;
   std::map<std::string, StoredOriginal> originals_;
-  std::set<std::string> completed_;
   std::vector<OutboxEntry> outbox_;
   DispatchState state_ = DispatchState::idle;
 };

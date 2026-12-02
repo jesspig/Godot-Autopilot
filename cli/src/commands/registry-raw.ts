@@ -8,7 +8,7 @@ export function readRawEntries(): InstanceEntry[] {
   return withLock(() => {
     let raw: string;
     try {
-      raw = fs.readFileSync(joinPath(stateDir(), "instances.json"), "utf8");
+      raw = fs.readFileSync(joinPath(stateDir(), "cli-instances.json"), "utf8");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw error;
@@ -17,10 +17,10 @@ export function readRawEntries(): InstanceEntry[] {
     try {
       parsed = JSON.parse(raw);
     } catch {
-      throw new CliError(ExitCode.Transport, "cannot parse instances.json");
+      throw new CliError(ExitCode.Transport, "cannot parse cli-instances.json");
     }
     if (typeof parsed !== "object" || parsed === null || !Array.isArray((parsed as { instances?: unknown }).instances)) {
-      throw new CliError(ExitCode.Transport, "cannot parse instances.json");
+      throw new CliError(ExitCode.Transport, "cannot parse cli-instances.json");
     }
     return (parsed as { instances: InstanceEntry[] }).instances.map(normalizeEntry);
   });

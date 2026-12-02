@@ -21,8 +21,6 @@ namespace godot_autopilot {
 
 namespace {
 
-constexpr const char *kRegistryProjectsDirName = "projects";
-constexpr const char *kRegistryInstancesDirName = "instances";
 constexpr const char *kRegistryJsonSuffix = ".json";
 
 std::string registry_instance_file_name(const std::string &instance_id) {
@@ -115,6 +113,18 @@ godot_autopilot::util::JsonValue registry_ipc_endpoint_to_json(const IpcEndpoint
   doc["framing"] = entry.framing;
   doc["auth"] = entry.auth;
   doc["version"] = static_cast<int64_t>(entry.version);
+  if (entry.dev != 0) {
+    doc["dev"] = static_cast<int64_t>(entry.dev);
+  }
+  if (entry.ino != 0) {
+    doc["ino"] = static_cast<int64_t>(entry.ino);
+  }
+  if (entry.pid > 0) {
+    doc["pid"] = static_cast<int64_t>(entry.pid);
+  }
+  if (entry.created_at > 0) {
+    doc["created_at"] = static_cast<int64_t>(entry.created_at);
+  }
   return godot_autopilot::util::JsonValue(std::move(doc));
 }
 
@@ -130,6 +140,10 @@ bool read_registry_ipc_endpoint(const godot_autopilot::util::JsonValue &doc,
   const godot_autopilot::util::JsonValue *framing = doc.Find("framing");
   const godot_autopilot::util::JsonValue *auth = doc.Find("auth");
   const godot_autopilot::util::JsonValue *version = doc.Find("version");
+  const godot_autopilot::util::JsonValue *dev = doc.Find("dev");
+  const godot_autopilot::util::JsonValue *ino = doc.Find("ino");
+  const godot_autopilot::util::JsonValue *owner_pid = doc.Find("pid");
+  const godot_autopilot::util::JsonValue *created_at = doc.Find("created_at");
   const std::string kind_text =
       kind != nullptr && kind->IsString() ? kind->GetString() : "unix";
   if (kind_text == "unix") {
@@ -166,46 +180,20 @@ bool read_registry_ipc_endpoint(const godot_autopilot::util::JsonValue &doc,
   out.version = version != nullptr && version->IsInt()
                     ? static_cast<int>(version->GetInt())
                     : 1;
+  if (dev != nullptr && dev->IsInt() && dev->GetInt() >= 0) {
+    out.dev = static_cast<std::uint64_t>(dev->GetInt());
+  }
+  if (ino != nullptr && ino->IsInt() && ino->GetInt() >= 0) {
+    out.ino = static_cast<std::uint64_t>(ino->GetInt());
+  }
+  if (owner_pid != nullptr && owner_pid->IsInt()) {
+    out.pid = static_cast<int>(owner_pid->GetInt());
+  }
+  if (created_at != nullptr && created_at->IsInt()) {
+    out.created_at = created_at->GetInt();
+  }
   out.present = true;
   return true;
-}
-
-std::vector<std::string> registry_instance_file_paths(const std::string &root) {
-  std::vector<std::string> paths;
-  const std::string projects_dir = join_path(root, kRegistryProjectsDirName);
-  std::error_code ec;
-  std::filesystem::directory_iterator projects(to_fs_path(projects_dir), ec);
-  if (ec) {
-    return paths;
-  }
-  for (const std::filesystem::directory_entry &project : projects) {
-    std::error_code project_ec;
-    if (!project.is_directory(project_ec) || project_ec) {
-      continue;
-    }
-    const std::string instances_dir =
-        join_path(normalize_path_separators(project.path().u8string()),
-                  kRegistryInstancesDirName);
-    std::error_code instance_ec;
-    std::filesystem::directory_iterator instances(to_fs_path(instances_dir),
-                                                  instance_ec);
-    if (instance_ec) {
-      continue;
-    }
-    for (const std::filesystem::directory_entry &entry : instances) {
-      std::error_code entry_ec;
-      if (!entry.is_regular_file(entry_ec) || entry_ec) {
-        continue;
-      }
-      const std::string path = entry.path().u8string();
-      if (path.size() < 5 ||
-          path.compare(path.size() - 5, 5, kRegistryJsonSuffix) != 0) {
-        continue;
-      }
-      paths.push_back(path);
-    }
-  }
-  return paths;
 }
 
 } // namespace
@@ -349,7 +337,7 @@ bool InstanceRegistry::write(const InstanceRecord &record) {
   if (!write_registry_file(path, record_to_json(record).Dump(2))) {
     return false;
   }
-  return update_global_index();
+  return true;
 }
 
 bool InstanceRegistry::remove(const std::string &instance_id) {
@@ -362,7 +350,7 @@ bool InstanceRegistry::remove(const std::string &instance_id) {
   }
   const std::string file_name = registry_instance_file_name(instance_id);
   bool removed = false;
-  for (const std::string &path : registry_instance_file_paths(root)) {
+  for (const std::string &path : ProjectStore::instance_file_paths()) {
     if (path_basename(path) != file_name) {
       continue;
     }
@@ -374,7 +362,7 @@ bool InstanceRegistry::remove(const std::string &instance_id) {
   if (!removed) {
     return false;
   }
-  return update_global_index();
+  return true;
 }
 
 std::vector<InstanceRecord> InstanceRegistry::list_all() {
@@ -383,7 +371,7 @@ std::vector<InstanceRecord> InstanceRegistry::list_all() {
   if (root.empty()) {
     return records;
   }
-  for (const std::string &path : registry_instance_file_paths(root)) {
+  for (const std::string &path : ProjectStore::instance_file_paths()) {
     std::string content;
     if (!read_registry_file(path, content)) {
       LogSystem::instance().log(LogLevel::Warning, LogCategory::System,
@@ -399,24 +387,6 @@ std::vector<InstanceRecord> InstanceRegistry::list_all() {
     records.push_back(std::move(record));
   }
   return records;
-}
-
-bool InstanceRegistry::update_global_index() {
-  const std::string path = ProjectStore::instances_index_path();
-  if (path.empty()) {
-    LogSystem::instance().log(LogLevel::Error, LogCategory::System,
-                               "Instance registry index rejected: GDA home "
-                               "directory is unresolved");
-    return false;
-  }
-  const std::vector<InstanceRecord> records = list_all();
-  godot_autopilot::util::JsonValue::Array items;
-  for (const InstanceRecord &record : records) {
-    items.push_back(record_to_json(record));
-  }
-  godot_autopilot::util::JsonValue::Object doc;
-  doc["instances"] = godot_autopilot::util::JsonValue(std::move(items));
-  return write_registry_file(path, godot_autopilot::util::JsonValue(std::move(doc)).Dump(2));
 }
 
 } // namespace godot_autopilot

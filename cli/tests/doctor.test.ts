@@ -1,3 +1,4 @@
+import { writePluginInstances } from "./support/plugin-instances";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { registerNativeServer, unregisterNativeServer } from "./support/native-ipc";
 import fs from "node:fs";
@@ -63,8 +64,7 @@ async function serveHello(): Promise<NativeServer> {
 function writePluginIndex(tmp: string, port: number, pid = process.pid): void {
   const dir = path.join(tmp, ".godot-autopilot");
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
-    instances: [{
+  writePluginInstances(tmp, [{
       instance_id: `gda-test-native-${port}`,
       port,
       pid,
@@ -75,13 +75,12 @@ function writePluginIndex(tmp: string, port: number, pid = process.pid): void {
       started_at: 0,
       version: "0.3.5",
       port_source: "persisted",
-    }],
-  }));
+    }]);;
 }
 
 function writeRegistry(tmp: string, pid: number): void {
   fs.mkdirSync(tmp, { recursive: true });
-  fs.writeFileSync(path.join(tmp, "instances.json"), JSON.stringify({
+  fs.writeFileSync(path.join(tmp, "cli-instances.json"), JSON.stringify({
     version: 1,
     instances: [{
       id: `gda-test-native-${6100}`,

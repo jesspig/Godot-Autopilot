@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/control/event_service.hpp"
+#include "core/control/request_ledger.hpp"
 #include "core/protocol/gcp_envelope.hpp"
 #include "support/control_fixture.hpp"
 
@@ -126,6 +127,79 @@ TEST(ControlEventTest, SinceAndFloorExpiresCursor) {
   EXPECT_EQ(service.subscribe("inst-1", "", 1), "");
   service.clear();
   EXPECT_EQ(service.next_seq(), 1u);
+}
+TEST(RequestLedgerTest, InflightCapacityBackpressureAndTtlReclaim) {
+  RequestLedger ledger;
+  const LedgerOwner owner{7, "inst-1", 1};
+  for (std::size_t index = 0; index < RequestLedger::kRequestLimit; ++index) {
+    ASSERT_TRUE(ledger.register_inflight(
+        owner, "req-" + std::to_string(index), 1000));
+  }
+  EXPECT_EQ(ledger.inflight_count(owner), RequestLedger::kRequestLimit);
+  EXPECT_FALSE(ledger.register_inflight(owner, "overflow", 1000));
+  EXPECT_TRUE(ledger.register_inflight(
+      owner, "reclaimed", 1000 + RequestLedger::kTtlMs));
+  EXPECT_EQ(ledger.inflight_count(owner), 1u);
+}
+
+TEST(RequestLedgerTest, SubscriptionLimitAndCloseConnectionReleasesAll) {
+  RequestLedger ledger;
+  const LedgerOwner owner{9, "inst-1", 2};
+  for (std::size_t index = 0; index < RequestLedger::kSubscriptionLimit;
+       ++index) {
+    LedgerSubscription subscription;
+    subscription.id = "sub-" + std::to_string(index);
+    subscription.owner = owner;
+    ASSERT_TRUE(ledger.subscribe(owner, subscription));
+  }
+  LedgerSubscription extra;
+  extra.id = "sub-extra";
+  extra.owner = owner;
+  EXPECT_FALSE(ledger.subscribe(owner, extra));
+  EXPECT_EQ(ledger.subscription_count_any(), RequestLedger::kSubscriptionLimit);
+  EXPECT_NE(ledger.subscription("sub-0"), nullptr);
+  EXPECT_GT(ledger.close_connection(9), 0u);
+  EXPECT_EQ(ledger.subscription_count_any(), 0u);
+  EXPECT_EQ(ledger.subscription("sub-0"), nullptr);
+  EXPECT_EQ(ledger.partition_count(), 0u);
+  LedgerSubscription again;
+  again.id = "sub-0";
+  again.owner = owner;
+  EXPECT_TRUE(ledger.subscribe(owner, again));
+  EXPECT_EQ(ledger.subscription_count(owner), 1u);
+}
+
+TEST(RequestLedgerTest, TenThousandRequestsStayBounded) {
+  RequestLedger ledger;
+  const LedgerOwner owner{11, "inst-1", 1};
+  std::int64_t now = 1000;
+  for (std::size_t index = 0; index < 10000; ++index) {
+    const std::string id = "r" + std::to_string(index);
+    ASSERT_TRUE(ledger.register_inflight(owner, id, now));
+    ASSERT_TRUE(ledger.complete(owner, id, now));
+    now += 1;
+  }
+  EXPECT_EQ(ledger.inflight_count(owner), 0u);
+  EXPECT_LE(ledger.written_count_any(), RequestLedger::kRequestLimit);
+  EXPECT_TRUE(ledger.was_written(owner, "r9999", now));
+}
+
+TEST(ControlEventTest, SubscriptionDoesNotSurviveDisconnectAndResubscribe) {
+  RequestLedger ledger;
+  EventService service;
+  service.set_ledger(&ledger);
+  service.publish("inst-1", "task.updated", "1");
+  const LedgerOwner owner{21, "inst-1", 1};
+  const std::string first = service.subscribe("inst-1", "", 0, owner);
+  ASSERT_FALSE(first.empty());
+  EXPECT_EQ(service.pending_for(first), 1u);
+  EXPECT_GT(ledger.close_connection(21), 0u);
+  EXPECT_TRUE(service.poll(first, 10).empty());
+  EXPECT_FALSE(service.unsubscribe(first));
+  const std::string second = service.subscribe("inst-1", "", 0, owner);
+  ASSERT_FALSE(second.empty());
+  EXPECT_NE(second, first);
+  EXPECT_EQ(service.pending_for(second), 1u);
 }
 
 } // namespace

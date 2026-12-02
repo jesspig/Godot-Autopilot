@@ -32,7 +32,6 @@ public:
   static bool write(const InstanceRecord &record);
   static bool remove(const std::string &instance_id);
   static std::vector<InstanceRecord> list_all();
-  static bool update_global_index();
 };
 
 } // namespace godot_autopilot

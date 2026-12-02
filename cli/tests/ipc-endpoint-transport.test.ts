@@ -11,7 +11,9 @@ import { run as runPing } from "../src/commands/ping";
 import { run as runSearch } from "../src/commands/search";
 import { run as runTools } from "../src/commands/tools";
 import { CliError, ExitCode } from "../src/errors";
-import { pluginIndexPath } from "../src/instances";
+import { pluginIndexPath, readPluginInstanceIndex } from "../src/instances";
+import { parseSocketPathIdentity } from "../src/probe";
+import { AmbiguousTargetError, resolveNativeTarget, type TargetContext } from "../src/target";
 import type { NativeRequest, NativeSend } from "./support/native-ipc";
 import { authOk, authReject, authToken, contentResult, isAuthFrame, rpcError, rpcResult, sendHandshake, startNativeServer } from "./support/native-ipc";
 
@@ -64,6 +66,12 @@ function writeIndex(project: string, legacyPort: number, ipc: Record<string, unk
     version: "0.3.5",
     port_source: "persisted",
   }]), "utf8");
+}
+
+function writeRecords(records: Array<Record<string, unknown>>): void {
+  const file = pluginIndexPath();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(records), "utf8");
 }
 
 function captureRun(fn: () => Promise<number>): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -235,6 +243,65 @@ describe("顶层命令 IPC 端点透传", () => {
     } finally {
       await legacy.close();
     }
+  });
+});
+
+describe("每实例端点命名与所有权", () => {
+  test("登记端点解析新命名与 dev/ino/pid/created_at", () => {
+    const project = path.join(tmp, "proj");
+    const socketPath = path.join(tmp, "sample_game-ab12cd34-4242-a1b2c3d4.sock");
+    writeIndex(project, 9527, {
+      kind: "unix",
+      path: socketPath,
+      token: "registered-token",
+      dev: 12,
+      ino: 34,
+      pid: 4242,
+      created_at: 987654,
+    });
+    const records = readPluginInstanceIndex();
+    expect(records).toHaveLength(1);
+    expect(records[0].ipcEndpoint?.path).toBe(socketPath);
+    expect(records[0].ipcEndpoint?.dev).toBe(12);
+    expect(records[0].ipcEndpoint?.ino).toBe(34);
+    expect(records[0].ipcEndpoint?.pid).toBe(4242);
+    expect(records[0].ipcEndpoint?.createdAt).toBe(987654);
+    expect(parseSocketPathIdentity(socketPath)).toEqual({ pid: 4242, suffix: "a1b2c3d4" });
+    expect(parseSocketPathIdentity(path.join(tmp, "legacy.sock"))).toBeNull();
+  });
+
+  test("同项目两个实例按 id 选择，项目选择仍报歧义", () => {
+    const project = path.join(tmp, "proj");
+    const firstSocket = path.join(tmp, "sample_game-ab12cd34-" + process.pid + "-a1b2c3d4.sock");
+    const secondSocket = path.join(tmp, "sample_game-ab12cd34-" + process.pid + "-b2c3d4e5.sock");
+    writeRecords([
+      {
+        instance_id: "gda-first",
+        port: 9527,
+        pid: process.pid,
+        project_path: project,
+        endpoints: { ipc: { kind: "unix", path: firstSocket, token: "first" } },
+        started_at: 1000,
+        version: "0.3.5",
+      },
+      {
+        instance_id: "gda-second",
+        port: 9528,
+        pid: process.pid,
+        project_path: project,
+        endpoints: { ipc: { kind: "unix", path: secondSocket, token: "second" } },
+        started_at: 2000,
+        version: "0.3.5",
+      },
+    ]);
+    const ctx: TargetContext = {
+      findById: () => undefined,
+      findLiveByProject: () => undefined,
+    };
+    const selected = resolveNativeTarget({ id: "gda-second" }, ctx);
+    expect(selected.instanceId).toBe("gda-second");
+    expect(selected.ipcEndpoint?.path).toBe(secondSocket);
+    expect(() => resolveNativeTarget({ project }, ctx)).toThrow(AmbiguousTargetError);
   });
 });
 

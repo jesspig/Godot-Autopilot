@@ -30,6 +30,10 @@ export interface IpcEndpointRecord {
   framing: string;
   auth: string;
   version: number;
+  dev: number | null;
+  ino: number | null;
+  pid: number | null;
+  createdAt: number | null;
 }
 
 export function pluginIndexPath(): string {
@@ -37,19 +41,46 @@ export function pluginIndexPath(): string {
 }
 
 export function readPluginInstanceIndex(): PluginInstanceRecord[] {
+  const records: PluginInstanceRecord[] = [];
+  try {
+    const projects = path.join(gdaRoot(), "projects");
+    for (const project of fs.readdirSync(projects, { withFileTypes: true })) {
+      if (!project.isDirectory()) continue;
+      const instances = path.join(projects, project.name, "instances");
+      let files: string[];
+      try {
+        files = fs.readdirSync(instances);
+      } catch {
+        continue;
+      }
+      for (const name of files) {
+        if (!name.endsWith(".json")) continue;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(fs.readFileSync(path.join(instances, name), "utf8"));
+        } catch {
+          continue;
+        }
+        const record = parseRecord(parsed);
+        if (record !== null) records.push(record);
+      }
+    }
+  } catch {
+    return records;
+  }
+  if (records.length > 0) return records;
   let raw: string;
   try {
     raw = fs.readFileSync(pluginIndexPath(), "utf8");
   } catch {
-    return [];
+    return records;
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return [];
+    return records;
   }
-  const records: PluginInstanceRecord[] = [];
   for (const item of extractItems(parsed)) {
     const record = parseRecord(item);
     if (record !== null) records.push(record);
@@ -139,6 +170,10 @@ function parseIpcEndpoint(raw: unknown): IpcEndpointRecord | null {
     framing: readString(doc, ["framing"]) ?? "length-prefixed-json",
     auth: readString(doc, ["auth"]) ?? "token",
     version: readNumber(doc, ["version"]) ?? 1,
+    dev: readNumber(doc, ["dev"]),
+    ino: readNumber(doc, ["ino"]),
+    pid: readNumber(doc, ["pid"]),
+    createdAt: readNumber(doc, ["created_at", "createdAt"]),
   };
 }
 

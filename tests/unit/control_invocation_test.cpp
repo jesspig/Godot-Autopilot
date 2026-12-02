@@ -8,6 +8,7 @@
 #include "core/control/control_types.hpp"
 #include "core/control/invocation_service.hpp"
 #include "core/control/job_service.hpp"
+#include "core/control/request_ledger.hpp"
 #include "core/protocol/gcp_envelope.hpp"
 #include "support/control_fixture.hpp"
 
@@ -190,6 +191,23 @@ TEST(ControlInvocationTest, CancelAndErrorWatermark) {
   ASSERT_TRUE(record.has_value());
   EXPECT_EQ(record->state, gcp::TaskState::cancelling);
   EXPECT_EQ(record->cancel_stage, gcp::CancelStage::requested);
+}
+TEST(ControlInvocationTest, ErrorCountsLiveInLedgerAndClearOnDisconnect) {
+  RequestLedger ledger;
+  FixedClock clock(1000);
+  StaticExportProbe probe;
+  FakeSink sink;
+  InvocationService service(
+      InvocationDeps{&clock, &probe, nullptr, &sink, nullptr, nullptr,
+                     nullptr, nullptr, true, 60000, &ledger});
+  const InvocationResult missing = service.cancel("inst-1", 1, "missing");
+  EXPECT_EQ(missing.status, gcp::Status::error);
+  EXPECT_EQ(service.consume_new_errors("missing"), 1);
+  EXPECT_EQ(service.consume_new_errors("missing"), 0);
+  const LedgerOwner owner{31, "inst-1", 1};
+  EXPECT_EQ(ledger.record_error(owner, "r"), 1);
+  EXPECT_EQ(ledger.close_connection(31), 0u);
+  EXPECT_EQ(ledger.consume_new_errors(owner, "r"), 0);
 }
 
 } // namespace

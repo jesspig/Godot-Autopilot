@@ -1,4 +1,5 @@
 #include "tools/base/runtime_ops.hpp"
+#include "tools/base/job_wait.hpp"
 #include "tools/domains/debugger/debugger_ops.hpp"
 
 #include "core/command_queue.hpp"
@@ -125,9 +126,6 @@ struct MainThreadTaskState {
 
 std::mutex g_pending_mtx;
 std::map<int64_t, std::shared_ptr<PendingRequest>> g_pending;
-
-GameJobTable g_game_jobs;
-std::mutex g_game_jobs_mtx;
 
 struct SentRequestRecord {
   int64_t request_id = 0;
@@ -765,74 +763,6 @@ godot_autopilot::util::JsonValue build_game_timeout_receipt(const GameTimeoutRec
   return error;
 }
 
-int64_t GameJobTable::register_job(int64_t request_id, const std::string &op,
-                                    int64_t timeout_ms, int64_t now_ms) {
-  if (jobs.size() >= kMaxJobs)
-    return -1;
-  GameJob job;
-  job.job_id = next_id;
-  job.request_id = request_id;
-  job.op = op;
-  job.started_ms = now_ms;
-  job.timeout_ms = timeout_ms;
-  jobs.emplace(job.job_id, std::move(job));
-  return next_id++;
-}
-
-bool GameJobTable::bind_request(int64_t job_id, int64_t request_id) {
-  auto it = jobs.find(job_id);
-  if (it == jobs.end())
-    return false;
-  it->second.request_id = request_id;
-  return true;
-}
-
-bool GameJobTable::release_job(int64_t job_id) {
-  return jobs.erase(job_id) != 0;
-}
-
-bool GameJobTable::contains(int64_t job_id) const {
-  return jobs.find(job_id) != jobs.end();
-}
-
-GameJobTable::CollectOutcome GameJobTable::collect(int64_t job_id,
-                                                   int64_t now_ms) {
-  CollectOutcome outcome;
-  auto it = jobs.find(job_id);
-  if (it == jobs.end())
-    return outcome;
-  outcome.found = true;
-  outcome.request_id = it->second.request_id;
-  outcome.expired =
-      (now_ms - it->second.started_ms) > (it->second.timeout_ms + kExpiryGraceMs);
-  if (outcome.expired) {
-    monitor::state("game_job_expired", "degraded", true);
-  }
-  jobs.erase(it);
-  return outcome;
-}
-
-int GameJobTable::expire_stale(int64_t now_ms) {
-  int removed = 0;
-  for (auto it = jobs.begin(); it != jobs.end();) {
-    if ((now_ms - it->second.started_ms) >
-        (it->second.timeout_ms + kExpiryGraceMs)) {
-      it = jobs.erase(it);
-      ++removed;
-    } else {
-      ++it;
-    }
-  }
-  if (removed > 0) {
-    monitor::state("game_job_expired", "degraded", true);
-  }
-  return removed;
-}
-
-GameJobTable &game_jobs() { return g_game_jobs; }
-
-std::mutex &game_jobs_mutex() { return g_game_jobs_mtx; }
-
 bool needs_error_break_suppression(const std::string &op,
                                    const std::string &action) {
   return op == std::string(GDA_OP_EVAL) && action == "script";
@@ -1079,28 +1009,6 @@ bool wait_pending_completion(int64_t request_id, int64_t timeout_ms) {
                               });
 }
 
-bool payload_is_pending(const godot_autopilot::util::JsonValue &payload, int64_t *out_request_id) {
-  if (!payload.IsObject())
-    return false;
-  auto *pending_id = payload.Find("__gda_pending");
-  if (!pending_id || !pending_id->IsInt())
-    return false;
-  if (out_request_id)
-    *out_request_id = pending_id->GetInt();
-  return true;
-}
-
-bool payload_is_game_job(const godot_autopilot::util::JsonValue &payload, int64_t *out_job_id) {
-  if (!payload.IsObject())
-    return false;
-  auto *job_id = payload.Find("__gda_job");
-  if (!job_id || !job_id->IsInt())
-    return false;
-  if (out_job_id)
-    *out_job_id = job_id->GetInt();
-  return true;
-}
-
 bool discard_pending(int64_t request_id, std::string &out_detail) {
   std::shared_ptr<PendingRequest> pending;
   {
@@ -1259,10 +1167,13 @@ godot_autopilot::util::JsonValue handle_gda_send(const std::string &op,
     effective_timeout_ms = GDA_MAX_GAME_OP_TIMEOUT_MS;
   if (effective_timeout_ms < 1)
     effective_timeout_ms = GDA_DEFAULT_TIMEOUT_MS;
-  JV r(JV::object_tag);
-  r["__gda_pending"] = JV(request_id);
-  r["timeout_ms"] = JV(effective_timeout_ms + RESPONSE_GRACE_MS);
-  return r;
+  const std::string task_id = job_wait::start(
+      "pending", request_id, effective_timeout_ms, std::string());
+  if (task_id.empty()) {
+    return error_json("too many pending game requests");
+  }
+  return job_wait::mark(task_id, request_id,
+                        effective_timeout_ms + RESPONSE_GRACE_MS);
 }
 
 void run_channel_self_check(int32_t p_session_id) {
@@ -1278,14 +1189,13 @@ void run_channel_self_check(int32_t p_session_id) {
                                   pending["error"].GetString());
     return;
   }
-  auto *request_id_p = pending.Find("__gda_pending");
-  if (!request_id_p || !request_id_p->IsInt()) {
+  int64_t request_id = job_wait::request_id_of(pending);
+  if (request_id == 0) {
     LogSystem::instance().log(
         LogLevel::Warning, LogCategory::Tools,
         "runtime channel self-check failed to send: missing pending request id");
     return;
   }
-  int64_t request_id = request_id_p->GetInt();
   int64_t wait_ms = SELF_CHECK_TIMEOUT_MS + RESPONSE_GRACE_MS;
   if (auto *timeout_p = pending.Find("timeout_ms")) {
     if (timeout_p->IsInt() && timeout_p->GetInt() > 0)

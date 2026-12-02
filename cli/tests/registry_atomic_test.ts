@@ -40,7 +40,7 @@ describe("withRegistryLock 原子读改写", () => {
   test("连续的读改写在单锁内完成且不丢记录", () => {
     withRegistryLock((data) => { data.instances.push(entry("id-a")); });
     withRegistryLock((data) => { data.instances.push(entry("id-b")); });
-    const raw = fs.readFileSync(path.join(tmp, "instances.json"), "utf8");
+    const raw = fs.readFileSync(path.join(tmp, "cli-instances.json"), "utf8");
     const doc = JSON.parse(raw) as { instances: { id: string }[] };
     expect(doc.instances.map((e) => e.id).sort()).toEqual(["id-a", "id-b"]);
   });

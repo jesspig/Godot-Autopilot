@@ -1,9 +1,14 @@
 #include "core/storage/project_store.hpp"
+#include "support/test_temp.hpp"
+#include "core/path_util.hpp"
 
 #include <gtest/gtest.h>
 
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <vector>
 
 using godot_autopilot::ProjectStore;
 
@@ -88,11 +93,35 @@ TEST(ProjectStoreTest, RootLayoutFollowsHomeOverride) {
 
   EXPECT_EQ(ProjectStore::root_dir(), root);
   EXPECT_EQ(ProjectStore::global_config_path(), root + "/config.json");
-  EXPECT_EQ(ProjectStore::instances_index_path(), root + "/instances.json");
+  EXPECT_TRUE(ProjectStore::instance_file_paths().empty());
   EXPECT_EQ(ProjectStore::project_dir("Demo", "C:/projects/Demo"), project);
   EXPECT_EQ(ProjectStore::instance_dir("C:/projects/Demo"),
             project + "/instances");
   EXPECT_EQ(ProjectStore::project_config_path("C:/projects/Demo"),
             project + "/config.json");
   unset_store_env("GODOT_AUTOPILOT_HOME");
+}
+
+TEST(ProjectStoreTest, InstanceFilePathsEnumerateOnlyJsonFiles) {
+  const std::filesystem::path base =
+      gda_test::test_temp_root() / "gda_project_store_paths_test";
+  std::error_code ec;
+  std::filesystem::remove_all(base, ec);
+  std::filesystem::create_directories(base, ec);
+  ASSERT_FALSE(ec);
+  set_store_env("GODOT_AUTOPILOT_HOME", base.u8string().c_str());
+  const std::filesystem::path store_root = godot_autopilot::to_fs_path(ProjectStore::root_dir());
+  const std::filesystem::path first = store_root / "projects" / "alpha" / "instances";
+  const std::filesystem::path second = store_root / "projects" / "beta" / "instances";
+  std::filesystem::create_directories(first, ec);
+  std::filesystem::create_directories(second, ec);
+  { std::ofstream(first / "one.json", std::ios::binary) << "{}"; }
+  { std::ofstream(second / "two.json", std::ios::binary) << "{}"; }
+  { std::ofstream(second / "ignore.txt", std::ios::binary) << "x"; }
+
+  const std::vector<std::string> paths = ProjectStore::instance_file_paths();
+  EXPECT_EQ(paths.size(), 2u);
+
+  unset_store_env("GODOT_AUTOPILOT_HOME");
+  std::filesystem::remove_all(base, ec);
 }

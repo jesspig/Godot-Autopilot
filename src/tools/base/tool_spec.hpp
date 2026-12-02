@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "util/json_value.hpp"
+#include "tools/base/job_wait.hpp"
 #include <core/command_queue.hpp>
 #include <core/observability/log_persist.hpp>
 #include <core/observability/log_system.hpp>
@@ -212,24 +213,12 @@ inline bool deferred_key_of(const godot_autopilot::util::JsonValue &result, std:
   if (!result.IsObject()) {
     return false;
   }
-  if (const godot_autopilot::util::JsonValue *pending = result.Find("__gda_pending");
-      pending != nullptr && pending->IsInt()) {
-    *key = "pending:" + std::to_string(pending->GetInt());
-    return true;
+  const std::string task_id = job_wait::task_id_of(result);
+  if (task_id.empty()) {
+    return false;
   }
-  const godot_autopilot::util::JsonValue *wait = result.Find("__gda_wait");
-  if (wait != nullptr && wait->IsObject()) {
-    const std::string kind = string_field(*wait, "kind");
-    const godot_autopilot::util::JsonValue *id = wait->Find("id");
-    const std::string id_text =
-        (id != nullptr && id->IsInt())
-            ? std::to_string(id->GetInt())
-            : (id != nullptr && id->IsString() ? id->GetString()
-                                               : std::string());
-    *key = "wait:" + kind + ":" + id_text;
-    return true;
-  }
-  return false;
+  *key = "job:" + task_id;
+  return true;
 }
 
 inline void stash_deferred_trace(const std::string &key, DeferredTrace record) {

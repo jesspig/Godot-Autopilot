@@ -6,6 +6,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#ifndef _WIN32
+#include <unistd.h>
+#else
+#include <io.h>
+#endif
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -122,13 +127,28 @@ inline bool write_file_atomically(const std::string &path,
   const std::filesystem::path fs_target = to_fs_path(path);
   const std::filesystem::path fs_temp = to_fs_path(temp_path);
   {
-    FILE *handle = std::fopen(fs_temp.u8string().c_str(), "wb");
+    FILE *handle = std::fopen(fs_temp.u8string().c_str(), "wbx");
     if (handle == nullptr) {
       return false;
     }
     const bool wrote = content.empty() ||
                        std::fwrite(content.data(), 1, content.size(), handle) ==
                            content.size();
+#ifndef _WIN32
+    if (wrote && ::fsync(::fileno(handle)) != 0) {
+      std::fclose(handle);
+      std::error_code sync_ec;
+      std::filesystem::remove(fs_temp, sync_ec);
+      return false;
+    }
+#else
+    if (wrote && ::_commit(::_fileno(handle)) != 0) {
+      std::fclose(handle);
+      std::error_code sync_ec;
+      std::filesystem::remove(fs_temp, sync_ec);
+      return false;
+    }
+#endif
     const bool closed = std::fclose(handle) == 0;
     if (!wrote || !closed) {
       std::error_code cleanup_ec;

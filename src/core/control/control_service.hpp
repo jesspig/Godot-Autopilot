@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/control/catalog_service.hpp"
+#include "core/control/request_ledger.hpp"
 #include "core/control/confirmation_service.hpp"
 #include "core/control/event_service.hpp"
 #include "core/control/invocation_service.hpp"
@@ -13,6 +14,9 @@ namespace control {
 class ControlService {
 public:
   ControlService();
+
+  RequestLedger &ledger();
+  const RequestLedger &ledger() const;
 
   ConfirmationService &confirmation();
   const ConfirmationService &confirmation() const;
@@ -28,6 +32,7 @@ public:
   const InvocationService &invocation() const;
 
 private:
+  RequestLedger ledger_;
   ConfirmationService confirmation_;
   CatalogService catalog_;
   SystemClock clock_;

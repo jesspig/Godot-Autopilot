@@ -81,7 +81,7 @@ TEST_F(ToolInvokeTest, SuccessPassthrough) {
 TEST_F(ToolInvokeTest, PendingGuard) {
   godot_autopilot::dispatch::replace_handlers(
       {{"p", [](const godot_autopilot::util::JsonValue &) {
-          return godot_autopilot::util::JsonValue::Parse(R"({"__gda_pending": 7})");
+          return godot_autopilot::util::JsonValue::Parse(R"({"__gda_job_task": "task-7"})");
         }}},
       {});
   const godot_autopilot::util::JsonValue result = invoke_tool("p", godot_autopilot::util::JsonValue::Parse("{}"));
