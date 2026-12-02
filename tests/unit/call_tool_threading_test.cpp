@@ -21,7 +21,7 @@ using godot_autopilot::ToolSpec;
 using godot_autopilot::ToolSurface;
 using godot_autopilot::util::JsonValue;
 
-class CallToolThreadingFixture : public ::testing::Test {
+class DirectToolThreadingFixture : public ::testing::Test {
 protected:
   void SetUp() override {
     queue_.drain();
@@ -59,8 +59,8 @@ protected:
 
 } // namespace
 
-TEST_F(CallToolThreadingFixture, CallToolKeepsDeferredMarkerForTransportThread) {
-  add_dynamic("call_tool_threading_pending", [](const JsonValue &) {
+TEST_F(DirectToolThreadingFixture, DirectToolKeepsDeferredMarkerForTransportThread) {
+  add_dynamic("direct_threading_pending", [](const JsonValue &) {
     JsonValue marker(JsonValue::object_tag);
     marker["__gda_pending"] = JsonValue(4242);
     marker["timeout_ms"] = JsonValue(100);
@@ -69,9 +69,9 @@ TEST_F(CallToolThreadingFixture, CallToolKeepsDeferredMarkerForTransportThread) 
   godot_autopilot::refresh_dynamic_tools();
 
   const JsonValue args = JsonValue::Parse(
-      R"({"name":"call_tool_threading_pending","arguments":{}})");
+      R"({"name":"direct_threading_pending","arguments":{}})");
   const JsonValue result = godot_autopilot::dispatch::call_handler(
-      "call_tool", args, godot_autopilot::dispatch::capture_depth_context());
+      "direct_threading_pending", args, godot_autopilot::dispatch::capture_depth_context());
 
   ASSERT_TRUE(result.IsObject());
   EXPECT_NE(result.Find("__gda_pending"), nullptr);

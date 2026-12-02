@@ -40,7 +40,7 @@ godot_autopilot::util::JsonValue call_search_all(IntegrationHarness &harness) {
   return harness.call("search_tools", args);
 }
 
-godot_autopilot::util::JsonValue call_tool_detail(IntegrationHarness &harness,
+godot_autopilot::util::JsonValue fetch_tool_detail(IntegrationHarness &harness,
                                 const std::string &name) {
   godot_autopilot::util::JsonValue args = empty_object();
   args["name"] = godot_autopilot::util::JsonValue(name);
@@ -71,7 +71,7 @@ ToolFacts read_tool_facts(IntegrationHarness &harness,
                           const std::string &name) {
   ToolFacts facts;
   facts.name = name;
-  const godot_autopilot::util::JsonValue detail = call_tool_detail(harness, name);
+  const godot_autopilot::util::JsonValue detail = fetch_tool_detail(harness, name);
   const auto *tool = detail.Find("tool");
   if (!tool || !tool->IsObject()) {
     return facts;
@@ -226,7 +226,7 @@ TEST_F(IntegrationHarness, MetaToolsDistinguishableByCategoryField) {
   std::set<std::string> categories;
   std::vector<std::string> meta_names;
   for (const auto &name : names) {
-    const godot_autopilot::util::JsonValue detail = call_tool_detail(*this, name);
+    const godot_autopilot::util::JsonValue detail = fetch_tool_detail(*this, name);
     const auto *tool = detail.Find("tool");
     EXPECT_NE(tool, nullptr) << name << " -> " << detail.Dump();
     if (!tool) {
@@ -261,7 +261,7 @@ TEST_F(IntegrationHarness, DetailContractForEveryEnumeratedTool) {
   ASSERT_FALSE(names.empty());
   std::size_t checked = 0;
   for (const auto &name : names) {
-    const godot_autopilot::util::JsonValue detail = call_tool_detail(*this, name);
+    const godot_autopilot::util::JsonValue detail = fetch_tool_detail(*this, name);
     EXPECT_TRUE(detail.IsObject()) << name << " -> " << detail.Dump();
     const auto *tool = detail.Find("tool");
     EXPECT_NE(tool, nullptr) << name << " -> " << detail.Dump();
@@ -292,7 +292,7 @@ TEST_F(IntegrationHarness, DetailContractForEveryEnumeratedTool) {
 
 TEST_F(IntegrationHarness, DetailContractUnknownNameReportsToolNotFound) {
   const godot_autopilot::util::JsonValue detail =
-      call_tool_detail(*this, "gda_contract_no_such_tool_probe");
+      fetch_tool_detail(*this, "gda_contract_no_such_tool_probe");
   const auto *error = detail.Find("error");
   ASSERT_NE(error, nullptr) << detail.Dump();
   ASSERT_TRUE(error->IsString()) << detail.Dump();

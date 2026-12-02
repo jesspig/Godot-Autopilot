@@ -74,7 +74,7 @@ void record_invoke_trace(const std::string &name, const godot_autopilot::util::J
   }
   monitor::tool_call(
       std::move(event), LogLevel::Warning,
-      "call_tool " + name + " -> error " + error_code,
+      "tool invoke " + name + " -> error " + error_code,
       "trace=" + trace + " span=" + span + " depth=" +
           std::to_string(invoke_depth()) + " queue=0ms args=" + args_text +
           " err=" + err_text);

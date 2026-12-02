@@ -15,7 +15,6 @@ export const PROTOCOL_TOOLS: ReadonlySet<string> = new Set([
   "search_tools",
   "list_categories",
   "get_tool_detail",
-  "call_tool",
 ]);
 
 export function isProtocolTool(name: string): boolean {

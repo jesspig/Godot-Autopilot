@@ -182,80 +182,18 @@ TEST_F(MetaToolsSuite, GetToolDetailMissingNameReportsMissingParameter) {
   EXPECT_EQ(v->GetString(), "missing required parameter: name");
 }
 
-TEST_F(MetaToolsSuite, CallToolUnknownToolReportsDomainToolNotFound) {
-  godot_autopilot::util::JsonValue args = make_args();
-  args["name"] = godot_autopilot::util::JsonValue("no_such_tool_xyz");
-  args["arguments"] = make_args();
-  godot_autopilot::util::JsonValue result = call("call_tool", args);
-  const auto *v = result.Find("error");
-  ASSERT_NE(v, nullptr) << result.Dump();
-  ASSERT_TRUE(v->IsString());
-  EXPECT_EQ(v->GetString(),
-            "domain tool 'no_such_tool_xyz' not found (received no "
-            "parameters) — use search_tools to discover available tools");
-}
 
-TEST_F(MetaToolsSuite, CallToolMissingNameReportsMissingParameter) {
-  godot_autopilot::util::JsonValue result = call("call_tool", make_args());
-  const auto *v = result.Find("error");
-  ASSERT_NE(v, nullptr) << result.Dump();
-  ASSERT_TRUE(v->IsString());
-  EXPECT_EQ(v->GetString(),
-            "missing required parameter: name (received no parameters)");
-}
 
-TEST_F(MetaToolsSuite, BatchExecuteAllSuccessCountsTwo) {
-  godot_autopilot::util::JsonValue args = make_args();
-  args["confirm"] = godot_autopilot::util::JsonValue(true);
-  godot_autopilot::util::JsonValue operations(godot_autopilot::util::JsonValue::array_tag);
-  godot_autopilot::util::JsonValue op_ping = make_args();
-  op_ping["tool"] = godot_autopilot::util::JsonValue("ping");
-  op_ping["args"] = make_args();
-  operations.PushBack(std::move(op_ping));
-  godot_autopilot::util::JsonValue op_categories = make_args();
-  op_categories["tool"] = godot_autopilot::util::JsonValue("list_categories");
-  op_categories["args"] = make_args();
-  operations.PushBack(std::move(op_categories));
-  args["operations"] = std::move(operations);
-  godot_autopilot::util::JsonValue result = call("batch_execute", args);
-  const auto *results = result.Find("results");
-  ASSERT_NE(results, nullptr) << result.Dump();
-  ASSERT_TRUE(results->IsArray());
-  EXPECT_FALSE(results->GetArray().empty());
-  const auto *succeeded = result.Find("succeeded");
-  ASSERT_NE(succeeded, nullptr) << result.Dump();
-  ASSERT_TRUE(succeeded->IsInt());
-  EXPECT_EQ(succeeded->GetInt(), 2);
-  const auto *failed = result.Find("failed");
-  ASSERT_NE(failed, nullptr) << result.Dump();
-  ASSERT_TRUE(failed->IsInt());
-  EXPECT_EQ(failed->GetInt(), 0);
-}
 
-TEST_F(MetaToolsSuite, BatchExecuteUnknownToolFailsOne) {
-  godot_autopilot::util::JsonValue args = make_args();
-  args["confirm"] = godot_autopilot::util::JsonValue(true);
-  godot_autopilot::util::JsonValue operations(godot_autopilot::util::JsonValue::array_tag);
-  godot_autopilot::util::JsonValue op_unknown = make_args();
-  op_unknown["tool"] = godot_autopilot::util::JsonValue("no_such_tool_xyz");
-  op_unknown["args"] = make_args();
-  operations.PushBack(std::move(op_unknown));
-  args["operations"] = std::move(operations);
-  godot_autopilot::util::JsonValue result = call("batch_execute", args);
-  const auto *results = result.Find("results");
-  ASSERT_NE(results, nullptr) << result.Dump();
-  ASSERT_TRUE(results->IsArray());
-  EXPECT_FALSE(results->GetArray().empty());
-  const auto *succeeded = result.Find("succeeded");
-  ASSERT_NE(succeeded, nullptr) << result.Dump();
-  ASSERT_TRUE(succeeded->IsInt());
-  EXPECT_EQ(succeeded->GetInt(), 0);
-  const auto *failed = result.Find("failed");
-  ASSERT_NE(failed, nullptr) << result.Dump();
-  ASSERT_TRUE(failed->IsInt());
-  EXPECT_EQ(failed->GetInt(), 1);
+TEST_F(MetaToolsSuite, RetiredMetaToolNamesAreUnknown) {
+  for (const char *name : {"call_tool", "batch_execute"}) {
+    godot_autopilot::util::JsonValue result = call(name, make_args());
+    const auto *error = result.Find("error");
+    ASSERT_NE(error, nullptr) << result.Dump();
+    ASSERT_TRUE(error->IsString()) << result.Dump();
+    EXPECT_NE(error->GetString().find("not found"), std::string::npos) << name;
+  }
 }
-
 
 
 } // namespace

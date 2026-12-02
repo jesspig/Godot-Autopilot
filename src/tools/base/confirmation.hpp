@@ -49,7 +49,7 @@ struct ConfirmationResolution {
 };
 
 inline ConfirmationResolution resolve_confirmation(
-    const godot_autopilot::util::JsonValue &args, bool is_call_tool,
+    const godot_autopilot::util::JsonValue &args,
     const godot_autopilot::util::JsonValue *input_responses, std::string *error_out) {
   ConfirmationResolution out;
   if (error_out != nullptr)
@@ -61,28 +61,16 @@ inline ConfirmationResolution resolve_confirmation(
     return out;
   }
   const godot_autopilot::util::JsonValue *arg_confirm = args.Find("confirm");
-  const godot_autopilot::util::JsonValue *nested_confirm = nullptr;
-  if (is_call_tool) {
-    const godot_autopilot::util::JsonValue *nested = args.Find("arguments");
-    if (nested != nullptr && nested->IsObject())
-      nested_confirm = nested->Find("confirm");
-  }
-  const bool wrapper_true = arg_confirm != nullptr && arg_confirm->IsBool() &&
-                            arg_confirm->GetBool();
-  const bool nested_true = nested_confirm != nullptr &&
-                           nested_confirm->IsBool() &&
-                           nested_confirm->GetBool();
-  if (wrapper_true || nested_true) {
+  const bool arg_true = arg_confirm != nullptr && arg_confirm->IsBool() &&
+                        arg_confirm->GetBool();
+  if (arg_true) {
     out.decision = ConfirmationDecision::kAccepted;
     out.from_arguments = true;
     return out;
   }
-  const bool wrapper_false = arg_confirm != nullptr && arg_confirm->IsBool() &&
-                             !arg_confirm->GetBool();
-  const bool nested_false = nested_confirm != nullptr &&
-                            nested_confirm->IsBool() &&
-                            !nested_confirm->GetBool();
-  if (wrapper_false || nested_false) {
+  const bool arg_false = arg_confirm != nullptr && arg_confirm->IsBool() &&
+                         !arg_confirm->GetBool();
+  if (arg_false) {
     out.decision = ConfirmationDecision::kDeclined;
     return out;
   }
