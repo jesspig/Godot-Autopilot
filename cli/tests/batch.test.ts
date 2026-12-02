@@ -106,7 +106,7 @@ function batchServer(state: ServerState, options: BatchServerOptions = {}): (soc
   return frameServer((message, socket) => {
     if (message.id === undefined) return;
     let result: unknown;
-    if (message.method === "initialize") {
+    if (message.kind === "auth") {
       state.initializeCount += 1;
       result = { protocolVersion: "2025-11-25", capabilities: {}, serverInfo: { name: "mock", version: "1" } };
     } else if (message.method === "tools/call") {
@@ -311,7 +311,7 @@ describe("gda batch", () => {
     const state: ServerState = { initializeCount: 0, calls: [] };
     const seenTokens: unknown[] = [];
     const { server, port } = await listenLoopback(frameServer((message, socket) => {
-      if (message.method === "initialize") {
+      if (message.kind === "auth") {
         state.initializeCount += 1;
         seenTokens.push(message.params?._meta?.gda_token);
         socket.write(encodeFrame({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: "1", capabilities: {}, serverInfo: {} } }));
@@ -382,4 +382,5 @@ describe("gda batch", () => {
     expect((caught as CliError).message).toContain("--port 不再支持");
   });
 });
+
 

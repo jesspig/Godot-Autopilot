@@ -26,7 +26,7 @@ describe("IPC 发送后失败禁止重发", () => {
   test("tools/call 已收到后连接断开，不重发也不改投其它实例", async () => {
     let seenCall = false;
     const ipc = await startNativeServer((message, socket, send) => {
-      if (message.method === "initialize") {
+      if (message.kind === "auth") {
         sendHandshake(message, send);
         return;
       }
@@ -37,7 +37,7 @@ describe("IPC 发送后失败禁止重发", () => {
     });
     let alternateHits = 0;
     const alternate = await startNativeServer((message, _socket, send) => {
-      if (message.method === "initialize") {
+      if (message.kind === "auth") {
         sendHandshake(message, send);
         return;
       }
@@ -66,3 +66,4 @@ describe("IPC 发送后失败禁止重发", () => {
     }
   });
 });
+

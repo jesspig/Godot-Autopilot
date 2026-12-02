@@ -15,7 +15,7 @@ constexpr std::size_t kMaxParamCount = 64;
 constexpr std::size_t kMaxIdLength = 128;
 constexpr std::size_t kTraceparentLength = 55;
 
-enum class Kind { request, response, event };
+enum class Kind { request, response, event, auth, auth_response };
 
 enum class Status { ok, error, pending, needs_confirmation };
 

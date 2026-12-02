@@ -125,6 +125,8 @@ private:
   void close_connection(Connection &connection);
   void close_all();
   bool authenticate(std::uint64_t connection_id, const std::string &frame);
+  static bool parse_auth_frame(const std::string &frame, std::string &id,
+                               std::string &token);
 
   socket_handle listen_handle_{kInvalidSocket};
   std::string bound_path_;

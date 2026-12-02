@@ -5,6 +5,32 @@ import type { JsonRpcResponse } from "../rpc/client";
 
 export type IpcKind = "unix" | "tcp" | "pipe";
 
+export interface GcpAuthFrame {
+  v: number;
+  kind: "auth";
+  id: string;
+  params: { gda_token: string };
+}
+
+export interface GcpAuthResponse {
+  v: number;
+  kind: "auth_response";
+  id: string;
+  request_id?: string;
+  status: string;
+  error: number;
+  error_message: string;
+}
+
+export function buildAuthFrame(token: string, id = "auth-1"): GcpAuthFrame {
+  return { v: 1, kind: "auth", id, params: { gda_token: token } };
+}
+
+export function isAuthResponse(value: unknown): value is GcpAuthResponse {
+  return value !== null && typeof value === "object" && !Array.isArray(value) &&
+    (value as { kind?: unknown }).kind === "auth_response";
+}
+
 export interface IpcEndpoint {
   kind?: IpcKind;
   path?: string;
@@ -122,6 +148,9 @@ export class IpcSession {
   private readonly endpoint: IpcEndpoint;
   private readonly timeoutMs: number;
   private readonly notificationSink: (frame: Record<string, unknown>) => void;
+  private authResolve: ((response: GcpAuthResponse) => void) | null = null;
+  private authReject: ((error: Error) => void) | null = null;
+  private authTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     endpoint: string | IpcEndpoint,
@@ -178,6 +207,15 @@ export class IpcSession {
         return;
       }
       const record = parsed as unknown as Record<string, unknown>;
+      if (isAuthResponse(record) && this.authResolve !== null) {
+        if (this.authTimer !== null) clearTimeout(this.authTimer);
+        this.authTimer = null;
+        const resolveAuth = this.authResolve;
+        this.authResolve = null;
+        this.authReject = null;
+        resolveAuth(record);
+        continue;
+      }
       const id = typeof parsed.id === "number" ? parsed.id : null;
       const entry = id === null ? undefined : this.pending.get(id);
       if (entry === undefined || id === null) {
@@ -190,6 +228,28 @@ export class IpcSession {
       this.pending.delete(id);
       entry.resolve(parsed);
     }
+  }
+
+  authenticate(token: string, timeoutMs: number = this.timeoutMs): Promise<GcpAuthResponse> {
+    if (this.socket === null) {
+      return Promise.reject(new CliError(ExitCode.Transport, "the IPC session is not open."));
+    }
+
+    const frame = buildAuthFrame(token);
+    return new Promise<GcpAuthResponse>((resolve, reject) => {
+      this.authResolve = resolve;
+      this.authReject = reject;
+      this.authTimer = setTimeout(() => {
+        this.authResolve = null;
+        this.authReject = null;
+        this.authTimer = null;
+        reject(markIpcRequestSent(new CliError(
+          ExitCode.Transport,
+          "native IPC authentication timed out after " + String(timeoutMs) + " ms (" + endpointLabel(this.endpoint) + ").",
+        )));
+      }, timeoutMs);
+      this.socket?.write(encodeFrame(JSON.stringify(frame)));
+    });
   }
 
   request(envelope: Record<string, unknown>): Promise<JsonRpcResponse> {
@@ -230,6 +290,14 @@ export class IpcSession {
   }
 
   private failAll(error: Error): void {
+    if (this.authReject !== null) {
+      if (this.authTimer !== null) clearTimeout(this.authTimer);
+      this.authTimer = null;
+      this.authResolve = null;
+      const rejectAuth = this.authReject;
+      this.authReject = null;
+      rejectAuth(error);
+    }
     for (const [id, entry] of this.pending) {
       clearTimeout(entry.timer);
       // Every pending request has been written to the socket; losing the

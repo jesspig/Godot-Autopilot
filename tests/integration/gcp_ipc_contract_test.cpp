@@ -3,6 +3,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -20,6 +23,24 @@ using namespace gda;
 using namespace gda::control::fixture;
 namespace ipc_framing = godot_autopilot::ipc_framing;
 namespace ipc_transport = godot_autopilot::ipc_transport;
+
+std::string read_contract_fixture(const std::string &name) {
+  const std::vector<std::string> roots = {
+      "tests/contract/fixtures/",
+      "../tests/contract/fixtures/",
+      "../../tests/contract/fixtures/",
+      "../../../tests/contract/fixtures/"};
+  for (const std::string &root : roots) {
+    std::ifstream stream(root + name);
+    if (!stream.good()) {
+      continue;
+    }
+    std::ostringstream buffer;
+    buffer << stream.rdbuf();
+    return buffer.str();
+  }
+  return std::string();
+}
 
 } // namespace
 
@@ -71,8 +92,8 @@ TEST(GcpIpcContractTest, IpcBudgetsAndFrameLimitsArePreserved) {
 }
 
 TEST(GcpIpcContractTest, AuthFrameIsSeparatedFromGcpEnvelope) {
-  const std::string auth_frame =
-      R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"_meta":{"gda_token":"ipc-secret-token"}}})";
+  const std::string auth_frame = read_contract_fixture("auth_request.json");
+  ASSERT_FALSE(auth_frame.empty());
   const std::string wire = ipc_framing::encode_length_prefixed(auth_frame);
   const ipc_framing::ExtractedFrames extracted =
       ipc_framing::extract_length_prefixed(wire, ipc_framing::kMaxFrameBytes);
@@ -85,7 +106,10 @@ TEST(GcpIpcContractTest, AuthFrameIsSeparatedFromGcpEnvelope) {
       dispatcher.handle_frame(2, extracted.frames.front());
   EXPECT_EQ(result.state, control::DispatchState::auth_ignored);
   EXPECT_TRUE(result.response_text.empty());
-  EXPECT_EQ(result.response_text.find("ipc-secret-token"), std::string::npos);
+  EXPECT_EQ(result.response_text.find("test-token"), std::string::npos);
+  const std::string auth_response = read_contract_fixture("auth_response.json");
+  ASSERT_FALSE(auth_response.empty());
+  EXPECT_NE(auth_response.find("\"kind\":\"auth_response\""), std::string::npos);
 }
 
 TEST(GcpIpcContractTest, UnsubscribeTokenIsIntegerOnBothIpcAndGcpPaths) {
@@ -184,3 +208,4 @@ TEST(GcpIpcContractTest, EventOutboxFramesAreLengthPrefixedGcpEvents) {
   EXPECT_TRUE(gcp::validate_envelope(first).empty());
   EXPECT_TRUE(gcp::validate_envelope(second).empty());
 }
+

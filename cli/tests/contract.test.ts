@@ -460,7 +460,7 @@ describe("CLI native IPC contract", () => {
     "native IPC disconnect exits 2",
     async () => {
       const local = await startNativeServer((message, socket) => {
-        if (message.method === "initialize") {
+        if (message.kind === "auth") {
           sendHandshake(message, () => {});
           socket.destroy();
         }
@@ -554,7 +554,7 @@ describe("CLI native IPC contract", () => {
     "invalid JSON frame exits 2",
     async () => {
       const local = await startNativeServer((message, socket, send) => {
-        if (message.method === "initialize") {
+        if (message.kind === "auth") {
           sendHandshake(message, send);
           return;
         }
@@ -578,7 +578,7 @@ describe("CLI native IPC contract", () => {
     "client timeout exits 2",
     async () => {
       const local = await startNativeServer(async (message, _socket, send) => {
-        if (message.method === "initialize") {
+        if (message.kind === "auth") {
           sendHandshake(message, send);
           return;
         }

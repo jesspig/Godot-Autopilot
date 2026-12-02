@@ -1,6 +1,5 @@
-import { CLI_VERSION } from "../version";
 import { CliError, ExitCode, markIpcAuthRejected } from "../errors";
-import { IpcSession, type IpcEndpoint } from "../ipc/client";
+import { IpcSession, isAuthResponse, type GcpAuthResponse, type IpcEndpoint } from "../ipc/client";
 import { probeTcp } from "../probe";
 
 export interface JsonRpcResponse {
@@ -39,10 +38,7 @@ export const META_DIRECT_TOOLS: ReadonlySet<string> = new Set([
 
 const DEFAULT_TIMEOUT_SEC = 60;
 const MAX_FRAME_BYTES = 4 * 1024 * 1024;
-const HANDSHAKE_METHOD = "notifications/initialized";
-const PROTOCOL_VERSION = "1";
-const CLIENT_NAME = "gda-cli";
-const IPC_TOKEN_ERROR_CODES: ReadonlySet<number> = new Set([-32001, -32002]);
+const AUTH_ERROR_CODE = 7;
 
 export interface HandshakeInfo {
   protocol_version: string;
@@ -74,31 +70,30 @@ export async function ensureConnection(port: number, timeoutSec = DEFAULT_TIMEOU
 
 let nextRequestId = 1;
 
-function makeInitializeEnvelope(endpoint: IpcEndpoint): Record<string, unknown> {
-  const params: Record<string, unknown> = {
-    protocolVersion: PROTOCOL_VERSION,
-    capabilities: { elicitation: {} },
-    clientInfo: { name: CLIENT_NAME, version: CLI_VERSION },
-  };
-  if (endpoint.token !== undefined && endpoint.token !== "") {
-    params._meta = { gda_token: endpoint.token };
+function checkAuthResponse(endpoint: IpcEndpoint, response: GcpAuthResponse): void {
+  if (response.status === "ok") {
+    handshakeInfos.set(endpointKey(endpoint), {
+      protocol_version: "gcp-native",
+      capabilities: {},
+      server_info: {},
+    });
+    return;
   }
-  return { jsonrpc: "2.0", id: nextRequestId++, method: "initialize", params };
+  const code = typeof response.error === "number" ? response.error : AUTH_ERROR_CODE;
+  const detail = response.error_message === "" ? "token rejected" : response.error_message;
+  throw markIpcAuthRejected(new CliError(
+    ExitCode.Transport,
+    "IPC authentication failed: " + detail + " (code " + String(code) + ").",
+    "Check the IPC token in the instance registry; no unauthenticated channel is used.",
+  ));
 }
 
-function learnHandshakeInfo(endpoint: IpcEndpoint, envelope: JsonRpcResponse): void {
-  const result = envelope.result;
-  if (result === null || typeof result !== "object" || Array.isArray(result)) return;
-  const record = result as {
-    protocolVersion?: unknown;
-    capabilities?: unknown;
-    serverInfo?: unknown;
-  };
-  handshakeInfos.set(endpointKey(endpoint), {
-    protocol_version: typeof record.protocolVersion === "string" ? record.protocolVersion : "",
-    capabilities: record.capabilities ?? {},
-    server_info: record.serverInfo ?? {},
-  });
+async function authenticateSession(session: IpcSession, endpoint: IpcEndpoint, timeoutMs: number): Promise<void> {
+  const response = await session.authenticate(endpoint.token ?? "", timeoutMs);
+  if (!isAuthResponse(response)) {
+    throw new CliError(ExitCode.Transport, "the native IPC server did not return an auth_response frame.");
+  }
+  checkAuthResponse(endpoint, response);
 }
 
 function progressFromFrame(frame: Record<string, unknown>): RequestProgress | null {
@@ -233,20 +228,7 @@ export async function request(
   });
   try {
     await session.open();
-    const initResponse = await session.request(makeInitializeEnvelope(endpoint));
-    if (initResponse.error !== undefined) {
-      const code = initResponse.error.code;
-      if (IPC_TOKEN_ERROR_CODES.has(code)) {
-        throw markIpcAuthRejected(new CliError(
-          ExitCode.Transport,
-          `IPC authentication failed: ${initResponse.error.message ?? "token rejected"} (code ${code}).`,
-          "Check the IPC token in the instance registry; no unauthenticated channel is used.",
-        ));
-      }
-      return initResponse;
-    }
-    learnHandshakeInfo(endpoint, initResponse);
-    session.notify({ jsonrpc: "2.0", method: HANDSHAKE_METHOD });
+    await authenticateSession(session, endpoint, timeoutMs);
     const id = nextRequestId++;
     return await session.request({ jsonrpc: "2.0", id, method, params: requestParams });
   } finally {
@@ -261,19 +243,7 @@ export async function createBatchIpcSession(
   const session = new IpcSession(endpoint, timeoutMs);
   try {
     await session.open();
-    const initResponse = await session.request(makeInitializeEnvelope(endpoint));
-    if (initResponse.error !== undefined) {
-      const detail =
-        initResponse.error.message !== undefined && initResponse.error.message !== ""
-          ? `: ${initResponse.error.message}`
-          : "";
-      throw new CliError(
-        ExitCode.Transport,
-        `IPC initialize failed (code ${initResponse.error.code})${detail}.`,
-      );
-    }
-    learnHandshakeInfo(endpoint, initResponse);
-    session.notify({ jsonrpc: "2.0", method: HANDSHAKE_METHOD });
+    await authenticateSession(session, endpoint, timeoutMs);
     return session;
   } catch (error) {
     session.close();

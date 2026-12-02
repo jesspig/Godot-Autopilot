@@ -3,11 +3,11 @@ import net from "node:net";
 import path from "node:path";
 
 import { CliError, ExitCode, markIpcRequestSent } from "./errors";
+import { buildAuthFrame, isAuthResponse, type GcpAuthResponse } from "./ipc/client";
 import { fnv1a32 } from "./hash";
 import type { IpcEndpoint } from "./ipc/client";
 import { gdaRoot } from "./platform";
 import { makeTraceparent } from "./trace";
-import { CLI_VERSION } from "./version";
 
 export const PROTOCOL_TOOLS: ReadonlySet<string> = new Set([
   "ping",
@@ -175,10 +175,9 @@ class GcpIpcSession {
   private socket: net.Socket | null = null;
   private buffer = Buffer.alloc(0);
   private readonly pending = new Map<string, PendingNative>();
-  private handshakeId = 1;
-  private handshakeResolve: ((response: Record<string, unknown>) => void) | null = null;
-  private handshakeReject: ((error: Error) => void) | null = null;
-  private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
+  private authResolve: ((response: GcpAuthResponse) => void) | null = null;
+  private authReject: ((error: Error) => void) | null = null;
+  private authTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly endpoint: IpcEndpoint,
@@ -214,48 +213,33 @@ class GcpIpcSession {
   }
 
   private authenticate(): Promise<void> {
-    const token = this.endpoint.token;
-    if (token === undefined || token === "" || this.socket === null) {
+    if (this.socket === null) {
       return Promise.resolve();
     }
-    const id = this.handshakeId;
-    const init = {
-      jsonrpc: "2.0",
-      id,
-      method: "initialize",
-      params: {
-        protocolVersion: "2025-11-25",
-        capabilities: { elicitation: {} },
-        clientInfo: { name: "gda-cli", version: CLI_VERSION },
-        _meta: { gda_token: token },
-      },
-    };
+    const frame = buildAuthFrame(this.endpoint.token ?? "");
     return new Promise<void>((resolve, reject) => {
-      this.handshakeResolve = (response) => {
-        const error = response.error as { code?: unknown; message?: unknown } | undefined;
-        if (error !== undefined) {
-          const detail = typeof error.message === "string" ? `: ${error.message}` : "";
+      this.authResolve = (response) => {
+        if (response.status !== "ok") {
           reject(new CliError(
             ExitCode.Transport,
-            `native IPC initialize failed (code ${String(error.code ?? "unknown")})${detail}.`,
+            "native IPC authentication failed (code " + String(response.error) + ")" +
+              (response.error_message === "" ? "" : ": " + response.error_message) + ".",
           ));
           return;
         }
         resolve();
       };
-      this.handshakeReject = reject;
-      this.handshakeTimer = setTimeout(() => {
-        this.handshakeResolve = null;
-        this.handshakeReject = null;
-        this.handshakeTimer = null;
+      this.authReject = reject;
+      this.authTimer = setTimeout(() => {
+        this.authResolve = null;
+        this.authReject = null;
+        this.authTimer = null;
         reject(new CliError(
           ExitCode.Transport,
-          `native IPC initialize timed out after ${this.timeoutMs} ms (${endpointLabel(this.endpoint)}).`,
+          "native IPC authentication timed out after " + String(this.timeoutMs) + " ms (" + endpointLabel(this.endpoint) + ").",
         ));
       }, this.timeoutMs);
-      this.socket?.write(encodeFrame(JSON.stringify(init)));
-    }).then(() => {
-      this.socket?.write(encodeFrame(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })));
+      this.socket?.write(encodeFrame(JSON.stringify(frame)));
     });
   }
 
@@ -276,16 +260,16 @@ class GcpIpcSession {
         return;
       }
       if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) continue;
-      const record = parsed as { id?: unknown };
-      if (typeof record.id === "number" && this.handshakeResolve !== null) {
-        if (this.handshakeTimer !== null) clearTimeout(this.handshakeTimer);
-        this.handshakeTimer = null;
-        const resolveHandshake = this.handshakeResolve;
-        this.handshakeResolve = null;
-        this.handshakeReject = null;
-        resolveHandshake(parsed as Record<string, unknown>);
+      if (isAuthResponse(parsed) && this.authResolve !== null) {
+        if (this.authTimer !== null) clearTimeout(this.authTimer);
+        this.authTimer = null;
+        const resolveAuth = this.authResolve;
+        this.authResolve = null;
+        this.authReject = null;
+        resolveAuth(parsed);
         continue;
       }
+      const record = parsed as { id?: unknown };
       if (typeof record.id !== "string") continue;
       const responseId = record.id.startsWith("r-") ? record.id.slice(2) : record.id;
       const entry = this.pending.get(responseId);
@@ -323,6 +307,14 @@ class GcpIpcSession {
   }
 
   private failAll(error: CliError): void {
+    if (this.authReject !== null) {
+      if (this.authTimer !== null) clearTimeout(this.authTimer);
+      this.authTimer = null;
+      this.authResolve = null;
+      const rejectAuth = this.authReject;
+      this.authReject = null;
+      rejectAuth(error);
+    }
     for (const [id, entry] of this.pending) {
       clearTimeout(entry.timer);
       entry.reject(markIpcRequestSent(new CliError(
