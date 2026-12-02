@@ -1,7 +1,13 @@
 import type { GlobalOptions } from "../args";
-import { filterProtocolToolNames } from "../discovery";
+import {
+  filterProtocolToolNames,
+  nativeCatalogList,
+  nativeInstanceId,
+  nativeOutcomeForPayload,
+  type IpcEndpoint,
+  type NativeCatalogEntry,
+} from "../discovery";
 import { CliError, ExitCode } from "../errors";
-import { callTool } from "../rpc/client";
 import { assertCallFamilyUsage, callTimeoutSec, emit, extractPayload } from "../payload";
 import { findById, findLiveByProject } from "../registry";
 import { resolveTarget, type TargetContext } from "../target";
@@ -17,17 +23,8 @@ function tagsFrom(opts: GlobalOptions): string[] {
     .filter((tag) => tag.length > 0);
 }
 
-function toolNames(payload: unknown): string[] {
-  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) return [];
-  const results = (payload as { results?: unknown }).results;
-  if (!Array.isArray(results)) return [];
-  const names: string[] = [];
-  for (const item of results) {
-    if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
-    const name = (item as { name?: unknown }).name;
-    if (typeof name === "string" && name !== "") names.push(name);
-  }
-  return names;
+function entryNames(entries: NativeCatalogEntry[]): string[] {
+  return entries.map((entry) => entry.name).filter((name) => name !== "");
 }
 
 export async function run(positional: string[], opts: GlobalOptions): Promise<number> {
@@ -43,22 +40,19 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
     throw new CliError(ExitCode.Usage, "tools list takes no positional arguments.");
   }
 
-  const args: Record<string, unknown> = { limit: 0 };
-  if (opts.category !== undefined) args.category = opts.category;
+  const params: Record<string, string> = { limit: "4096" };
+  if (opts.category !== undefined) params.category = opts.category;
   const tags = tagsFrom(opts);
-  if (tags.length > 0) args.tags = tags;
+  if (tags.length > 0) params.tags = tags.join(",");
 
   const target = resolveTarget(opts, TARGET_CONTEXT);
-  const envelope = await callTool("search_tools", args, {
-    port: target.port,
-    ipcEndpoint: target.ipcEndpoint,
-    timeoutSec: callTimeoutSec(opts),
-    direct: true,
-  });
-  const extracted = extractPayload(envelope, { saveImages: opts.saveImages, raw: opts.raw });
+  const endpoint: IpcEndpoint = target.ipcEndpoint ?? { kind: "tcp", host: "127.0.0.1", port: target.port };
+  const entries = await nativeCatalogList(endpoint, nativeInstanceId(target), params, callTimeoutSec(opts) * 1000);
+  const outcome = nativeOutcomeForPayload({ results: entries });
+  const extracted = extractPayload(outcome, { saveImages: opts.saveImages, raw: opts.raw });
   if (extracted.toolFailed) return emit(extracted, opts);
 
-  const tools = filterProtocolToolNames(toolNames(extracted.display));
+  const tools = filterProtocolToolNames(entryNames(entries));
   writeJson({ tools, total: tools.length }, opts);
   return ExitCode.Success;
 }

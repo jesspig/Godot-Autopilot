@@ -1,0 +1,1 @@
+{"v":1,"kind":"response","id":"r-gda-call-1","request_id":"gda-call-1","instance_id":"gda-test-contract","method":"call.start","status":"error","error":13,"error_message":"risk ack required","params":[]}

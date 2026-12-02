@@ -279,6 +279,13 @@ bool GcpDispatcher::encode(const gcp::GcpEnvelope &envelope, std::string &out) {
     JsonValue item(JsonValue::object_tag);
     item["key"] = JsonValue(param.key);
     item["value"] = JsonValue(param.value);
+    if (!param.typed_value.empty()) {
+      try {
+        item["typed_value"] = JsonValue::Parse(param.typed_value, DuplicateKeyPolicy::strict);
+      } catch (...) {
+        item["typed_value"] = JsonValue(param.typed_value);
+      }
+    }
     params.PushBack(std::move(item));
   }
   doc["params"] = std::move(params);
@@ -360,7 +367,12 @@ bool GcpDispatcher::decode(const JsonValue &doc, gcp::GcpEnvelope &out,
       std::string key;
       std::string value;
       if (read_string(item, "key", key) && read_string(item, "value", value)) {
-        out.params.push_back(gcp::Param{key, value});
+        gcp::Param param{key, value};
+        const JsonValue *typed = item.Find("typed_value");
+        if (typed != nullptr && (typed->IsObject() || typed->IsArray())) {
+          param.typed_value = typed->Dump();
+        }
+        out.params.push_back(std::move(param));
       }
     }
   }

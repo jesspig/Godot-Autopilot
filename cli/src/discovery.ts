@@ -7,6 +7,7 @@ import { buildAuthFrame, isAuthResponse, type GcpAuthResponse } from "./ipc/clie
 import { fnv1a32 } from "./hash";
 import type { IpcEndpoint } from "./ipc/client";
 import { gdaRoot } from "./platform";
+export type { IpcEndpoint } from "./ipc/client";
 import { makeTraceparent } from "./trace";
 
 export const PROTOCOL_TOOLS: ReadonlySet<string> = new Set([
@@ -29,9 +30,12 @@ export function filterProtocolTools<T extends { name: string }>(entries: T[]): T
   return entries.filter((entry) => !isProtocolTool(entry.name));
 }
 
+export type GcpParamValue = string | { typed_value: unknown };
+
 export interface GcpParam {
   key: string;
   value: string;
+  typed_value?: unknown;
 }
 
 export interface GcpEnvelopeLike {
@@ -83,7 +87,7 @@ let requestCounter = 0;
 
 export function buildGcpRequest(
   method: string,
-  params: Record<string, string> = {},
+  params: Record<string, GcpParamValue> = {},
   instanceId = "",
   timeoutMs = DEFAULT_NATIVE_TIMEOUT_MS,
   id?: string,
@@ -97,7 +101,11 @@ export function buildGcpRequest(
     method,
     params: Object.keys(params)
       .sort()
-      .map((key) => ({ key, value: params[key] })),
+      .map((key): GcpParam => {
+        const value = params[key];
+        if (typeof value === "string") return { key, value };
+        return { key, value: JSON.stringify(value.typed_value), typed_value: value.typed_value };
+      }),
     trace: { traceparent: makeTraceparent() },
     deadline_ms: timeoutMs,
   };
@@ -199,12 +207,17 @@ class GcpIpcSession {
         const mapped = new CliError(
           ExitCode.Transport,
           `native IPC connection failed (${endpointLabel(this.endpoint)}): ${error.message ?? "unknown error"}`,
+          "Retry with --id or --project, or check that the editor is running with the plugin enabled.",
         );
         if (!opened) reject(mapped);
         this.failAll(mapped);
       });
       socket.once("close", () => {
-        const error = new CliError(ExitCode.Transport, `native IPC connection closed (${endpointLabel(this.endpoint)}).`);
+        const error = new CliError(
+          ExitCode.Transport,
+          `native IPC connection closed (${endpointLabel(this.endpoint)}).`,
+          "Retry with --id or --project, or check that the editor is running with the plugin enabled.",
+        );
         if (!opened) reject(error);
         this.failAll(error);
       });
@@ -330,7 +343,7 @@ class GcpIpcSession {
 export async function nativeRequest(
   endpoint: IpcEndpoint,
   method: string,
-  params: Record<string, string> = {},
+  params: Record<string, GcpParamValue> = {},
   instanceId = "",
   timeoutMs = DEFAULT_NATIVE_TIMEOUT_MS,
   id?: string,
@@ -555,6 +568,13 @@ export interface NativeCallOptions {
   timeoutMs?: number;
 }
 
+export interface NativeTarget {
+  port: number;
+  ipcEndpoint?: IpcEndpoint;
+  pluginRecord?: { instanceId?: string };
+  instance?: { id?: string };
+}
+
 let callCounter = 0;
 
 function callParamValue(value: unknown): string {
@@ -564,10 +584,15 @@ function callParamValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
-export function encodeCallParams(args: Record<string, unknown>): Record<string, string> {
-  const encoded: Record<string, string> = {};
+export function encodeCallParams(args: Record<string, unknown>): Record<string, GcpParamValue> {
+  const encoded: Record<string, GcpParamValue> = {};
   for (const key of Object.keys(args).sort()) {
-    encoded[key] = callParamValue(args[key]);
+    const value = args[key];
+    if (value !== null && typeof value === "object") {
+      encoded[key] = { typed_value: value };
+    } else {
+      encoded[key] = callParamValue(value);
+    }
   }
   return encoded;
 }
@@ -621,6 +646,25 @@ export async function nativeCallStart(
     endpoint, "call.start", params, instanceId, options.timeoutMs, requestId,
   );
   return callOutcome(response, requestId);
+}
+
+export function nativeInstanceId(target: NativeTarget): string {
+  return target.pluginRecord?.instanceId ?? target.instance?.id ?? "";
+}
+
+export async function nativeInvokeForTarget(
+  target: NativeTarget,
+  tool: string,
+  args: Record<string, unknown> = {},
+  options: NativeCallOptions = {},
+): Promise<NativeCallOutcome> {
+  const endpoint = target.ipcEndpoint ?? {
+    kind: "tcp",
+    host: "127.0.0.1",
+    port: target.port,
+    token: process.env.GODOT_AUTOPILOT_IPC_TOKEN ?? "",
+  };
+  return nativeToolInvoke(endpoint, nativeInstanceId(target), tool, args, options);
 }
 
 export async function nativeCallConfirm(
@@ -711,6 +755,24 @@ export async function nativeToolInvoke(
     ...current,
     ok: false,
     error_message: `native task ${started.task_id} did not reach a terminal state in time.`,
+  };
+}
+
+export function nativeOutcomeForPayload(
+  payload: unknown,
+  errorCode = 0,
+  errorMessage = "",
+): NativeCallOutcome {
+  return {
+    ok: errorCode === 0,
+    status: errorCode === 0 ? "ok" : "error",
+    payload,
+    task_id: "",
+    request_id: "",
+    artifact_id: "",
+    digest: "",
+    error_code: errorCode,
+    error_message: errorMessage,
   };
 }
 

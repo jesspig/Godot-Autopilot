@@ -130,6 +130,7 @@ function mapSocketError(error: NodeJS.ErrnoException, endpoint: IpcEndpoint): Cl
       return new CliError(
         ExitCode.Transport,
         `IPC connection failed${suffix}: ${error.message ?? "unknown error"}`,
+        "Retry with --id or --project, or check that the editor is running with the plugin enabled.",
       );
   }
 }

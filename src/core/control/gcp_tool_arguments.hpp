@@ -94,6 +94,15 @@ build_gcp_tool_arguments(const gda::gcp::Params &params,
           param.value == "true" || param.value == "1" || param.value == "yes");
       continue;
     }
+    if (!param.typed_value.empty()) {
+      try {
+        result.arguments[param.key] =
+            JsonValue::Parse(param.typed_value, util::DuplicateKeyPolicy::strict);
+      } catch (...) {
+        return gcp_invalid_argument(param.key, "json");
+      }
+      continue;
+    }
     const std::map<std::string, std::string>::const_iterator found =
         types.find(param.key);
     if (found == types.end()) {
