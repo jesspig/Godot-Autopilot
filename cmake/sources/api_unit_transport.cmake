@@ -5,7 +5,6 @@
 # 不改 tests/CMakeLists.txt，避免多分支归并冲突。
 # ====================================================================
 set(GDA_UNIT_TRANSPORT_SOURCES
-    ${CMAKE_SOURCE_DIR}/src/core/transport/port_resolver.cpp
     ${CMAKE_SOURCE_DIR}/src/core/transport/api_token.cpp
     ${CMAKE_SOURCE_DIR}/src/core/transport/ipc_endpoint.cpp
     ${CMAKE_SOURCE_DIR}/src/core/transport/ipc_transport.cpp

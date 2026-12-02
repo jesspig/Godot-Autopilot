@@ -636,8 +636,8 @@ describe("CLI native IPC contract", () => {
     "GODOT_AUTOPILOT_PORT 不再支持",
     async () => {
       const result = await runCli(["ping"], { envPort: port });
-      checkStatus(result, 0);
-      expect(result.stdout).toContain("pong");
+      checkStatus(result, 3);
+      expect(result.stderr).toContain("GODOT_AUTOPILOT_PORT");
     },
     TEST_TIMEOUT_MS,
   );

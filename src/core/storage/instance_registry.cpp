@@ -43,6 +43,19 @@ bool write_registry_file(const std::string &path, const std::string &content) {
   return true;
 }
 
+bool read_legacy_fields(const godot_autopilot::util::JsonValue &doc,
+                        int &port) {
+  const godot_autopilot::util::JsonValue *legacy_port = doc.Find("port");
+  if (legacy_port != nullptr && legacy_port->IsInt()) {
+    port = static_cast<int>(legacy_port->GetInt());
+  }
+  const godot_autopilot::util::JsonValue *legacy_source = doc.Find("port_source");
+  if (legacy_source != nullptr && !legacy_source->IsString()) {
+    return false;
+  }
+  return true;
+}
+
 bool read_registry_file(const std::string &path, std::string &content) {
   std::ifstream in(to_fs_path(path), std::ios::binary);
   if (!in) {
@@ -52,45 +65,6 @@ bool read_registry_file(const std::string &path, std::string &content) {
   buffer << in.rdbuf();
   content = buffer.str();
   return true;
-}
-
-bool read_registry_endpoint(const godot_autopilot::util::JsonValue &doc, EndpointEntry &out) {
-  const godot_autopilot::util::JsonValue *host = doc.Find("host");
-  const godot_autopilot::util::JsonValue *port = doc.Find("port");
-  const godot_autopilot::util::JsonValue *path = doc.Find("path");
-  const godot_autopilot::util::JsonValue *protocol = doc.Find("protocol");
-  const godot_autopilot::util::JsonValue *auth = doc.Find("auth");
-  if (host == nullptr || !host->IsString()) {
-    return false;
-  }
-  if (port == nullptr || !port->IsInt()) {
-    return false;
-  }
-  if (path == nullptr || !path->IsString()) {
-    return false;
-  }
-  if (protocol == nullptr || !protocol->IsString()) {
-    return false;
-  }
-  if (auth == nullptr || !auth->IsString()) {
-    return false;
-  }
-  out.host = host->GetString();
-  out.port = static_cast<int>(port->GetInt());
-  out.path = path->GetString();
-  out.protocol = protocol->GetString();
-  out.auth = auth->GetString();
-  return true;
-}
-
-godot_autopilot::util::JsonValue registry_endpoint_to_json(const EndpointEntry &entry) {
-  godot_autopilot::util::JsonValue::Object doc;
-  doc["host"] = entry.host;
-  doc["port"] = static_cast<int64_t>(entry.port);
-  doc["path"] = entry.path;
-  doc["protocol"] = entry.protocol;
-  doc["auth"] = entry.auth;
-  return godot_autopilot::util::JsonValue(std::move(doc));
 }
 
 godot_autopilot::util::JsonValue registry_ipc_endpoint_to_json(const IpcEndpointEntry &entry) {
@@ -200,12 +174,6 @@ bool read_registry_ipc_endpoint(const godot_autopilot::util::JsonValue &doc,
 
 godot_autopilot::util::JsonValue record_to_json(const InstanceRecord &record) {
   godot_autopilot::util::JsonValue::Object endpoints;
-  if (!record.endpoints.mcp.path.empty()) {
-    endpoints["mcp"] = registry_endpoint_to_json(record.endpoints.mcp);
-  }
-  if (!record.endpoints.api.path.empty()) {
-    endpoints["api"] = registry_endpoint_to_json(record.endpoints.api);
-  }
   if (record.endpoints.ipc.present) {
     endpoints["ipc"] = registry_ipc_endpoint_to_json(record.endpoints.ipc);
   }
@@ -226,18 +194,17 @@ bool record_from_json(const godot_autopilot::util::JsonValue &doc, InstanceRecor
     return false;
   }
   const godot_autopilot::util::JsonValue *instance_id = doc.Find("instance_id");
-  const godot_autopilot::util::JsonValue *port = doc.Find("port");
   const godot_autopilot::util::JsonValue *pid = doc.Find("pid");
   const godot_autopilot::util::JsonValue *project_path = doc.Find("project_path");
   const godot_autopilot::util::JsonValue *endpoints = doc.Find("endpoints");
   const godot_autopilot::util::JsonValue *gda_home = doc.Find("gda_home");
   const godot_autopilot::util::JsonValue *started_at = doc.Find("started_at");
   const godot_autopilot::util::JsonValue *version = doc.Find("version");
-  const godot_autopilot::util::JsonValue *port_source = doc.Find("port_source");
+  int legacy_port = 0;
   if (instance_id == nullptr || !instance_id->IsString()) {
     return false;
   }
-  if (port != nullptr && !port->IsInt()) {
+  if (!read_legacy_fields(doc, legacy_port)) {
     return false;
   }
   if (pid == nullptr || !pid->IsInt()) {
@@ -258,35 +225,14 @@ bool record_from_json(const godot_autopilot::util::JsonValue &doc, InstanceRecor
   if (version == nullptr || !version->IsString()) {
     return false;
   }
-  const godot_autopilot::util::JsonValue *mcp_endpoint = endpoints->Find("mcp");
-  const godot_autopilot::util::JsonValue *api_endpoint = endpoints->Find("api");
-  if (mcp_endpoint != nullptr && !mcp_endpoint->IsObject()) {
-    return false;
-  }
-  if (api_endpoint != nullptr && !api_endpoint->IsObject()) {
-    return false;
-  }
-
   InstanceRecord parsed;
   parsed.instance_id = instance_id->GetString();
-  if (port != nullptr && port->IsInt()) {
-    parsed.port = static_cast<int>(port->GetInt());
-  }
+  parsed.port = legacy_port;
   parsed.pid = static_cast<int>(pid->GetInt());
   parsed.project_path = project_path->GetString();
   parsed.gda_home = gda_home->GetString();
   parsed.started_at = started_at->GetInt();
   parsed.version = version->GetString();
-  if (port_source != nullptr && port_source->IsString()) {
-    parsed.port_source = port_source->GetString();
-  }
-  if (mcp_endpoint != nullptr &&
-      !read_registry_endpoint(*mcp_endpoint, parsed.endpoints.mcp)) {
-    return false;
-  }
-  if (api_endpoint != nullptr && !read_registry_endpoint(*api_endpoint, parsed.endpoints.api)) {
-    return false;
-  }
   const godot_autopilot::util::JsonValue *ipc_endpoint = endpoints->Find("ipc");
   if (ipc_endpoint == nullptr || !ipc_endpoint->IsObject()) {
     return false;

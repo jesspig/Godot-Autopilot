@@ -246,39 +246,28 @@ private:
 
 ServerContext *ServerContext::instance() { return g_server_context_instance; }
 
-int ServerContext::resolve_explicit_port() {
-  const char *env_port = std::getenv("GODOT_AUTOPILOT_PORT");
-  if (env_port == nullptr || *env_port == '\0') {
-    return 0;
-  }
-  const int parsed = std::atoi(env_port);
-  if (parsed <= 0 || parsed > 65535) {
-    return 0;
-  }
-  return parsed;
+bool ServerContext::legacy_transport_env_set() {
+  return std::getenv("GODOT_AUTOPILOT_PORT") != nullptr ||
+         std::getenv("GODOT_AUTOPILOT_HOST") != nullptr;
 }
 
-int ServerContext::resolve_preferred_port() {
-  const int saved_port = PluginConfig::load_port();
-  if (saved_port <= 0 || saved_port > 65535) {
-    return 0;
-  }
-  return saved_port;
-}
-
-std::string ServerContext::resolve_host() {
-  const char *env = std::getenv("GODOT_AUTOPILOT_HOST");
-  if (env && *env)
-    return std::string(env);
-  return "127.0.0.1";
+std::string ServerContext::legacy_transport_env_refusal() {
+  util::JsonValue::Object error;
+  error["code"] = "transport_env_refused";
+  error["message"] =
+      "GODOT_AUTOPILOT_PORT and GODOT_AUTOPILOT_HOST are no longer supported; "
+      "remove both variables and let the plugin select a loopback IPC endpoint";
+  error["retryable"] = false;
+  return util::JsonValue(std::move(error)).Dump();
 }
 
 ServerContext::ServerContext(CommandQueue &queue) : queue_(queue) {
-  const int explicit_port = resolve_explicit_port();
-  const int preferred_port =
-      explicit_port > 0 ? 0 : resolve_preferred_port();
-  port_ = explicit_port > 0 ? explicit_port : preferred_port;
-  host_ = resolve_host();
+  port_ = GDA_DEFAULT_PORT;
+  host_ = "127.0.0.1";
+  legacy_transport_env_refused_ = legacy_transport_env_set();
+  if (legacy_transport_env_refused_) {
+    last_error_ = legacy_transport_env_refusal();
+  }
   g_server_context_instance = this;
   LogSystem::instance().log(LogLevel::Info, LogCategory::Transport,
                             "Native control plane configured on " + host_ +
@@ -297,28 +286,21 @@ ServerContext::~ServerContext() {
   }
 }
 
-bool ServerContext::bind_transport() {
-  const int explicit_port = resolve_explicit_port();
-  const int preferred_port = resolve_preferred_port();
-  if (explicit_port > 0) {
-    port_ = explicit_port;
-    port_assignment_.port = port_;
-    port_assignment_.source = PortSource::kEnvExplicit;
-  } else if (preferred_port > 0) {
-    port_ = preferred_port;
-    port_assignment_.port = port_;
-    port_assignment_.source = PortSource::kConfigExplicit;
-  } else {
-    port_ = GDA_DEFAULT_PORT;
-    port_assignment_.port = port_;
-    port_assignment_.source = PortSource::kFirstRandom;
-  }
-  return true;
-}
-
 bool ServerContext::start() {
   std::string endpoint = host_ + ":" + std::to_string(port_);
   last_error_.clear();
+  if (legacy_transport_env_refused_) {
+    last_error_ = legacy_transport_env_refusal();
+    LogSystem::instance().log(LogLevel::Error, LogCategory::Transport,
+                              "Native control plane start rejected: " +
+                                  last_error_);
+    LogSystem::instance().log_detailed(
+        LogLevel::Error, LogCategory::Transport,
+        "Native control plane start rejected",
+        "endpoint=" + endpoint + " msg=" + last_error_);
+    monitor::error_event("server_start_failed", "server", last_error_);
+    return false;
+  }
   try {
     if (!is_loopback_host(host_)) {
       last_error_ = "refusing non-loopback listen address '" + host_ +
@@ -349,20 +331,6 @@ bool ServerContext::start() {
         monitor::error_event("server_start_failed", "server", last_error_);
         return false;
       }
-    }
-
-    if (!bind_transport()) {
-      last_error_ = "native control plane bind failed";
-      LogSystem::instance().log(LogLevel::Error, LogCategory::Transport,
-                                "Native control plane start rejected: " +
-                                    last_error_);
-      LogSystem::instance().log_detailed(
-          LogLevel::Error, LogCategory::Transport,
-          "Native control plane start rejected",
-          "endpoint=" + endpoint + " msg=" + last_error_);
-      rollback_start();
-      monitor::error_event("server_start_failed", "server", last_error_);
-      return false;
     }
 
     endpoint = host_ + ":" + std::to_string(port_);

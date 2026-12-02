@@ -157,19 +157,25 @@ describe("resolveTarget", () => {
     expect(() => resolveTarget({ project: deep }, mockCtx([]))).toThrow(/no running Godot Autopilot instance/);
   });
 
-  test("环境变量端口优先于 cwd 登记与默认", () => {
+  test("GODOT_AUTOPILOT_PORT 命中时结构化拒绝", () => {
     process.env.GODOT_AUTOPILOT_PORT = "3000";
     const ctx = mockCtx([makeEntry({ id: "c", project: process.cwd(), port: 8888 })]);
-    const t = resolveTarget({}, ctx);
-    expect(t.port).toBe(3000);
-    expect(t.source).toBe("env");
+    const err = catchUsage(() => resolveTarget({}, ctx));
+    expect(err.code).toBe(ExitCode.Usage);
+    expect(err.message).toContain("GODOT_AUTOPILOT_PORT");
+    expect(err.details).toEqual({ code: "transport_env_refused", variables: ["GODOT_AUTOPILOT_PORT", "GODOT_AUTOPILOT_HOST"] });
   });
 
-  test("环境变量不合法时静默回退", () => {
-    process.env.GODOT_AUTOPILOT_PORT = "abc";
-    const ctx = mockCtx([makeEntry({ id: "c", project: process.cwd(), port: 8888 })]);
-    const t = resolveTarget({}, ctx);
-    expect(t.port).toBe(8888);
+  test("GODOT_AUTOPILOT_HOST 命中时结构化拒绝", () => {
+    process.env.GODOT_AUTOPILOT_HOST = "127.0.0.1";
+    try {
+      const ctx = mockCtx([makeEntry({ id: "c", project: process.cwd(), port: 8888 })]);
+      const err = catchUsage(() => resolveTarget({}, ctx));
+      expect(err.code).toBe(ExitCode.Usage);
+      expect(err.message).toContain("GODOT_AUTOPILOT_HOST");
+    } finally {
+      delete process.env.GODOT_AUTOPILOT_HOST;
+    }
   });
 
   test("无显式 flag 时 cwd 登记命中", () => {
@@ -217,7 +223,6 @@ describe("resolveNativeTarget", () => {
       },
       started_at: Date.now(),
       version: "0.3.5",
-      port_source: "persisted",
     };
   }
 
