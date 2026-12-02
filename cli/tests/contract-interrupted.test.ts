@@ -2,10 +2,8 @@ import { describe, expect, test } from "bun:test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  flagMigrationMessage,
-  parseArgv,
-} from "../src/args";
+import { flagMigrationMessage } from "../src/args";
+import { parseGlobalOptions } from "../src/command-spec";
 import {
   sideEffectRisk,
   setToolSideEffects,
@@ -67,7 +65,7 @@ describe("中断契约一致性：flag 迁移", () => {
     expect(all).toContain("--all-projects");
     expect(flagMigrationMessage("--pretty")).toBeUndefined();
     try {
-      parseArgv(["stop", "--force"]);
+      parseGlobalOptions(["stop", "--force"]);
       throw new Error("expected usage error");
     } catch (error) {
       expect(error).toBeInstanceOf(CliError);

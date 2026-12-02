@@ -208,7 +208,7 @@ describe("resolveNativeTarget", () => {
 
   function writeIndex(records: unknown[]): void {
     const dir = path.join(nativeHome, ".godot-autopilot");
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(path.join(dir, "projects"), { recursive: true });
     fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({ instances: records }));
   }
 

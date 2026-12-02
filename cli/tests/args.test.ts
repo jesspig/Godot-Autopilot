@@ -1,54 +1,97 @@
 import { describe, expect, test } from "bun:test";
-import { parseArgv, usageText } from "../src/args";
+
+import {
+  extractCommandTokens,
+  parseCommandArgs,
+  parseGlobalOptions,
+  resolveCommand,
+  rootHelpText,
+} from "../src/command-spec";
 import { CliError, ExitCode } from "../src/errors";
 
-function catchUsage(argv: string[]): CliError {
+function catchUsage(fn: () => unknown): CliError {
   try {
-    parseArgv(argv);
-  } catch (e) {
-    expect(e).toBeInstanceOf(CliError);
-    return e as CliError;
+    fn();
+  } catch (error) {
+    expect(error).toBeInstanceOf(CliError);
+    return error as CliError;
   }
   throw new Error("expected a CliError but none was thrown");
 }
 
-describe("全局选项", () => {
-  test("--quiet 不再被识别，报用法错误", () => {
-    const err = catchUsage(["--quiet", "ping"]);
-    expect(err.code).toBe(ExitCode.Usage);
-    expect(err.message).toContain("unknown option: --quiet");
+function parseLikeCli(argv: string[]) {
+  const { tokens, indexes } = extractCommandTokens(argv);
+  const rest = argv.filter((_, index) => !indexes.includes(index));
+  const spec = resolveCommand(tokens);
+  if (spec === undefined) throw new Error(`unresolved command: ${tokens.join(" ")}`);
+  return parseCommandArgs(spec, rest);
+}
+
+describe("全局选项只由 command-spec 解析", () => {
+  test("--quiet 不被识别，报用法错误", () => {
+    const error = catchUsage(() => parseGlobalOptions(["--quiet", "ping"]));
+    expect(error.code).toBe(ExitCode.Usage);
+    expect(error.message).toContain("unknown option --quiet");
   });
 
   test("--force-any 被识别且 --force 仍给出迁移提示", () => {
-    const { opts } = parseArgv(["--force-any", "stop", "p1"]);
-    expect(opts.forceAny).toBe(true);
-    const err = catchUsage(["--force", "stop", "p1"]);
-    expect(err.code).toBe(ExitCode.Usage);
-    expect(err.message).toContain("--force-stop");
-    expect(err.message).toContain("renamed");
+    expect(parseGlobalOptions(["--force-any", "stop", "p1"]).options.forceAny).toBe(true);
+    const error = catchUsage(() => parseGlobalOptions(["--force", "stop", "p1"]));
+    expect(error.code).toBe(ExitCode.Usage);
+    expect(error.message).toContain("--force-stop");
+    expect(error.message).toContain("renamed");
   });
 
-  test("帮助文本不含 --quiet", () => {
-    expect(usageText()).not.toContain("--quiet");
+  test("公开帮助由 spec 生成且不含 --quiet", () => {
+    const help = rootHelpText();
+    expect(help).not.toContain("--quiet");
+    expect(help).toContain("--format <json>");
   });
 
-  test("--pretty 与 --raw 仍被识别", () => {
-    const { opts } = parseArgv(["--pretty", "--raw", "ping"]);
-    expect(opts.pretty).toBe(true);
-    expect(opts.raw).toBe(true);
+  test("--pretty/--raw/--offline/--json 均归一", () => {
+    const parsed = parseGlobalOptions(["--pretty", "--raw", "--offline", "--json", "ping"]);
+    expect(parsed.options.pretty).toBe(true);
+    expect(parsed.options.raw).toBe(true);
+    expect(parsed.options.offline).toBe(true);
+    expect(parsed.options.formatText).toBe("json");
   });
 
-  test("--offline 被识别", () => {
-    const { opts } = parseArgv(["--offline", "install", "skills"]);
-    expect(opts.offline).toBe(true);
+  test("寻址选项 --id/--port/--project 仍被识别", () => {
+    expect(parseGlobalOptions(["--id", "p1", "ping"]).options.id).toBe("p1");
+    expect(parseGlobalOptions(["--port", "9527", "ping"]).options.portText).toBe("9527");
+    expect(parseGlobalOptions(["--project", "D:/proj", "ping"]).options.project).toBe("D:/proj");
+  });
+});
+
+describe("黄金用例：全局 flag 位置、别名、重复与冲突", () => {
+  test("全局 flag 在命令前后等价", () => {
+    const before = parseLikeCli(["--pretty", "editor", "status"]);
+    const after = parseLikeCli(["editor", "status", "--pretty"]);
+    expect(before.options["--pretty"]).toBe(true);
+    expect(after.options["--pretty"]).toBe(true);
+    expect(before.optsPretty).toBeUndefined();
+    expect(before.options.pretty).toBe(true);
+    expect(after.options.pretty).toBe(true);
   });
 
-  test("寻址三选项 --id/--port/--project 仍被识别", () => {
-    const { opts } = parseArgv(["--id", "p1", "ping"]);
-    expect(opts.id).toBe("p1");
-    const withPort = parseArgv(["--port", "9527", "ping"]);
-    expect(withPort.opts.portText).toBe("9527");
-    const withProject = parseArgv(["--project", "D:/proj", "ping"]);
-    expect(withProject.opts.project).toBe("D:/proj");
+  test("命令别名解析到同一 spec 并接受全局 flag", () => {
+    const aliased = parseLikeCli(["--pretty", "projects"]);
+    expect(aliased.spec.path).toBe("project.list");
+    expect(aliased.options.pretty).toBe(true);
+  });
+
+  test("单值 flag 重复报用法错误，重复 tag 允许", () => {
+    const error = catchUsage(() => parseGlobalOptions(["--port", "1", "--port", "2", "ping"]));
+    expect(error.code).toBe(ExitCode.Usage);
+    expect(error.message).toContain("specified more than once");
+    const repeated = parseGlobalOptions(["--tag", "a", "--tag", "b", "--include", "x", "--include", "y", "ping"]);
+    expect(repeated.options.tag).toEqual(["a", "b"]);
+    expect(repeated.options.include).toEqual(["x", "y"]);
+  });
+
+  test("互斥 flag 仍由同一解析器拒绝", () => {
+    const error = catchUsage(() => parseLikeCli(["editor", "stop", "id", "--force-stop", "--wait", "5"]));
+    expect(error.code).toBe(ExitCode.Usage);
+    expect(error.message).toContain("conflicts");
   });
 });
