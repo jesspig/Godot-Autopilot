@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "util/json_value.hpp"
+#include "util/tool_outcome.hpp"
 #include "tools/base/job_wait.hpp"
 #include <core/command_queue.hpp>
 #include <core/observability/log_persist.hpp>
@@ -239,26 +240,19 @@ inline ToolVerdict verdict_of(const godot_autopilot::util::JsonValue &result) {
           ? string_field(*structured, "code")
           : std::string();
   if (result.Find("error") != nullptr) {
-    verdict.ok = false;
     const std::string top_code = string_field(result, "code");
     verdict.error_code = !top_code.empty()
                              ? top_code
                              : (!structured_code.empty() ? structured_code
                                                          : std::string("error"));
-    return verdict;
-  }
-  if (!structured_code.empty()) {
-    verdict.ok = false;
+  } else if (!structured_code.empty()) {
     verdict.error_code = structured_code;
-    return verdict;
-  }
-  if (bool_field(result, "runtime_error")) {
-    verdict.ok = false;
+  } else if (bool_field(result, "runtime_error")) {
     verdict.error_code = "runtime_error";
   }
+  verdict.ok = !godot_autopilot::util::is_error(result);
   return verdict;
 }
-
 inline std::string truncated_text(const std::string &text, std::size_t max) {
   if (text.size() <= max) {
     return text;

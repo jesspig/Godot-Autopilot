@@ -9,6 +9,7 @@
 
 #include "core/control/catalog_service.hpp"
 #include "util/json_value.hpp"
+#include "util/tool_outcome.hpp"
 
 namespace godot_autopilot {
 class CommandQueue;
@@ -42,12 +43,7 @@ inline std::map<std::string, std::string> param_types_of(const ToolDescription &
 }
 
 inline bool tool_invocation_failed(const godot_autopilot::util::JsonValue &result) {
-  const godot_autopilot::util::JsonValue *error = result.Find("error");
-  if (error != nullptr && !error->IsNull()) {
-    return true;
-  }
-  const godot_autopilot::util::JsonValue *ok = result.Find("ok");
-  return ok != nullptr && ok->IsBool() && !ok->GetBool();
+  return godot_autopilot::util::is_error(result);
 }
 
 class ToolInvoker {

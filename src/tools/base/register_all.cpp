@@ -887,7 +887,7 @@ ToolSurfaceMode resolve_tool_surface() {
 }
 
 bool tool_result_is_error(const godot_autopilot::util::JsonValue &result) {
-    return !spec_detail::verdict_of(result).ok;
+    return godot_autopilot::util::is_error(result);
 }
 
 void refresh_dynamic_tools() {
