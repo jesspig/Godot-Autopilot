@@ -16,6 +16,7 @@
 #include "core/transport/ipc_framing.hpp"
 #include "core/transport/ipc_transport.hpp"
 #include "support/gcp_dispatcher_fixture.hpp"
+#include "util/json_value.hpp"
 
 namespace {
 
@@ -75,6 +76,108 @@ TEST(GcpIpcContractTest, LengthPrefixCarriesGcpEnvelopeRoundTrip) {
   EXPECT_EQ(*response.request_id, "ipc-1");
   EXPECT_EQ(response.status, gcp::Status::ok);
   EXPECT_TRUE(gcp::validate_envelope(response).empty());
+}
+
+TEST(GcpIpcContractTest, SharedFixturesCoverBothSidesOfTheContract) {
+  const std::string call_text = read_contract_fixture("call_start.json");
+  const std::string ok_text = read_contract_fixture("result_ok.json");
+  const std::string error_text = read_contract_fixture("result_error.json");
+  const std::string catalog_text = read_contract_fixture("catalog_entry.json");
+  const std::string codes_text = read_contract_fixture("error_codes.json");
+  const std::string protocol_text = read_contract_fixture("protocol.json");
+  const std::string auth_text = read_contract_fixture("auth_request.json");
+  const std::string auth_ok_text = read_contract_fixture("auth_response.json");
+  const std::string auth_reject_text = read_contract_fixture("auth_reject.json");
+  ASSERT_FALSE(call_text.empty());
+  ASSERT_FALSE(ok_text.empty());
+  ASSERT_FALSE(error_text.empty());
+  ASSERT_FALSE(catalog_text.empty());
+  ASSERT_FALSE(codes_text.empty());
+  ASSERT_FALSE(protocol_text.empty());
+  ASSERT_FALSE(auth_text.empty());
+  ASSERT_FALSE(auth_ok_text.empty());
+  ASSERT_FALSE(auth_reject_text.empty());
+
+  const godot_autopilot::util::JsonValue call = godot_autopilot::util::JsonValue::Parse(call_text);
+  const godot_autopilot::util::JsonValue ok = godot_autopilot::util::JsonValue::Parse(ok_text);
+  const godot_autopilot::util::JsonValue failed = godot_autopilot::util::JsonValue::Parse(error_text);
+  const godot_autopilot::util::JsonValue catalog = godot_autopilot::util::JsonValue::Parse(catalog_text);
+  const godot_autopilot::util::JsonValue codes = godot_autopilot::util::JsonValue::Parse(codes_text);
+  const godot_autopilot::util::JsonValue protocol = godot_autopilot::util::JsonValue::Parse(protocol_text);
+  const godot_autopilot::util::JsonValue auth = godot_autopilot::util::JsonValue::Parse(auth_text);
+  const godot_autopilot::util::JsonValue auth_ok = godot_autopilot::util::JsonValue::Parse(auth_ok_text);
+  const godot_autopilot::util::JsonValue auth_reject = godot_autopilot::util::JsonValue::Parse(auth_reject_text);
+
+  ASSERT_TRUE(call.IsObject());
+  ASSERT_TRUE(ok.IsObject());
+  ASSERT_TRUE(failed.IsObject());
+  ASSERT_TRUE(catalog.IsObject());
+  ASSERT_TRUE(codes.IsObject());
+  ASSERT_TRUE(protocol.IsObject());
+  ASSERT_TRUE(auth.IsObject());
+  ASSERT_TRUE(auth_ok.IsObject());
+  ASSERT_TRUE(auth_reject.IsObject());
+
+  const godot_autopilot::util::JsonValue *call_id = call.Find("id");
+  const godot_autopilot::util::JsonValue *instance = call.Find("instance_id");
+  const godot_autopilot::util::JsonValue *ok_request = ok.Find("request_id");
+  const godot_autopilot::util::JsonValue *ok_instance = ok.Find("instance_id");
+  ASSERT_NE(call_id, nullptr);
+  ASSERT_NE(instance, nullptr);
+  ASSERT_NE(ok_request, nullptr);
+  ASSERT_NE(ok_instance, nullptr);
+  ASSERT_TRUE(call_id->IsString());
+  ASSERT_TRUE(instance->IsString());
+  ASSERT_TRUE(ok_request->IsString());
+  ASSERT_TRUE(ok_instance->IsString());
+  EXPECT_EQ(ok_request->GetString(), call_id->GetString());
+  EXPECT_EQ(ok_instance->GetString(), instance->GetString());
+  const godot_autopilot::util::JsonValue *call_version = call.Find("v");
+  const godot_autopilot::util::JsonValue *ok_version = ok.Find("v");
+  ASSERT_NE(call_version, nullptr);
+  ASSERT_NE(ok_version, nullptr);
+  EXPECT_EQ(call_version->GetInt(), ok_version->GetInt());
+
+  const godot_autopilot::util::JsonValue *error_code = failed.Find("error");
+  ASSERT_NE(error_code, nullptr);
+  ASSERT_TRUE(error_code->IsInt());
+  const std::string code_key = std::to_string(error_code->GetInt());
+  const godot_autopilot::util::JsonValue *exit_code = codes.Find(code_key);
+  ASSERT_NE(exit_code, nullptr);
+  EXPECT_TRUE(exit_code->IsInt());
+  const godot_autopilot::util::JsonValue *protocol_errors = protocol.Find("error_codes");
+  ASSERT_NE(protocol_errors, nullptr);
+  const godot_autopilot::util::JsonValue *confirmation = protocol_errors->Find("confirmation_required");
+  ASSERT_NE(confirmation, nullptr);
+  EXPECT_EQ(confirmation->GetInt(), error_code->GetInt());
+
+  const godot_autopilot::util::JsonValue *catalog_name = catalog.Find("name");
+  ASSERT_NE(catalog_name, nullptr);
+  EXPECT_TRUE(catalog_name->IsString());
+  EXPECT_FALSE(catalog_name->GetString().empty());
+  const godot_autopilot::util::JsonValue *auth_params = auth.Find("params");
+  ASSERT_NE(auth_params, nullptr);
+  EXPECT_TRUE(auth_params->IsObject());
+  EXPECT_NE(auth_params->Find("gda_token"), nullptr);
+  const godot_autopilot::util::JsonValue *auth_ok_status = auth_ok.Find("status");
+  const godot_autopilot::util::JsonValue *auth_reject_status = auth_reject.Find("status");
+  ASSERT_NE(auth_ok_status, nullptr);
+  ASSERT_NE(auth_reject_status, nullptr);
+  EXPECT_EQ(auth_ok_status->GetString(), "ok");
+  EXPECT_EQ(auth_reject_status->GetString(), "error");
+
+  gcp::GcpEnvelope request;
+  std::string decode_error;
+  ASSERT_TRUE(control::GcpDispatcher::decode(call_text, request, decode_error)) << decode_error;
+  EXPECT_EQ(request.method, "call.start");
+  EXPECT_EQ(request.id, call_id->GetString());
+  control::ControlService service;
+  control::fixture::RecordingSink sink;
+  control::GcpDispatcher dispatcher(service, instance->GetString(), &sink);
+  const control::DispatchResult result = dispatcher.handle_frame(1, call_text);
+  EXPECT_EQ(result.status, gcp::Status::ok);
+  EXPECT_EQ(result.request_id, call_id->GetString());
+  EXPECT_EQ(sink.call_count(), 1u);
 }
 
 TEST(GcpIpcContractTest, IpcBudgetsAndFrameLimitsArePreserved) {

@@ -24,6 +24,7 @@ function loadFixture(name: string): Record<string, unknown> {
   return JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, name), "utf8")) as Record<string, unknown>;
 }
 const CATALOG_ENTRY = loadFixture("catalog_entry.json");
+const RESULT_OK_FIXTURE = loadFixture("result_ok.json");
 
 function gcpParams(params: unknown): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -50,18 +51,15 @@ function gcpResponse(
   errorCode = 0,
   errorMessage = "",
 ): Record<string, unknown> {
-  const response: Record<string, unknown> = {
-    v: 1,
-    kind: "response",
-    id: "r-" + String(message.id),
-    request_id: message.id,
-    instance_id: message.instance_id ?? "",
-    method: message.method ?? "",
-    status,
-    error: errorCode,
-    error_message: errorMessage,
-    params: business === undefined ? [] : [{ key: "result", value: JSON.stringify(business) }],
-  };
+  const response: Record<string, unknown> = { ...RESULT_OK_FIXTURE };
+  response.id = "r-" + String(message.id);
+  response.request_id = message.id;
+  response.instance_id = message.instance_id ?? "";
+  response.method = message.method ?? "";
+  response.status = status;
+  response.error = errorCode;
+  response.error_message = errorMessage;
+  response.params = business === undefined ? [] : [{ key: "result", value: JSON.stringify(business) }];
   return response;
 }
 
