@@ -539,6 +539,10 @@ void IpcTransport::set_line_handler(LineHandler handler) {
   line_handler_ = std::move(handler);
 }
 
+void IpcTransport::set_connection_close_handler(ConnectionCloseHandler handler) {
+  close_handler_ = std::move(handler);
+}
+
 void IpcTransport::queue_line(std::uint64_t connection_id, std::string text) {
   if (text.empty()) {
     return;
@@ -858,10 +862,15 @@ void IpcTransport::flush_writes() {
 }
 
 void IpcTransport::close_connection(Connection &connection) {
+  const bool was_open = connection.handle != kInvalidSocket;
+  const std::uint64_t connection_id = connection.id;
   close_socket(connection.handle);
   connection.handle = kInvalidSocket;
   connection.write_buffer.clear();
   connection.write_buffer.shrink_to_fit();
+  if (was_open && close_handler_) {
+    close_handler_(connection_id);
+  }
 }
 
 void IpcTransport::close_all() {

@@ -11,6 +11,7 @@
 
 #include "core/control/catalog_service.hpp"
 #include "core/control/control_service.hpp"
+#include "core/control/request_ledger.hpp"
 #include "core/control/gcp_dispatcher.hpp"
 #include "core/control/gcp_tool_arguments.hpp"
 #include "core/control/invocation_service.hpp"
@@ -628,5 +629,67 @@ TEST(GcpDispatcherTest, ExportBlocksCallStartBeforeChallenge) {
   EXPECT_TRUE(response.confirmation.param_digest.empty());
   EXPECT_FALSE(service.confirmation().has_pending("call-1"));
   EXPECT_EQ(sink.call_count(), 0u);
+}
+TEST(RequestLedgerTest, DispatchCapacityReclaimedByDisconnect) {
+  RequestLedger ledger;
+  const LedgerOwner owner{55, "inst-1", 1};
+  for (std::size_t index = 0; index < RequestLedger::kRequestLimit; ++index) {
+    ASSERT_TRUE(ledger.register_inflight(
+        owner, "req-" + std::to_string(index), 1000));
+  }
+  EXPECT_FALSE(ledger.register_inflight(owner, "overflow", 1000));
+  ledger.close_connection(55);
+  EXPECT_TRUE(ledger.register_inflight(owner, "after-disconnect", 1000));
+  EXPECT_EQ(ledger.inflight_count(owner), 1u);
+}
+
+TEST(GcpDispatcherTest, CloseConnectionDropsSubscriptionAndRequiresResubscribe) {
+  ControlService service;
+  GcpDispatcher dispatcher(service, "inst-1");
+  ASSERT_TRUE(dispatcher.publish_event("task.updated", "first", 41));
+  bool ok = false;
+  const DispatchResult subscribed = dispatcher.handle_frame(
+      41, fixture::make_request_json("events.subscribe", "sub-a", "inst-1",
+                                     {{"cursor", "0"},
+                                      {"event_type", "task.updated"}}));
+  const gcp::GcpEnvelope response =
+      fixture::parse_response(subscribed.response_text, ok);
+  ASSERT_TRUE(ok);
+  ASSERT_EQ(response.status, gcp::Status::ok);
+  const std::string *body = gcp::find_param(response.params, "result");
+  ASSERT_NE(body, nullptr);
+  const std::size_t marker = body->find("sub-");
+  ASSERT_NE(marker, std::string::npos);
+  const std::string id = body->substr(
+      marker, body->find('"', marker) == std::string::npos
+                  ? std::string::npos
+                  : body->find('"', marker) - marker);
+  EXPECT_EQ(service.events().pending_for(id), 1u);
+
+  dispatcher.close_connection(41);
+  EXPECT_EQ(service.events().pending_for(id), 0u);
+  const DispatchResult stale = dispatcher.handle_frame(
+      41, fixture::make_request_json(
+              "events.resume", "resume-a", "inst-1",
+              {{"subscription_id", id}, {"limit", "10"}}));
+  const gcp::GcpEnvelope stale_response =
+      fixture::parse_response(stale.response_text, ok);
+  ASSERT_TRUE(ok);
+  const std::string *stale_body =
+      gcp::find_param(stale_response.params, "result");
+  ASSERT_NE(stale_body, nullptr);
+  EXPECT_NE(stale_body->find("\"delivered\":0"), std::string::npos);
+
+  const DispatchResult again = dispatcher.handle_frame(
+      42, fixture::make_request_json("events.subscribe", "sub-b", "inst-1",
+                                     {{"cursor", "0"}}));
+  const gcp::GcpEnvelope again_response =
+      fixture::parse_response(again.response_text, ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(again_response.status, gcp::Status::ok);
+  const std::string *again_body =
+      gcp::find_param(again_response.params, "result");
+  ASSERT_NE(again_body, nullptr);
+  EXPECT_NE(again_body->find("sub-"), std::string::npos);
 }
 

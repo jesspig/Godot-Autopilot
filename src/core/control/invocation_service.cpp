@@ -57,7 +57,8 @@ bool CatalogRiskProbe::high_risk(const std::string &tool) const {
   return entry.has_value() && entry->high_risk;
 }
 
-InvocationService::InvocationService(InvocationDeps deps) : deps_(deps) {}
+InvocationService::InvocationService(InvocationDeps deps)
+    : deps_(deps), ledger_(deps.ledger) {}
 
 void InvocationService::set_clock(Clock *clock) { deps_.clock = clock; }
 
@@ -79,6 +80,14 @@ void InvocationService::set_desensitize(bool enabled) {
   deps_.desensitize = enabled;
 }
 
+void InvocationService::set_ledger(RequestLedger *ledger) {
+  ledger_ = ledger;
+}
+
+RequestLedger &InvocationService::ledger() {
+  return ledger_ == nullptr ? owned_ledger_ : *ledger_;
+}
+
 std::int64_t InvocationService::now_ms() const {
   return deps_.clock == nullptr ? 0 : deps_.clock->now_ms();
 }
@@ -92,27 +101,17 @@ std::string InvocationService::resolve_tool(const std::string &tool) const {
 }
 
 std::int64_t InvocationService::record_error(const std::string &request_id) {
-  std::int64_t &counter = errors_[request_id];
-  ++counter;
-  return counter;
+  return ledger().record_error(LedgerOwner(), request_id);
 }
 
 std::int64_t InvocationService::consume_new_errors(
     const std::string &request_id) {
-  std::int64_t total = errors_[""];
-  errors_[""] = 0;
-  if (!request_id.empty()) {
-    const std::map<std::string, std::int64_t>::iterator found =
-        errors_.find(request_id);
-    if (found != errors_.end()) {
-      total += found->second;
-      errors_.erase(found);
-    }
-  }
-  return total;
+  return ledger().consume_new_errors(LedgerOwner(), request_id);
 }
 
-void InvocationService::clear_errors() { errors_.clear(); }
+void InvocationService::clear_errors() {
+  ledger().clear_errors(LedgerOwner());
+}
 
 InvocationResult InvocationService::reject(const std::string &request_id,
                                            gcp::ErrorCode code,

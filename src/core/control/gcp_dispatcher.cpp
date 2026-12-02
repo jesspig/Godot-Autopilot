@@ -469,6 +469,12 @@ DispatchResult GcpDispatcher::fail(const gcp::GcpEnvelope &request,
   return result;
 }
 
+LedgerOwner GcpDispatcher::ledger_owner(
+    std::uint64_t connection_id, const gcp::GcpEnvelope &request) const {
+  return LedgerOwner{connection_id, request.instance_id,
+                     param_int(request.params, "generation", 0)};
+}
+
 DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
                                                const gcp::GcpEnvelope &request) {
   const std::int64_t prune_now = wall_clock_ms();
@@ -495,10 +501,17 @@ DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
     }
     originals_.erase(victim);
   }
-  if (completed_.find(request.id) != completed_.end()) {
+  const LedgerOwner owner = ledger_owner(connection_id, request);
+  if (service_.ledger().was_written_any(request.id, wall_clock_ms())) {
     return fail(request, gcp::ErrorCode::result_unknown,
                 "request already written; result unknown",
                 DispatchState::duplicate_rejected);
+  }
+  if (!service_.ledger().register_inflight(owner, request.id,
+                                           wall_clock_ms())) {
+    return fail(request, gcp::ErrorCode::backpressure_exceeded,
+                "request ledger capacity reached",
+                DispatchState::validation_failed);
   }
   if (request.v != gcp::kEnvelopeVersion) {
     return fail(request, gcp::ErrorCode::unsupported_version,
@@ -617,6 +630,7 @@ DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
     invocation.traceparent = request.trace.traceparent;
     invocation.deadline_ms = request.deadline_ms;
     invocation.deferred = false;
+    invocation.connection_id = connection_id;
     if (invocation.tool.empty()) {
       return fail(request, gcp::ErrorCode::result_unknown, "tool is required",
                   DispatchState::validation_failed);
@@ -747,8 +761,13 @@ DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
     }
     const std::string type =
         string_param(request.params, "event_type", std::string("all"));
-    const std::string id =
-        service_.events().subscribe(request.instance_id, type, cursor);
+    const std::string id = service_.events().subscribe(
+        request.instance_id, type, cursor, ledger_owner(connection_id, request));
+    if (id.empty()) {
+      return fail(request, gcp::ErrorCode::backpressure_exceeded,
+                  "subscription limit reached",
+                  DispatchState::validation_failed);
+    }
     JsonValue result(JsonValue::object_tag);
     result["subscription_id"] = JsonValue(id);
     return complete(request, gcp::Status::ok, result.Dump());
@@ -831,7 +850,8 @@ DispatchResult GcpDispatcher::handle_frame(std::uint64_t connection_id,
                                  "malformed JSON text",
                                  DispatchState::decode_failed);
     result.connection_id = connection_id;
-    completed_.insert("decode-error");
+    service_.ledger().mark_written(LedgerOwner{connection_id, std::string(), 0},
+                                   "decode-error", wall_clock_ms());
     return result;
   }
   return handle_frame(connection_id, doc);
@@ -854,14 +874,17 @@ DispatchResult GcpDispatcher::handle_frame(
         request, gcp::ErrorCode::result_unknown, error,
         DispatchState::decode_failed);
     result.connection_id = connection_id;
-    completed_.insert(request.id.empty() ? std::string("decode-error")
-                                         : request.id);
+    service_.ledger().mark_written(
+        ledger_owner(connection_id, request),
+        request.id.empty() ? std::string("decode-error") : request.id,
+        wall_clock_ms());
     return result;
   }
   DispatchResult result = dispatch_request(connection_id, request);
   result.connection_id = connection_id;
   if (!result.response_text.empty()) {
-    completed_.insert(request.id);
+    service_.ledger().complete(ledger_owner(connection_id, request), request.id,
+                               wall_clock_ms());
   }
   return result;
 }
@@ -907,22 +930,30 @@ std::vector<OutboxEntry> GcpDispatcher::drain_events() {
 }
 
 void GcpDispatcher::mark_written(const std::string &request_id) {
-  if (!request_id.empty()) {
-    completed_.insert(request_id);
-  }
+  service_.ledger().mark_written(LedgerOwner(), request_id, wall_clock_ms());
 }
 
 bool GcpDispatcher::was_written(const std::string &request_id) const {
-  return completed_.find(request_id) != completed_.end();
+  return service_.ledger().was_written_any(request_id, wall_clock_ms());
 }
 
-std::size_t GcpDispatcher::completed_count() const { return completed_.size(); }
+std::size_t GcpDispatcher::completed_count() const {
+  return service_.ledger().written_count_any();
+}
 
 DispatchState GcpDispatcher::state() const { return state_; }
 
+void GcpDispatcher::close_connection(std::uint64_t connection_id) {
+  service_.ledger().close_connection(connection_id);
+  for (std::vector<OutboxEntry>::iterator it = outbox_.begin();
+       it != outbox_.end();) {
+    it = it->connection_id == connection_id ? outbox_.erase(it) : it + 1;
+  }
+}
+
 void GcpDispatcher::reset() {
   originals_.clear();
-  completed_.clear();
+  service_.ledger().clear();
   outbox_.clear();
   state_ = DispatchState::idle;
 }
