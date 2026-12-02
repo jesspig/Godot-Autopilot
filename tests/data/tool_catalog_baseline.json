@@ -4,9 +4,9 @@
     "domains": "src/tools/domains/*/*_tools.hpp",
     "register_all": "src/tools/base/register_all.cpp"
   },
-  "catalog_total": 253,
+  "catalog_total": 251,
   "domain_total": 247,
-  "meta_total": 5,
+  "meta_total": 3,
   "system_total": 1,
   "domain_count": 36,
   "by_domain": {
@@ -64,7 +64,7 @@
     "Group": 1,
     "Resources": 18,
     "Input": 10,
-    "System": 5,
+    "System": 3,
     "Monitor": 1,
     "Navigation": 14,
     "OS": 11,
@@ -109,13 +109,13 @@
     "Theme": 3
   },
   "by_side_effect": {
-    "None": 151,
+    "None": 150,
     "WritesScene": 29,
     "Destructive": 7,
     "ModifiesWindow": 20,
     "WritesFile": 16,
     "WritesConfig": 8,
-    "CodeExecute": 6,
+    "CodeExecute": 5,
     "ShowsAlert": 4,
     "Process": 5,
     "GameRuntime": 7
@@ -920,27 +920,27 @@
     {
       "name": "get_debug_custom_monitor",
       "canonical": "get_debug_info",
-      "action": "custom"
+      "action": ""
     },
     {
       "name": "get_debug_custom_monitor_names",
       "canonical": "get_debug_info",
-      "action": "custom"
+      "action": ""
     },
     {
       "name": "get_debug_memory_usage",
       "canonical": "get_debug_info",
-      "action": "memory"
+      "action": ""
     },
     {
       "name": "get_debug_monitor",
       "canonical": "get_debug_info",
-      "action": "monitors"
+      "action": ""
     },
     {
       "name": "get_debug_monitor_catalog",
       "canonical": "get_debug_info",
-      "action": "catalog"
+      "action": ""
     },
     {
       "name": "get_debug_monitors",
@@ -950,12 +950,12 @@
     {
       "name": "get_debug_node_count",
       "canonical": "get_debug_info",
-      "action": "node"
+      "action": ""
     },
     {
       "name": "get_debug_object_count",
       "canonical": "get_debug_info",
-      "action": "object"
+      "action": ""
     },
     {
       "name": "get_debugger_errors",
@@ -2088,7 +2088,7 @@
       "action": "write"
     }
   ],
-  "schema_non_empty": 236,
+  "schema_non_empty": 234,
   "schema_empty": 17,
   "tool_names": [
     "analyze_project",
@@ -2341,8 +2341,6 @@
     "system_status",
     "search_tools",
     "get_tool_detail",
-    "call_tool",
-    "batch_execute",
     "code_execute"
   ],
   "tools": [
@@ -2571,10 +2569,10 @@
       "flags": [
         "kCaptureImage"
       ],
-      "param_count": 16,
+      "param_count": 17,
       "has_action_schema": false,
       "source": "src/tools/domains/capture/capture_tools.hpp",
-      "line": 178
+      "line": 180
     },
     {
       "name": "review_scene_visually",
@@ -2584,10 +2582,10 @@
       "flags": [
         "kNone"
       ],
-      "param_count": 13,
+      "param_count": 14,
       "has_action_schema": false,
       "source": "src/tools/domains/capture/capture_tools.hpp",
-      "line": 188
+      "line": 190
     },
     {
       "name": "get_project_settings",
@@ -2977,7 +2975,7 @@
       "param_count": 0,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 211
+      "line": 215
     },
     {
       "name": "get_editor_ui",
@@ -2990,7 +2988,7 @@
       "param_count": 13,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 231
+      "line": 235
     },
     {
       "name": "get_editor_files",
@@ -3003,7 +3001,7 @@
       "param_count": 4,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 262
+      "line": 266
     },
     {
       "name": "editor_scene_control",
@@ -3013,10 +3011,10 @@
       "flags": [
         "kMutating"
       ],
-      "param_count": 7,
+      "param_count": 9,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 288
+      "line": 292
     },
     {
       "name": "save_editor_scene",
@@ -3026,10 +3024,10 @@
       "flags": [
         "kMutating"
       ],
-      "param_count": 3,
+      "param_count": 5,
       "has_action_schema": false,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 330
+      "line": 334
     },
     {
       "name": "editor_selection_set",
@@ -3042,7 +3040,7 @@
       "param_count": 5,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 352
+      "line": 356
     },
     {
       "name": "editor_undo",
@@ -3056,7 +3054,7 @@
       "param_count": 6,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 374
+      "line": 378
     },
     {
       "name": "script_editor",
@@ -3069,7 +3067,7 @@
       "param_count": 4,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 406
+      "line": 410
     },
     {
       "name": "editor_session",
@@ -3082,7 +3080,7 @@
       "param_count": 1,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 417
+      "line": 421
     },
     {
       "name": "editor_inspect",
@@ -3095,7 +3093,7 @@
       "param_count": 4,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 428
+      "line": 432
     },
     {
       "name": "editor_files",
@@ -3108,7 +3106,7 @@
       "param_count": 1,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 452
+      "line": 456
     },
     {
       "name": "editor_info",
@@ -3121,7 +3119,7 @@
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 464
+      "line": 468
     },
     {
       "name": "editor_ui_action",
@@ -3136,7 +3134,7 @@
       "param_count": 8,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 475
+      "line": 479
     },
     {
       "name": "editor_config",
@@ -3149,7 +3147,7 @@
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 503
+      "line": 507
     },
     {
       "name": "build_csharp_assembly",
@@ -3162,7 +3160,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 524
+      "line": 528
     },
     {
       "name": "dotnet_environment",
@@ -3175,7 +3173,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/editor/editor_tools.hpp",
-      "line": 529
+      "line": 533
     },
     {
       "name": "get_game_state",
@@ -3185,10 +3183,10 @@
       "flags": [
         "kLongBlocking"
       ],
-      "param_count": 5,
+      "param_count": 6,
       "has_action_schema": true,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 182
+      "line": 189
     },
     {
       "name": "get_game_ui",
@@ -3198,10 +3196,10 @@
       "flags": [
         "kNone"
       ],
-      "param_count": 6,
+      "param_count": 7,
       "has_action_schema": true,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 209
+      "line": 216
     },
     {
       "name": "get_game_evidence",
@@ -3211,10 +3209,10 @@
       "flags": [
         "kNone"
       ],
-      "param_count": 19,
+      "param_count": 20,
       "has_action_schema": true,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 224
+      "line": 231
     },
     {
       "name": "game_script",
@@ -3224,10 +3222,10 @@
       "flags": [
         "kMutating"
       ],
-      "param_count": 14,
+      "param_count": 15,
       "has_action_schema": true,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 251
+      "line": 258
     },
     {
       "name": "game_input",
@@ -3237,10 +3235,10 @@
       "flags": [
         "kMutating"
       ],
-      "param_count": 19,
+      "param_count": 20,
       "has_action_schema": true,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 273
+      "line": 280
     },
     {
       "name": "click_game_ui_element",
@@ -3250,10 +3248,10 @@
       "flags": [
         "kMutating"
       ],
-      "param_count": 9,
+      "param_count": 10,
       "has_action_schema": false,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 301
+      "line": 308
     },
     {
       "name": "reload_game_scripts",
@@ -3263,10 +3261,10 @@
       "flags": [
         "kMutating"
       ],
-      "param_count": 1,
+      "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 306
+      "line": 313
     },
     {
       "name": "set_game_locale",
@@ -3279,7 +3277,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 311
+      "line": 318
     },
     {
       "name": "get_game_localization",
@@ -3292,7 +3290,7 @@
       "param_count": 1,
       "has_action_schema": true,
       "source": "src/tools/domains/game/game_tools.hpp",
-      "line": 316
+      "line": 323
     },
     {
       "name": "create_gridmap",
@@ -3624,9 +3622,9 @@
       "name": "game_monitor",
       "category": "Monitor",
       "domain": "Monitor",
-      "side_effect": "None",
+      "side_effect": "WritesFile",
       "flags": [
-        "kObserve"
+        "kMutating"
       ],
       "param_count": 2,
       "has_action_schema": true,
@@ -3826,7 +3824,7 @@
       "param_count": 5,
       "has_action_schema": true,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 143
+      "line": 145
     },
     {
       "name": "os_environment",
@@ -3839,7 +3837,7 @@
       "param_count": 2,
       "has_action_schema": true,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 167
+      "line": 169
     },
     {
       "name": "os_time",
@@ -3852,7 +3850,7 @@
       "param_count": 1,
       "has_action_schema": true,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 187
+      "line": 189
     },
     {
       "name": "os_system_info",
@@ -3865,33 +3863,33 @@
       "param_count": 0,
       "has_action_schema": true,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 206
+      "line": 208
     },
     {
       "name": "get_os_unique_id",
       "category": "OS",
       "domain": "OS",
-      "side_effect": "Process",
+      "side_effect": "None",
       "flags": [
         "kNone"
       ],
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 231
+      "line": 233
     },
     {
       "name": "get_os_user_data_dir",
       "category": "OS",
       "domain": "OS",
-      "side_effect": "Process",
+      "side_effect": "None",
       "flags": [
         "kNone"
       ],
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 236
+      "line": 238
     },
     {
       "name": "os_file_text",
@@ -3904,7 +3902,7 @@
       "param_count": 6,
       "has_action_schema": true,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 243
+      "line": 245
     },
     {
       "name": "os_file_write",
@@ -3914,10 +3912,10 @@
       "flags": [
         "kMutating"
       ],
-      "param_count": 4,
+      "param_count": 6,
       "has_action_schema": true,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 262
+      "line": 264
     },
     {
       "name": "os_file_manager",
@@ -3930,7 +3928,7 @@
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 286
+      "line": 288
     },
     {
       "name": "create_csharp_script",
@@ -3943,7 +3941,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 303
+      "line": 305
     },
     {
       "name": "open_os_path",
@@ -3956,7 +3954,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 308
+      "line": 310
     },
     {
       "name": "show_os_alert",
@@ -3969,7 +3967,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/os/os_tools.hpp",
-      "line": 313
+      "line": 315
     },
     {
       "name": "get_physics_2d_space_direct_state",
@@ -4667,7 +4665,7 @@
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 309
+      "line": 310
     },
     {
       "name": "render_instance",
@@ -4677,10 +4675,10 @@
       "flags": [
         "kNone"
       ],
-      "param_count": 15,
+      "param_count": 16,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 334
+      "line": 335
     },
     {
       "name": "render_viewport",
@@ -4693,7 +4691,7 @@
       "param_count": 9,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 353
+      "line": 354
     },
     {
       "name": "render_camera",
@@ -4706,7 +4704,7 @@
       "param_count": 15,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 373
+      "line": 374
     },
     {
       "name": "render_canvas_item",
@@ -4719,7 +4717,7 @@
       "param_count": 21,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 395
+      "line": 396
     },
     {
       "name": "render_light",
@@ -4732,7 +4730,7 @@
       "param_count": 5,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 424
+      "line": 425
     },
     {
       "name": "render_particles",
@@ -4745,7 +4743,7 @@
       "param_count": 9,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 441
+      "line": 442
     },
     {
       "name": "render_material",
@@ -4758,7 +4756,7 @@
       "param_count": 4,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 466
+      "line": 467
     },
     {
       "name": "render_shader",
@@ -4771,7 +4769,7 @@
       "param_count": 5,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 483
+      "line": 484
     },
     {
       "name": "render_sky",
@@ -4784,7 +4782,7 @@
       "param_count": 2,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 501
+      "line": 502
     },
     {
       "name": "render_fog_volume",
@@ -4797,7 +4795,7 @@
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 517
+      "line": 518
     },
     {
       "name": "render_decal",
@@ -4810,7 +4808,7 @@
       "param_count": 0,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 535
+      "line": 536
     },
     {
       "name": "render_reflection_probe",
@@ -4823,7 +4821,7 @@
       "param_count": 0,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 548
+      "line": 549
     },
     {
       "name": "render_mesh",
@@ -4836,7 +4834,7 @@
       "param_count": 5,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 563
+      "line": 564
     },
     {
       "name": "render_texture",
@@ -4849,7 +4847,7 @@
       "param_count": 1,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 582
+      "line": 583
     },
     {
       "name": "render_inspect",
@@ -4862,7 +4860,7 @@
       "param_count": 7,
       "has_action_schema": true,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 596
+      "line": 597
     },
     {
       "name": "free_render_rid",
@@ -4875,7 +4873,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 609
+      "line": 610
     },
     {
       "name": "create_render_scenario",
@@ -4888,7 +4886,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 618
+      "line": 619
     },
     {
       "name": "set_render_scenario_environment",
@@ -4901,7 +4899,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 626
+      "line": 627
     },
     {
       "name": "get_render_canvas_item_rid",
@@ -4914,7 +4912,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 634
+      "line": 635
     },
     {
       "name": "find_render_node_from_rid",
@@ -4927,7 +4925,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 642
+      "line": 643
     },
     {
       "name": "create_render_material",
@@ -4940,7 +4938,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 650
+      "line": 651
     },
     {
       "name": "create_render_shader",
@@ -4953,7 +4951,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 655
+      "line": 656
     },
     {
       "name": "create_render_sky",
@@ -4966,7 +4964,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 660
+      "line": 661
     },
     {
       "name": "create_render_reflection_probe",
@@ -4979,7 +4977,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 665
+      "line": 666
     },
     {
       "name": "create_render_decal",
@@ -4992,7 +4990,7 @@
       "param_count": 0,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 670
+      "line": 671
     },
     {
       "name": "restart_particles",
@@ -5005,7 +5003,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 675
+      "line": 676
     },
     {
       "name": "set_particles_params",
@@ -5018,7 +5016,7 @@
       "param_count": 7,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 680
+      "line": 681
     },
     {
       "name": "get_particles_state",
@@ -5031,7 +5029,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/render/render_tools.hpp",
-      "line": 685
+      "line": 686
     },
     {
       "name": "resource_load",
@@ -5044,7 +5042,7 @@
       "param_count": 4,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 283
+      "line": 287
     },
     {
       "name": "resource_query",
@@ -5057,7 +5055,7 @@
       "param_count": 10,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 307
+      "line": 311
     },
     {
       "name": "resource_create",
@@ -5070,7 +5068,7 @@
       "param_count": 11,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 340
+      "line": 344
     },
     {
       "name": "resource_mesh",
@@ -5083,20 +5081,20 @@
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 365
+      "line": 369
     },
     {
       "name": "resource_property",
       "category": "Resources",
       "domain": "Resources",
-      "side_effect": "None",
+      "side_effect": "WritesFile",
       "flags": [
-        "kNone"
+        "kMutating"
       ],
       "param_count": 7,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 379
+      "line": 383
     },
     {
       "name": "resource_file",
@@ -5106,10 +5104,10 @@
       "flags": [
         "kMutating"
       ],
-      "param_count": 5,
+      "param_count": 7,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 395
+      "line": 399
     },
     {
       "name": "resource_save",
@@ -5122,7 +5120,7 @@
       "param_count": 7,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 417
+      "line": 421
     },
     {
       "name": "resource_uid_set",
@@ -5132,10 +5130,10 @@
       "flags": [
         "kMutating"
       ],
-      "param_count": 2,
+      "param_count": 4,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 429
+      "line": 433
     },
     {
       "name": "resource_import",
@@ -5148,7 +5146,7 @@
       "param_count": 3,
       "has_action_schema": true,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 442
+      "line": 446
     },
     {
       "name": "assign_mesh_to_instance",
@@ -5161,7 +5159,7 @@
       "param_count": 2,
       "has_action_schema": false,
       "source": "src/tools/domains/resource/resource_tools.hpp",
-      "line": 458
+      "line": 462
     },
     {
       "name": "create_scene_node",
@@ -5175,7 +5173,7 @@
       "param_count": 15,
       "has_action_schema": false,
       "source": "src/tools/domains/scene/scene_tools.hpp",
-      "line": 416
+      "line": 417
     },
     {
       "name": "edit_scene_node",
@@ -5187,10 +5185,10 @@
         "kSceneTarget",
         "kUndoable"
       ],
-      "param_count": 12,
+      "param_count": 13,
       "has_action_schema": true,
       "source": "src/tools/domains/scene/scene_tools.hpp",
-      "line": 439
+      "line": 440
     },
     {
       "name": "delete_scene_node",
@@ -5205,7 +5203,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/scene/scene_tools.hpp",
-      "line": 465
+      "line": 466
     },
     {
       "name": "pack_scene",
@@ -5219,7 +5217,7 @@
       "param_count": 3,
       "has_action_schema": false,
       "source": "src/tools/domains/scene/scene_tools.hpp",
-      "line": 470
+      "line": 471
     },
     {
       "name": "get_scene_tree",
@@ -5232,7 +5230,7 @@
       "param_count": 15,
       "has_action_schema": false,
       "source": "src/tools/domains/scene/scene_tools.hpp",
-      "line": 480
+      "line": 481
     },
     {
       "name": "scene_camera",
@@ -5247,7 +5245,7 @@
       "param_count": 7,
       "has_action_schema": true,
       "source": "src/tools/domains/scene/scene_tools.hpp",
-      "line": 506
+      "line": 507
     },
     {
       "name": "get_camera_view_rect",
@@ -5260,7 +5258,7 @@
       "param_count": 1,
       "has_action_schema": false,
       "source": "src/tools/domains/scene/scene_tools.hpp",
-      "line": 524
+      "line": 525
     },
     {
       "name": "game_scene_tree",
@@ -5619,7 +5617,7 @@
       ],
       "param_count": null,
       "source": "src/tools/base/register_all.cpp",
-      "line": 522
+      "line": 454
     },
     {
       "name": "get_tool_detail",
@@ -5631,32 +5629,7 @@
       ],
       "param_count": null,
       "source": "src/tools/base/register_all.cpp",
-      "line": 571
-    },
-    {
-      "name": "call_tool",
-      "category": "System",
-      "domain": "Meta",
-      "side_effect": "None",
-      "flags": [
-        "kMeta"
-      ],
-      "param_count": null,
-      "source": "src/tools/base/register_all.cpp",
-      "line": 584
-    },
-    {
-      "name": "batch_execute",
-      "category": "System",
-      "domain": "Meta",
-      "side_effect": "CodeExecute",
-      "flags": [
-        "kMeta",
-        "kLongBlocking"
-      ],
-      "param_count": null,
-      "source": "src/tools/base/register_all.cpp",
-      "line": 606
+      "line": 503
     },
     {
       "name": "code_execute",
@@ -5669,7 +5642,7 @@
       ],
       "param_count": null,
       "source": "src/tools/base/register_all.cpp",
-      "line": 669
+      "line": 516
     }
   ],
   "system_tools": [
@@ -5683,7 +5656,7 @@
       ],
       "param_count": null,
       "source": "src/tools/base/register_all.cpp",
-      "line": 420
+      "line": 352
     }
   ],
   "side_effect_review": [

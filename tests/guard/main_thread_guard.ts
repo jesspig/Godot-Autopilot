@@ -49,7 +49,7 @@ const THREAD_CONTEXT_RULES: ReadonlyArray<readonly [string, Context, string]> = 
   ["src/tools/base/tool_invoke.hpp", CTX_FOREIGN, "工具组合调用在发起线程执行。"],
   ["src/tools/base/tool_pipeline.cpp", CTX_FOREIGN, "后处理管线随 SpecTool::execute 在发起线程执行。"],
   ["src/tools/base/tool_pipeline.hpp", CTX_FOREIGN, "后处理管线随 SpecTool::execute 在发起线程执行。"],
-  ["src/tools/base/tool_spec.hpp", CTX_FOREIGN, "SpecTool::execute 在 call_tool 元工具路径上于 transport 线程执行。"],
+  ["src/tools/base/tool_spec.hpp", CTX_FOREIGN, "SpecTool::execute 在工具派发路径上于 transport 线程执行。"],
   ["src/runtime/*", CTX_MANAGED, "游戏进程侧：Godot 调用经 SceneTreeTimer 与 awaiter 排到游戏主线程。"],
   ["src/main.cpp", CTX_MAIN, "引擎插件生命周期回调（_enter_tree/_process/_exit_tree）由引擎在主线程驱动。"],
   ["src/core/editor_coords.cpp", CTX_MAIN, "纯几何换算，不触碰引擎状态。"],

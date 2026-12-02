@@ -690,41 +690,6 @@ godot::Dictionary AutopilotTools::get_tool(const godot::String &name) const {
   return godot::Dictionary();
 }
 
-godot::Dictionary AutopilotTools::call_tool(const godot::String &name,
-                                            const godot::Dictionary &args) {
-  if (ExportGuard::is_exporting()) {
-    godot::Dictionary blocked;
-    blocked["error"] = godot::String::utf8(
-        dispatch::export_blocked_error_text().c_str());
-    return blocked;
-  }
-  const std::string tool_name = util::to_std(name);
-  if (!dynamic_specs::enabled().load()) {
-    godot::Dictionary disabled;
-    disabled["error"] = godot::String::utf8("user tools are disabled");
-    disabled["code"] = godot::String::utf8("tools_disabled");
-    return disabled;
-  }
-  godot_autopilot::util::JsonValue result;
-  try {
-    godot_autopilot::util::JsonValue json_args = VariantJson::serialize(godot::Variant(args));
-    result = dispatch::call_handler(
-        tool_name, json_args, dispatch::capture_depth_context());
-  } catch (const std::exception &e) {
-    result = util::error_json("call_tool '" + tool_name +
-                              "' failed: " + e.what());
-  } catch (...) {
-    result =
-        util::error_json("call_tool '" + tool_name + "' failed: unknown exception");
-  }
-
-  godot::Variant out = VariantJson::deserialize(result, "dictionary");
-  if (out.get_type() == godot::Variant::DICTIONARY) {
-    return out.operator godot::Dictionary();
-  }
-  return godot::Dictionary();
-}
-
 bool AutopilotTools::is_enabled() const {
   return dynamic_specs::enabled().load();
 }
@@ -811,8 +776,6 @@ void AutopilotTools::_bind_methods() {
                               &AutopilotTools::list_tools);
   godot::ClassDB::bind_method(godot::D_METHOD("get_tool", "name"),
                               &AutopilotTools::get_tool);
-  godot::ClassDB::bind_method(godot::D_METHOD("call_tool", "name", "args"),
-                              &AutopilotTools::call_tool);
   godot::ClassDB::bind_method(
       godot::D_METHOD("rescan", "directory"), &AutopilotTools::rescan,
       DEFVAL(godot::String("res://addons/godot-autopilot-tools")));

@@ -526,7 +526,7 @@ TEST(SkillGenTest, EverySkillHasSkillMd) {
 
 const char *const kMcpTokens[] = {
     "MCP", "Model Context Protocol", "mcp_url", "mcpServers",
-    "godot://skills", "search_tools", "get_tool_detail", "call_tool",
+    "godot://skills", "search_tools", "get_tool_detail", 
     "list_categories", "resources/list", "resources/read", "prompts/list",
     "prompts/get", "tasks/get", "tasks/cancel", "resultType", "taskId",
     "--direct", "--transport", "--no-fallback", "--input", "--async"};

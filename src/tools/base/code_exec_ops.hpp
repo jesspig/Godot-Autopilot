@@ -17,7 +17,6 @@ namespace code_exec_ops {
 
 int max_timeout_ms();
 
-godot_autopilot::util::JsonValue handle_batch_execute(const godot_autopilot::util::JsonValue &args);
 godot_autopilot::util::JsonValue handle_code_execute(const godot_autopilot::util::JsonValue &args);
 
 void batch_undo_snapshot(godot::UndoRedo *&history, uint64_t &version_before,

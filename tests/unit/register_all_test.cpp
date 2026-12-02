@@ -27,10 +27,10 @@
 
 namespace {
 
-constexpr size_t kMetaToolCount = 5;
+constexpr size_t kMetaToolCount = 3;
 
 const char *const kMetaToolNames[kMetaToolCount] = {
-    "search_tools", "get_tool_detail", "call_tool", "batch_execute",
+    "search_tools", "get_tool_detail",
     "code_execute"};
 
 const char *const kValidCategories[] = {
@@ -75,7 +75,7 @@ struct NativeRegistrationFixture : ::testing::Test {
 
 } // namespace
 
-TEST_F(NativeRegistrationFixture, RegistryExposesExactlyFiveMetaTools) {
+TEST_F(NativeRegistrationFixture, RegistryExposesExactlyThreeMetaTools) {
   const auto registry = godot_autopilot::get_active_registry();
   ASSERT_NE(registry, nullptr);
   ASSERT_EQ(registry->meta_size(), kMetaToolCount);
@@ -203,8 +203,8 @@ TEST_F(NativeRegistrationFixture, SchemaSampledTools) {
       "property_get",          "intersect_physics_2d_ray",
       "execute_script",        "call_scene_tree_group",
       "set_tilemap_cells",     "game_input",
-      "get_scene_tree",        "batch_execute",
-      "call_tool",             "code_execute",
+      "get_scene_tree",
+      "code_execute",
       "search_tools",          "get_tool_detail"};
   const char *const kEmpty[] = {"get_os_unique_id",
                                 "create_physics_2d_body", "system_status"};
@@ -262,35 +262,6 @@ TEST(ToolResultIsErrorTest, DetectsRuntimeErrorFlag) {
   godot_autopilot::util::JsonValue result(godot_autopilot::util::JsonValue::object_tag);
   result["runtime_error"] = godot_autopilot::util::JsonValue(true);
   EXPECT_TRUE(godot_autopilot::tool_result_is_error(result));
-}
-
-TEST_F(NativeRegistrationFixture, BatchExecuteSchemaDeclaresRollbackOnError) {
-  auto info = catalog.get_tool("batch_execute");
-  ASSERT_TRUE(info.has_value());
-  const auto *properties = info->input_schema.Find("properties");
-  ASSERT_NE(properties, nullptr);
-  const auto *rollback = properties->Find("rollback_on_error");
-  ASSERT_NE(rollback, nullptr);
-  ASSERT_TRUE(rollback->IsObject());
-  const auto *type = rollback->Find("type");
-  ASSERT_NE(type, nullptr);
-  ASSERT_TRUE(type->IsString());
-  EXPECT_EQ(type->GetString(), "boolean");
-  const auto *default_value = rollback->Find("default");
-  ASSERT_NE(default_value, nullptr);
-  ASSERT_TRUE(default_value->IsBool());
-  EXPECT_FALSE(default_value->GetBool());
-  const auto *description = rollback->Find("description");
-  ASSERT_NE(description, nullptr);
-  ASSERT_TRUE(description->IsString());
-  EXPECT_NE(description->GetString().find("rolled_back"), std::string::npos);
-  const auto *required = info->input_schema.Find("required");
-  ASSERT_NE(required, nullptr);
-  ASSERT_TRUE(required->IsArray());
-  for (const auto &entry : required->GetArray()) {
-    ASSERT_TRUE(entry.IsString());
-    EXPECT_NE(entry.GetString(), "rollback_on_error");
-  }
 }
 
 TEST_F(NativeRegistrationFixture,
@@ -430,24 +401,39 @@ TEST(RegisterAllSurfaceTest, FullSurfaceDynamicRefreshKeepsRegistryInSync) {
   godot_autopilot::clear_active_registry();
 }
 
-TEST(RegisterAllSurfaceTest, CallToolMetaToolIsRegisteredForNativeTasks) {
+TEST(RegisterAllSurfaceTest, RetiredMetaToolNamesAreUnknown) {
   godot_autopilot::CommandQueue task_queue;
   godot_autopilot::ToolCatalog task_catalog;
   godot_autopilot::Bm25Index task_index;
   const auto registry = godot_autopilot::install_tool_handlers(
       task_queue, task_catalog, task_index, 9532);
   ASSERT_NE(registry, nullptr);
-  ASSERT_NE(registry->find_meta("call_tool"), nullptr);
-  const auto info = task_catalog.get_tool("call_tool");
-  ASSERT_TRUE(info.has_value());
-  const auto *props = info->input_schema.Find("properties");
-  ASSERT_NE(props, nullptr);
-  ASSERT_TRUE(props->IsObject());
-  EXPECT_NE(props->Find("name"), nullptr);
-  EXPECT_NE(props->Find("arguments"), nullptr);
+  godot_autopilot::runtime_ops::set_editor_queue(&task_queue);
+  for (const char *name : {"call_tool", "batch_execute"}) {
+    EXPECT_EQ(registry->find_meta(name), nullptr) << name;
+    EXPECT_FALSE(task_catalog.get_tool(name).has_value()) << name;
+    godot_autopilot::util::JsonValue args(godot_autopilot::util::JsonValue::object_tag);
+    godot_autopilot::dispatch::DepthContext ctx;
+    ctx.run_on_calling_thread = true;
+    const auto result = godot_autopilot::dispatch::call_handler(name, args, ctx);
+    const auto *err = result.Find("error");
+    ASSERT_NE(err, nullptr) << name;
+    ASSERT_TRUE(err->IsString()) << name;
+    EXPECT_NE(err->GetString().find("not found"), std::string::npos) << name;
+  }
+  godot_autopilot::runtime_ops::set_editor_queue(nullptr);
   godot_autopilot::dispatch::clear_handlers();
   godot_autopilot::clear_active_registry();
 }
+
+TEST_F(NativeRegistrationFixture, RetiredMetaToolsAbsentFromCatalog) {
+  const auto tools = catalog.get_all_tools();
+  for (const auto &tool : tools) {
+    EXPECT_NE(tool.name, "call_tool");
+    EXPECT_NE(tool.name, "batch_execute");
+  }
+}
+
 
 TEST_F(NativeRegistrationFixture, Bm25IndexPopulatedAfterRegistration) {
   EXPECT_EQ(index.size(), catalog.size());

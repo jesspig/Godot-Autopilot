@@ -1252,7 +1252,6 @@ export function isGroup(name: string | undefined): boolean {
 }
 
 const HIGH_RISK_TOOLS: ReadonlySet<string> = new Set([
-  "batch_execute",
   "code_execute",
   "delete_scene_node",
   "execute_script",
