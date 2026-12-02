@@ -42,11 +42,7 @@ TEST_F(ClickUiCoordsSuite, ClickPathWrongTypeReportsMissingPathOrText) {
   godot_autopilot::util::JsonValue args = make_args();
   args["path"] = godot_autopilot::util::JsonValue(7);
   godot_autopilot::util::JsonValue result = call("click_game_ui_element", args);
-  assert_exact_error(
-      result,
-      "missing required parameter: path or text (non-empty node path "
-      "from get_game_ui_elements, or visible element text; path takes "
-      "priority when both are given)");
+  assert_exact_error(result, "invalid parameter: path must be a string");
 }
 
 TEST_F(ClickUiCoordsSuite, ClickButtonIndexOutOfRange) {
@@ -65,7 +61,7 @@ TEST_F(ClickUiCoordsSuite, ClickDoubleClickWrongType) {
   args["path"] = godot_autopilot::util::JsonValue("Hud/Start");
   args["double_click"] = godot_autopilot::util::JsonValue("yes");
   godot_autopilot::util::JsonValue result = call("click_game_ui_element", args);
-  assert_exact_error(result, "double_click must be a boolean");
+  assert_exact_error(result, "invalid parameter: double_click must be a boolean");
 }
 
 TEST_F(ClickUiCoordsSuite, ClickMaxElementsNonPositive) {
@@ -93,12 +89,7 @@ TEST_F(ClickUiCoordsSuite, ClickUnknownParameterWindowPosition) {
   window_position["y"] = godot_autopilot::util::JsonValue(360);
   args["window_position"] = std::move(window_position);
   godot_autopilot::util::JsonValue result = call("click_game_ui_element", args);
-  assert_exact_error(
-      result,
-      "unknown parameter for click_game_ui_element: window_position — "
-      "annotate id is a per-capture sequence number and is not clickable; "
-      "use path from the same get_game_ui_elements row (path takes priority) "
-      "or text/text_index");
+  assert_exact_error(result, "unknown parameter: window_position");
 }
 
 TEST_F(ClickUiCoordsSuite, ClickUnknownParameterCoordSpace) {
@@ -106,12 +97,7 @@ TEST_F(ClickUiCoordsSuite, ClickUnknownParameterCoordSpace) {
   args["path"] = godot_autopilot::util::JsonValue("Hud/Start");
   args["coord_space"] = godot_autopilot::util::JsonValue("viewport");
   godot_autopilot::util::JsonValue result = call("click_game_ui_element", args);
-  assert_exact_error(
-      result,
-      "unknown parameter for click_game_ui_element: coord_space — "
-      "annotate id is a per-capture sequence number and is not clickable; "
-      "use path from the same get_game_ui_elements row (path takes priority) "
-      "or text/text_index");
+  assert_exact_error(result, "unknown parameter: coord_space");
 }
 
 TEST_F(ClickUiCoordsSuite, ClickUnknownParameterWindowRect) {
@@ -128,12 +114,7 @@ TEST_F(ClickUiCoordsSuite, ClickUnknownParameterWindowRect) {
   window_rect["size"] = std::move(size);
   args["window_rect"] = std::move(window_rect);
   godot_autopilot::util::JsonValue result = call("click_game_ui_element", args);
-  assert_exact_error(
-      result,
-      "unknown parameter for click_game_ui_element: window_rect — "
-      "annotate id is a per-capture sequence number and is not clickable; "
-      "use path from the same get_game_ui_elements row (path takes priority) "
-      "or text/text_index");
+  assert_exact_error(result, "unknown parameter: window_rect");
 }
 
 TEST_F(ClickUiCoordsSuite, QueueInputCoordSpaceIllegal) {

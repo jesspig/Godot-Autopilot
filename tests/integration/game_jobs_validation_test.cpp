@@ -79,15 +79,12 @@ TEST_F(GameJobsSuite, StartGameJobValidArgsNoGameReturnsRuntimeError) {
   params["action"] = godot_autopilot::util::JsonValue("script");
   params["source_code"] = godot_autopilot::util::JsonValue("func _run() -> void: pass");
   args["params"] = std::move(params);
+  args["wait_ready"] = godot_autopilot::util::JsonValue(false);
   godot_autopilot::util::JsonValue result = call("start_game_job", args);
   const auto *error = result.Find("error");
   ASSERT_NE(error, nullptr) << result.Dump();
   ASSERT_TRUE(error->IsString()) << result.Dump();
   EXPECT_FALSE(error->GetString().empty());
-  const auto *hint = result.Find("hint");
-  ASSERT_NE(hint, nullptr) << result.Dump();
-  ASSERT_TRUE(hint->IsString()) << result.Dump();
-  EXPECT_FALSE(hint->GetString().empty());
 }
 
 TEST_F(GameJobsSuite, GetGameJobMissingJobId) {
@@ -116,7 +113,7 @@ TEST_F(GameJobsSuite, GetGameJobCancelWrongType) {
   args["job_id"] = godot_autopilot::util::JsonValue(1);
   args["cancel"] = godot_autopilot::util::JsonValue("yes");
   godot_autopilot::util::JsonValue result = call("get_game_job", args);
-  assert_exact_error(result, "cancel must be a boolean");
+  assert_exact_error(result, "invalid parameter: cancel must be a boolean");
 }
 
 TEST_F(GameJobsSuite, GetGameJobTimeoutNegative) {

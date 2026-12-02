@@ -91,6 +91,7 @@ TEST_F(CaptureParamsSuite, GameCaptureValidDelayNoGameReturnsRuntimeError) {
   godot_autopilot::util::JsonValue args = make_args();
   args["after_frames"] = godot_autopilot::util::JsonValue(5);
   args["when"] = godot_autopilot::util::JsonValue("true");
+  args["wait_ready"] = godot_autopilot::util::JsonValue(false);
   godot_autopilot::util::JsonValue result = call("capture_game_viewport", args);
   assert_runtime_channel_error_with_hint(result);
 }
