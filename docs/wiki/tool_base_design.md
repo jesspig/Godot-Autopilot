@@ -242,7 +242,7 @@ trace 扩展（09-20）：`invoke_tool` 正常路径用 `SpanGuard(trace, span)`
 
 ## batch_execute 最小变量串联
 
-`batch_execute` 在 `src/tools/base/code_exec_ops.cpp` 内支持最小变量串联（无 schema 改动）：整字符串精确替换 `$prev`（上一操作的成功/失败载荷整体）、`$steps[N].result` / `$steps[N].error`（指定序号操作的载荷，可位于嵌套结构；非整字符串混写如 `"prefix $prev suffix"` 保持原样）。不可解析时该步骤记 error，前缀 `unresolvable reference`（首操作用 `$prev`、前向引用、状态错配如对失败操作取 `.result`、序号越界均属此类），走既有 `stop_on_error` 语义；无条件分支、无并行。单元测试 `tests/unit/batch_refs_test.cpp` 覆盖 7 项。
+`batch_execute` 在 `src/tools/base/code_exec_ops.cpp` 内支持最小变量串联（无 schema 改动）：整字符串精确替换 `$prev`（上一操作的成功/失败载荷整体）、`$steps[N].result` / `$steps[N].error`（指定序号操作的载荷，可位于嵌套结构；非整字符串混写如 `"prefix $prev suffix"` 保持原样）。不可解析时该步骤记 error，前缀 `unresolvable reference`（首操作用 `$prev`、前向引用、状态错配如对失败操作取 `.result`、序号越界均属此类），走既有 `stop_on_error` 语义；无条件分支、无并行。该串联语义由运行时契约测试覆盖。
 
 2026-11-23 补充：每步成败改由 `batch_verdict.hpp` 的 `batch_detail::op_succeeded()`（→ `spec_detail::verdict_of()`）统一判定，`structured_error` / `runtime_error` 与顶层 `error` 一视为失败，避免只认顶层 `error` 造成误判；`$steps[N]` 的 `N` 解析收敛到 `util::parse_signed_decimal_int64()`（`src/util/input_guards.hpp`），拒绝小数/空串/越界。回滚快照取编辑场景根对象的 history id（无根或无效回退 `GLOBAL_HISTORY`，`batch_resolve_history_id()`），`rollback_partial` 改由 `batch_rollback_report()` 按 `max(actions_created, undoable_successes)` 与 `rolled_back` 比对计算，并统计成功项中的 `undoable` 布尔字段。单元测试 `tests/unit/batch_verdict_test.cpp` 覆盖三轨判定。
 

@@ -5,7 +5,8 @@
     "gda-dev-tools": "bun devtools/main.ts",
     "test": "bun test cli/tests devtools",
     "typecheck": "bun x tsc -p cli/tsconfig.json --noEmit && bun x tsc -p devtools/tsconfig.json --noEmit",
-    "build:skills-asset": "bun cli/scripts/build-skills-asset.ts"
+    "build:version": "bun cli/scripts/build-version.ts",
+    "build:skills-asset": "bun cli/scripts/build-version.ts && bun cli/scripts/build-skills-asset.ts"
   },
   "devDependencies": {
     "@clack/prompts": "^1.9.0",

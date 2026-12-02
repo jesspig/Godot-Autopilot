@@ -1,22 +1,23 @@
 import { describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import path from "node:path";
 
 import { nativeToolInvoke } from "../src/discovery";
 import { CliError, ExitCode } from "../src/errors";
 import { buildAuthFrame } from "../src/ipc/client";
 import { authOk, authReject, authToken, isAuthFrame, loadAuthFixture, startNativeServer } from "./support/native-ipc";
 
+const RESULT_OK_FIXTURE = JSON.parse(
+  fs.readFileSync(path.resolve(process.cwd(), "tests/contract/fixtures/result_ok.json"), "utf8"),
+) as Record<string, unknown>;
+
 function gcpResponse(message: Record<string, unknown>): Record<string, unknown> {
-  return {
-    v: 1,
-    kind: "response",
-    id: "r-" + String(message.id),
-    request_id: message.id,
-    method: message.method ?? "",
-    status: "ok",
-    error: 0,
-    error_message: "",
-    params: [{ key: "result", value: JSON.stringify({ payload: { ok: true } }) }],
-  };
+  const response: Record<string, unknown> = { ...RESULT_OK_FIXTURE };
+  response.id = "r-" + String(message.id);
+  response.request_id = message.id;
+  response.method = message.method ?? "";
+  response.params = [{ key: "result", value: JSON.stringify({ payload: { ok: true } }) }];
+  return response;
 }
 
 async function catchError(p: Promise<unknown>): Promise<CliError> {

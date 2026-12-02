@@ -1125,3 +1125,45 @@ describe.serial("T-08 命令树与 alias", () => {
     }
   });
 });
+
+
+describe("start/restart 覆盖恢复（注入式零等待）", () => {
+  test("start 零等待：登记写入且假编辑器收到 headless 与 path 参数", async () => {
+    const projectDir = makeProjectDir();
+    const { code } = await startFake({ projectDir, headless: true, noImport: true, waitText: "0" });
+    expect(code).toBe(ExitCode.Success);
+    const instances = registeredInstances();
+    expect(instances).toHaveLength(1);
+    expect(instances[0].id).toBe(`p${instances[0].pid}`);
+    expect(instances[0].project).toBe(path.resolve(projectDir));
+    expect(instances[0].headless).toBe(true);
+    expect(fs.existsSync(instances[0].log)).toBe(true);
+    expect(await reportWhen((report) => report.argv.includes("--headless"))).toBe(true);
+    expect(readReport()!.argv).toContain("--path");
+  });
+
+  test("stop --port 不再支持且不输出成功", async () => {
+    const { code, stdout } = await captureStdout(() => runStop([], { portText: "9602", force: true }));
+    expect(code).toBe(ExitCode.Usage);
+    expect(stdout).not.toContain("ok:true");
+  });
+
+  test("stop 无登记实例时对 --port 报错", async () => {
+    const { code, stdout, stderr } = await captureStdout(() => runStop([], { portText: "9603" }));
+    expect(code).toBe(ExitCode.Usage);
+    expect(stdout.trim()).toBe("");
+    expect(stderr).toContain("--port 不再支持");
+  });
+
+  test("stop 位置 id 与 --id 互斥", async () => {
+    const { code, stderr } = await captureStdout(() => runStop(["p1"], { id: "p1" }));
+    expect(code).toBe(ExitCode.Usage);
+    expect(stderr).toContain("use only one of");
+  });
+
+  test("--id 与 --port 互斥", async () => {
+    const { code, stderr } = await captureStdout(() => runStop([], { id: "p1", portText: "9604" }));
+    expect(code).toBe(ExitCode.Usage);
+    expect(stderr).toContain("use only one of");
+  });
+});

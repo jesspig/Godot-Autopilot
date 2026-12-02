@@ -126,7 +126,7 @@ resource:
 gda CLI（Bun + TS 源码直跑，详见 [CLI 载体](modules/cli.md)）是技能书调用阶梯第二级，其安全包络如下：
 
 - **目标固定为 `127.0.0.1` 字面量**（`src/rpc/client.ts` 的 `HOST = "127.0.0.1"`），仅端口可调（1–65535）；无 URL 选项、无代理配置。
-- **退出码七态**（与 `gda --help`、`cli/src/errors.ts` 的 `ExitCode` 及 `cli/assets/command-manifest.json` 的 `exit_codes` 一致）：0 = 成功；1 = 工具/业务失败（业务载荷含 `error`，读载荷不读传输层）；2 = 传输或环境失败（连接拒绝、超时、HTTP 非 2xx、引擎缺失、导出文档失败）；3 = 用法错误（未知命令、缺参、非法选项）；4 = 需要确认且**尚未发出任何请求**（缺 `--confirm`）；5 = 用户拒绝确认（操作未执行）；130 = 被中断（SIGINT）。1 属业务层，2 属通道自身不可用，3 属调用方式错误，4/5 属交互决策分叉，130 属外部中断。客户端据此决定重试还是改用法/补确认：0 不重试；1 仅当载荷带 `retryable=true` 时重试，否则需先读取状态确认副作用；2 可重试（但 IPC 请求已写出时结果未知，**不得重发**）；3 不可重试，须修正用法；4 不可重试，须显式确认后重新调用；5 不可重试，用户已拒绝；130 不可盲目重试，须由调用方确认中断前是否已产生副作用。不得把 2 读成「工具无返回」。
+- **退出码七态**（与 `gda --help`、`cli/src/errors.ts` 的 `ExitCode` 及 `gda commands --json` 运行时输出的 `exit_codes` 一致）：0 = 成功；1 = 工具/业务失败（业务载荷含 `error`，读载荷不读传输层）；2 = 传输或环境失败（连接拒绝、超时、HTTP 非 2xx、引擎缺失、导出文档失败）；3 = 用法错误（未知命令、缺参、非法选项）；4 = 需要确认且**尚未发出任何请求**（缺 `--confirm`）；5 = 用户拒绝确认（操作未执行）；130 = 被中断（SIGINT）。1 属业务层，2 属通道自身不可用，3 属调用方式错误，4/5 属交互决策分叉，130 属外部中断。客户端据此决定重试还是改用法/补确认：0 不重试；1 仅当载荷带 `retryable=true` 时重试，否则需先读取状态确认副作用；2 可重试（但 IPC 请求已写出时结果未知，**不得重发**）；3 不可重试，须修正用法；4 不可重试，须显式确认后重新调用；5 不可重试，用户已拒绝；130 不可盲目重试，须由调用方确认中断前是否已产生副作用。不得把 2 读成「工具无返回」。
 - **无 shell 拼接**：进程 spawn 全部经 argv 数组（`node:child_process` 的 `spawn`/`spawnSync`），不经过 shell 解释；参数均为字面量或数字 pid，无可注入面。
 - **启动即脱父，pid 即本次拉起的编辑器（10-20 修正）**：Windows 上**直连 `spawn(编辑器, args, { detached: true })`**（`cli/src/process.ts:68-102`），`detached` 使编辑器脱离父进程与控制台，随后 `child.unref()`；`spawn` 返回值即**本次拉起的编辑器自身 pid**。此前的 `cmd /c start "" /b` 蹦床 + `netstat` 端口反查**已移除**——按端口/映像名/时间窗匹配既可能命中无关进程，也拿不到「本次拉起」的确切 pid。现路径无任何端口反查，登记表 pid 精确等于被拉起的编辑器。
 - **存活判定与系统语言无关（10-20 修正）**：`isAlive` 在 Windows 上解析 `tasklist /FO CSV` 的 pid 字段（`cli/src/process.ts:26-39`，正则 `^"[^"]*","(\d+)"`），**不依赖输出文本**。此前按「输出是否以 `INFO`/`消息` 开头」判断「无匹配任务」，在中文 Windows 上恒判存活（实际输出是「信息:」）；现按 CSV 的 pid 列比对，行为与系统语言无关。进程表查不到时**保守返回存活**，不得因查不到就跳过终止而留下孤儿进程。
@@ -134,7 +134,7 @@ gda CLI（Bun + TS 源码直跑，详见 [CLI 载体](modules/cli.md)）是技�
 - **状态文件仅落 state dir**：`instances.json`、`instances.lock`、`logs/` 全部限定在 `GODOT_AUTOPILOT_CLI_HOME` 覆写值或 `<集中根>/cli/`（集中根 = `GODOT_AUTOPILOT_HOME` 覆写 > `os.homedir()`，其下固定目录名 `.godot-autopilot`）解析出的目录内，不写工程目录、不写仓库。
 - **生命周期动作约束**：`start` 只启动 Godot 可执行文件链（`--godot` > PATH）指向的编辑器进程，注入 `GODOT_AUTOPILOT_PORT` 环境变量；**引擎定位只此一条链**——**不读 `GODOT_PATH`**（该变量历史上仅服务已删除的 L2 引擎测试，避免把测试引擎路径带入生产），**也不读 `<project>/.env`**；`stop` 默认优雅（`taskkill /PID` / `SIGTERM`），失败只报告并提示 `--force-stop`，**强杀必须显式 `--force-stop`**（`taskkill /F /T /PID` / `SIGKILL`），不静默升级。
 - **不收集个人信息**：CLI 不读取工程内容、不上报任何遥测；唯一本地状态是实例登记表（id/project/port/pid/startedAt/headless/godot/log），且只存本机路径与 pid。
-- **IPC 认证失败不降级**：`call` 统一复用 `parseTransport` 并传递 `endpoints.ipc.token`；IPC 返回 `-32001`（token rejected）或 `-32002`（initialize required）时明确抛错，`auto` 模式也拒绝回退到无认证 HTTP（`cli/src/rpc/client.ts`）。显式 `--socket` 的令牌来自 `GODOT_AUTOPILOT_IPC_TOKEN`。
+- **IPC 认证失败不降级**：`call` 统一复用 `parseTransport` 并传递 `endpoints.ipc.token`；IPC 返回 `-32001`（token rejected）或 `-32002`（initialize required）时明确抛错，`auto` 模式也拒绝回退到无认证 HTTP。显式 `--socket` 的令牌来自 `GODOT_AUTOPILOT_IPC_TOKEN`。
 - **请求已发出后不回退重发**：请求写入 socket 后超时或断连被标记为 `ipcRequestSent`，错误说明结果未知且未重试，不再回退 HTTP；仅请求尚未发出时保留连接不可达的既有回退；显式 socket 路径遇认证拒绝也不再吞错改走端口通道（`cli/src/ipc/client.ts`、`cli/src/commands/call.ts`）。
 - 不改变默认安全姿态：监听仍仅环回（§2）、高风险工具仍要求 `confirm=true`（§3）、脱敏仍默认开启（§3.2）；CLI 自身不绕过 `ExportGuard` 与确认要求。
 

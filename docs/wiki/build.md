@@ -173,14 +173,14 @@ macOS runner 为 ARM64，preset 设 `CMAKE_OSX_ARCHITECTURES=x86_64;arm64` 编�
 
 ## CMake 目标
 
-`add_library(godot-autopilot SHARED ...)` 共 **116 个 .cpp**（114 个由 `cmake/sources/*.cmake` 清单聚合 + 根 `add_library()` 直列 2，见下）：
+`add_library(godot-autopilot SHARED ...)` 共 **111 个 .cpp**（109 个由 `cmake/sources/*.cmake` 清单聚合 + 根 `add_library()` 直列 2，见下）：
 
 | 复算方式 | 命令 |
 |---|---|
 | 磁盘 `.cpp` 总数 | `Get-ChildItem src -Recurse -File -Filter *.cpp | Measure-Object` |
 | 登记并集 | `bun tests/guard/source_manifest_guard.ts` |
 
-（复算命令：`Get-ChildItem src -Recurse -File -Filter *.cpp | Measure-Object` 与 `bun tests/guard/source_manifest_guard.ts`；当前 116 个且全部已登记——`image_ops.cpp` / `mesh_ops.cpp` 两个新域实现直接列在根 `CMakeLists.txt` 的 `add_library()` 里，未走清单文件。分项手抄已删除，避免过期。）
+（复算命令：`Get-ChildItem src -Recurse -File -Filter *.cpp | Measure-Object` 与 `bun tests/guard/source_manifest_guard.ts`；当前 111 个且全部已登记——`image_ops.cpp` / `mesh_ops.cpp` 两个新域实现直接列在根 `CMakeLists.txt` 的 `add_library()` 里，未走清单文件。分项手抄已删除，避免过期。）
 
 - **源清单聚合机制（10-21 引入）**：`add_library` 的源清单拆到 `cmake/sources/` 下的若干清单文件，由根 `CMakeLists.txt` 依次 `include` 拼成目标源列表——`gda_core.cmake`（基础业务源）、`api_core.cmake` / `api_contract.cmake` / `api_storage.cmake` / `api_transport.cmake` / `api_cli.cmake`（各并行分支独占维护新增编译单元；空清单已清理）；`tests/CMakeLists.txt` 侧对应 `gda_unit_sources.cmake` 与 `api_unit_*.cmake`。目的是让并行开发同一插件的分支各自登记新增 `.cpp`，避免在同一文件里产生归并冲突。
 
