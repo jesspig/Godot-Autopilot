@@ -123,8 +123,59 @@ TaskRecord JobService::create(const std::string &instance_id,
   return record;
 }
 
+TaskRecord JobService::create(
+    const std::string &instance_id, std::int64_t generation,
+    const std::string &task_id, std::int64_t ttl_ms, std::int64_t now_ms,
+    const std::string &kind, std::int64_t request_id,
+    const std::string &detail, std::int64_t deadline_ms) {
+  TaskRecord record = create(instance_id, generation, task_id, ttl_ms, now_ms);
+  record.kind = kind;
+  record.request_id = request_id;
+  record.detail = detail;
+  record.deadline_ms = (deadline_ms > 0 && now_ms > 0)
+                           ? now_ms + deadline_ms
+                           : 0;
+  tasks_[record.key.task_id] = record;
+  return record;
+}
+
 bool JobService::exists(const TaskKey &key) const {
   return const_find(key) != nullptr;
+}
+
+bool JobService::bind_request(const TaskKey &key, std::int64_t request_id) {
+  TaskRecord *record = mutable_find(key);
+  if (record == nullptr) {
+    return false;
+  }
+  record->request_id = request_id;
+  return true;
+}
+
+std::optional<TaskRecord>
+JobService::find_by_request(std::int64_t request_id) const {
+  if (request_id == 0) {
+    return std::nullopt;
+  }
+  for (const std::pair<const std::string, TaskRecord> &item : tasks_) {
+    if (item.second.request_id == request_id) {
+      return item.second;
+    }
+  }
+  return std::nullopt;
+}
+
+bool JobService::erase(const TaskKey &key) {
+  return tasks_.erase(key.task_id) != 0;
+}
+
+bool JobService::cancel_by_request(std::int64_t request_id,
+                                   std::int64_t now_ms) {
+  const std::optional<TaskRecord> record = find_by_request(request_id);
+  if (!record.has_value()) {
+    return false;
+  }
+  return request_cancel(record->key, now_ms);
 }
 
 std::optional<TaskRecord> JobService::get(const TaskKey &key,
@@ -236,8 +287,9 @@ std::size_t JobService::expire(std::int64_t now_ms) {
   for (std::map<std::string, TaskRecord>::iterator it = tasks_.begin();
        it != tasks_.end();) {
     const TaskRecord &record = it->second;
-    if (record.ttl_ms > 0 && gcp::is_terminal_task(record.state) &&
-        record.updated_at_ms + record.ttl_ms <= now_ms) {
+    if ((record.deadline_ms > 0 && now_ms > record.deadline_ms) ||
+        (record.ttl_ms > 0 && gcp::is_terminal_task(record.state) &&
+         record.updated_at_ms + record.ttl_ms <= now_ms)) {
       it = tasks_.erase(it);
       ++removed;
       continue;
@@ -290,7 +342,9 @@ std::string JobService::snapshot() const {
          << job_flatten(record.error_message) << '\t'
          << static_cast<int>(record.cancel_stage) << '\t'
          << record.created_at_ms << '\t' << record.updated_at_ms << '\t'
-         << record.ttl_ms;
+         << record.ttl_ms << '\t' << job_flatten(record.kind) << '\t'
+         << record.request_id << '\t' << job_flatten(record.detail)
+         << '\t' << record.deadline_ms;
     out += line.str();
     out.push_back('\n');
   }
@@ -306,7 +360,7 @@ bool JobService::restore(const std::string &text) {
         end == std::string::npos ? text.substr(start)
                                  : text.substr(start, end - start);
     const std::vector<std::string> fields = job_split_fields(line);
-    if (fields.size() != 13u) {
+    if (fields.size() != 13u && fields.size() != 17u) {
       return false;
     }
     TaskRecord record;
@@ -321,7 +375,10 @@ bool JobService::restore(const std::string &text) {
         !job_parse_int(fields[9], cancel_stage) ||
         !job_parse_int(fields[10], record.created_at_ms) ||
         !job_parse_int(fields[11], record.updated_at_ms) ||
-        !job_parse_int(fields[12], record.ttl_ms)) {
+        !job_parse_int(fields[12], record.ttl_ms) ||
+        (fields.size() == 17u &&
+         (!job_parse_int(fields[14], record.request_id) ||
+          !job_parse_int(fields[16], record.deadline_ms)))) {
       return false;
     }
     record.key.instance_id = fields[0];
@@ -332,6 +389,10 @@ bool JobService::restore(const std::string &text) {
     record.error = static_cast<gcp::ErrorCode>(error);
     record.error_message = fields[8];
     record.cancel_stage = static_cast<gcp::CancelStage>(cancel_stage);
+    if (fields.size() == 17u) {
+      record.kind = fields[13];
+      record.detail = fields[15];
+    }
     if (record.progress < 0 || record.progress > 100 || record.ttl_ms < 0 ||
         record.created_at_ms < 0 || record.updated_at_ms < 0 ||
         state < static_cast<int>(gcp::TaskState::pending) ||
