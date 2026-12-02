@@ -118,9 +118,9 @@ TEST(ArgsTest, IntRejectsFractional) {
   const std::vector<ParamDef> params = full_params();
   Args args(godot_autopilot::util::JsonValue::Parse(R"({"count": 3.5})"), params);
   EXPECT_EQ(error_message([&] { args.opt_int("count"); }),
-            "invalid parameter: count must be a integer");
+            "invalid parameter: count must be an integer");
   EXPECT_EQ(error_message([&] { args.require_int("count"); }),
-            "invalid parameter: count must be a integer");
+            "invalid parameter: count must be an integer");
 }
 
 TEST(ArgsTest, NumberAcceptsInt) {
@@ -165,7 +165,7 @@ TEST(ArgsTest, ObjectAndArrayAccess) {
   EXPECT_EQ(error_message([&] { wrong.opt_object("payload"); }),
             "invalid parameter: payload must be a object");
   EXPECT_EQ(error_message([&] { wrong.opt_array("items"); }),
-            "invalid parameter: items must be a array");
+            "invalid parameter: items must be an array");
 
   Args present(
       godot_autopilot::util::JsonValue::Parse(R"({"payload": {"a": 1}, "items": [1, 2]})"),
