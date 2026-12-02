@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { CliError, ExitCode } from "./errors";
 import { gdaRoot, joinPath } from "./platform";
+import { verifyAssetDigest, verifySignedManifest, type SignedManifest } from "./trust";
 
 export type CacheArtifact = "cli" | "plugin" | "skills";
 export type CacheSource = "github" | "builtin";
@@ -19,6 +20,9 @@ export interface CacheManifest {
   lang: string;
   fetched_at: string;
   builtin: boolean;
+  key_id?: string;
+  signature?: string;
+  manifest_bytes?: string;
 }
 
 const MANIFEST_DIR = "manifests";
@@ -112,6 +116,9 @@ function parseManifest(raw: unknown): CacheManifest | null {
   const lang = doc.lang;
   const fetchedAt = doc.fetched_at;
   const builtin = doc.builtin;
+  const keyId = doc.key_id;
+  const signature = doc.signature;
+  const manifestBytes = doc.manifest_bytes;
   if (!["cli", "plugin", "skills"].includes(String(artifact))) return null;
   if (typeof version !== "string" || version === "") return null;
   if (!["github", "builtin"].includes(String(source))) return null;
@@ -121,6 +128,9 @@ function parseManifest(raw: unknown): CacheManifest | null {
   if (typeof platform !== "string" || typeof lang !== "string") return null;
   if (typeof fetchedAt !== "string" || fetchedAt === "") return null;
   if (typeof builtin !== "boolean") return null;
+  if (keyId !== undefined && typeof keyId !== "string") return null;
+  if (signature !== undefined && typeof signature !== "string") return null;
+  if (manifestBytes !== undefined && typeof manifestBytes !== "string") return null;
   return {
     artifact: artifact as CacheArtifact,
     version,
@@ -132,6 +142,9 @@ function parseManifest(raw: unknown): CacheManifest | null {
     lang,
     fetched_at: fetchedAt,
     builtin,
+    key_id: typeof keyId === "string" ? keyId : undefined,
+    signature: typeof signature === "string" ? signature : undefined,
+    manifest_bytes: typeof manifestBytes === "string" ? manifestBytes : undefined,
   };
 }
 
@@ -204,11 +217,41 @@ export function sha256File(filePath: string): string {
   return createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");
 }
 
-export function verifyManifest(manifest: CacheManifest): boolean {
+export function signedManifestFor(manifest: CacheManifest): SignedManifest | null {
+  if (manifest.signature === undefined || manifest.manifest_bytes === undefined) return null;
+  try {
+    return verifySignedManifest(
+      new Uint8Array(Buffer.from(manifest.manifest_bytes, "base64")),
+      new Uint8Array(Buffer.from(manifest.signature, "base64")),
+      manifest.key_id === undefined ? undefined : { keys: [manifest.key_id] },
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function verifyManifest(manifest: CacheManifest, requireSignature = false): boolean {
+  if (requireSignature) {
+    const signed = signedManifestFor(manifest);
+    if (signed === null || !signed.entries.has(manifest.asset)) return false;
+    if ((signed.entries.get(manifest.asset) ?? "") !== manifest.sha256) return false;
+  }
   const assetPath = cacheAssetPath(manifest);
   try {
     if (fs.statSync(assetPath).size !== manifest.size) return false;
     return sha256File(assetPath) === manifest.sha256;
+  } catch {
+    return false;
+  }
+}
+
+export function verifySignedCachedAsset(manifest: CacheManifest): boolean {
+  if (!verifyManifest(manifest, true)) return false;
+  const signed = signedManifestFor(manifest);
+  if (signed === null) return false;
+  try {
+    verifyAssetDigest(cacheAssetPath(manifest), signed, manifest.asset);
+    return true;
   } catch {
     return false;
   }
