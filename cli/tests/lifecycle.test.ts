@@ -1,3 +1,4 @@
+import { writePluginInstances } from "./support/plugin-instances";
 import { afterEach, afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -170,12 +171,12 @@ async function killOrphanFakeGodot(): Promise<void> {
 function writeEntry(entry: InstanceEntry): void {
   let instances: InstanceEntry[] = [];
   try {
-    const raw = fs.readFileSync(path.join(stateDir(), "instances.json"), "utf8");
+    const raw = fs.readFileSync(path.join(stateDir(), "cli-instances.json"), "utf8");
     instances = (JSON.parse(raw) as { instances?: InstanceEntry[] }).instances ?? [];
   } catch {
   }
   fs.writeFileSync(
-    path.join(stateDir(), "instances.json"),
+    path.join(stateDir(), "cli-instances.json"),
     JSON.stringify({ version: 1, instances: [...instances, entry] }, null, 2),
   );
 }
@@ -274,7 +275,7 @@ const fakeProject = argv[argv.indexOf("--path") + 1] ?? "";
 if (!noListen && fakePort > 0 && fakeHome !== "" && fakeProject !== "") {
   const fakeIndex = pathModule.join(fakeHome, ".godot-autopilot", "instances.json");
   fs.mkdirSync(pathModule.dirname(fakeIndex), { recursive: true });
-  fs.writeFileSync(fakeIndex, JSON.stringify({ instances: [{
+  writePluginInstances(fakeHome, [{
     instance_id: "fake-" + process.pid,
     port: fakePort,
     pid: process.pid,
@@ -286,7 +287,7 @@ if (!noListen && fakePort > 0 && fakeHome !== "" && fakeProject !== "") {
     started_at: Date.now(),
     version: "0.3.1",
     port_source: "persisted"
-  }] }));
+  }]);;
 }
 if (process.env.GDA_FAKE_GODOT_EXIT === "1") {
   process.exit(3);

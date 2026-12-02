@@ -1,3 +1,4 @@
+import { writePluginInstances } from "./support/plugin-instances";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import net from "node:net";
 import fs from "node:fs";
@@ -53,7 +54,7 @@ function makeEntry(overrides: Partial<InstanceEntry> = {}): InstanceEntry {
 function writePluginIndex(records: unknown[]): void {
   const dir = path.join(tmp, ".godot-autopilot");
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({ instances: records }, null, 2));
+  writePluginInstances(tmp, records);
 }
 
 function pluginRecord(port: number, pid: number): Record<string, unknown> {
