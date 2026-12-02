@@ -40,9 +40,9 @@ const PATH_ROOTS = [
 
 const EXPECTED = {
   aliasCount: 317,
-  catalogRowCount: 568,
+  catalogRowCount: 566,
   matrixRowCount: 562,
-  srcCppCount: 113,
+  srcCppCount: 111,
 } as const;
 const HISTORICAL_REFERENCES: Array<{ path: string; reason: string }> = [
   { path: ".handoff/evidence/T-01/callpath-finding.md", reason: "历史证据页引用" },
