@@ -10,6 +10,7 @@
 #include "core/control/control_service.hpp"
 #include "core/control/invocation_service.hpp"
 #include "core/protocol/gcp_envelope.hpp"
+#include "util/json_value.hpp"
 
 namespace gda {
 namespace control {
@@ -54,14 +55,21 @@ public:
   void set_instance_id(const std::string &instance_id);
 
   static bool looks_like_auth_frame(const std::string &text);
+  static bool looks_like_auth_frame(const godot_autopilot::util::JsonValue &doc);
   static bool looks_like_gcp(const std::string &text);
+  static bool looks_like_gcp(const godot_autopilot::util::JsonValue &doc);
 
   static bool encode(const gcp::GcpEnvelope &envelope, std::string &out);
   static bool decode(const std::string &text, gcp::GcpEnvelope &out,
                      std::string &error);
+  static bool decode(const godot_autopilot::util::JsonValue &doc,
+                     gcp::GcpEnvelope &out, std::string &error);
 
   DispatchResult handle_frame(std::uint64_t connection_id,
                               const std::string &text);
+  DispatchResult handle_frame(
+      std::uint64_t connection_id,
+      const godot_autopilot::util::JsonValue &doc);
 
   bool publish_event(const std::string &event_type,
                      const std::string &payload, std::uint64_t connection_id,

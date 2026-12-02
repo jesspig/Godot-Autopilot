@@ -24,8 +24,6 @@ namespace util {
 
 namespace {
 
-constexpr int kMaxDepth = 1000;
-
 const char* JsonTypeName(const JsonValue& value) noexcept {
   if (value.IsNull()) return "null";
   if (value.IsBool()) return "bool";
@@ -275,29 +273,36 @@ JsonValue ParseNumberToken(std::string_view token) {
 
 class BuildHandler : public rapidjson::BaseReaderHandler<rapidjson::UTF8<>, BuildHandler> {
  public:
-  explicit BuildHandler(DuplicateKeyPolicy policy) : policy_(policy) {}
+  explicit BuildHandler(DuplicateKeyPolicy policy, const ParseLimits& limits)
+      : policy_(policy), limits_(limits) {}
 
   bool Null() {
+    CountNode();
     Emit(JsonValue(nullptr));
     return true;
   }
   bool Bool(bool b) {
+    CountNode();
     Emit(JsonValue(b));
     return true;
   }
   bool Int(int i) {
+    CountNode();
     Emit(JsonValue(static_cast<int64_t>(i)));
     return true;
   }
   bool Uint(unsigned i) {
+    CountNode();
     Emit(JsonValue(static_cast<int64_t>(i)));
     return true;
   }
   bool Int64(int64_t i) {
+    CountNode();
     Emit(JsonValue(i));
     return true;
   }
   bool Uint64(uint64_t i) {
+    CountNode();
     if (i > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
       throw JsonError(JsonErrorCode::deserialization_failed,
                       "JSON parse error: uint64 value out of int64 range: " + std::to_string(i));
@@ -306,15 +311,18 @@ class BuildHandler : public rapidjson::BaseReaderHandler<rapidjson::UTF8<>, Buil
     return true;
   }
   bool Double(double d) {
+    CountNode();
     if (!std::isfinite(d)) ThrowParse("number out of range");
     Emit(JsonValue(d));
     return true;
   }
   bool RawNumber(const char* str, rapidjson::SizeType length, bool) {
+    CountNode();
     Emit(ParseNumberToken(std::string_view(str, length)));
     return true;
   }
   bool String(const char* str, rapidjson::SizeType length, bool) {
+    CountNode();
     Emit(JsonValue(std::string(str, length)));
     return true;
   }
@@ -359,9 +367,16 @@ class BuildHandler : public rapidjson::BaseReaderHandler<rapidjson::UTF8<>, Buil
     std::string segment;
   };
 
+  void CountNode() {
+    if (nodes_ >= limits_.max_nodes) {
+      ThrowParse("node quota exceeds " + std::to_string(limits_.max_nodes));
+    }
+    ++nodes_;
+  }
+
   void Push(bool is_object) {
-    if (stack_.size() >= static_cast<size_t>(kMaxDepth)) {
-      ThrowParse("nesting depth exceeds " + std::to_string(kMaxDepth));
+    if (stack_.size() >= limits_.max_depth) {
+      ThrowParse("nesting depth exceeds " + std::to_string(limits_.max_depth));
     }
     Frame frame;
     frame.is_object = is_object;
@@ -399,9 +414,32 @@ class BuildHandler : public rapidjson::BaseReaderHandler<rapidjson::UTF8<>, Buil
   }
 
   DuplicateKeyPolicy policy_;
+  ParseLimits limits_;
+  std::size_t nodes_{0};
   std::vector<Frame> stack_;
   JsonValue root_;
 };
+
+JsonValue ParseWithLimits(std::string_view json, DuplicateKeyPolicy policy,
+                          const ParseLimits &limits) {
+  if (json.empty()) ThrowParse("unexpected end of input");
+  if (json.size() > limits.max_bytes) {
+    ThrowParse("byte quota exceeds " + std::to_string(limits.max_bytes));
+  }
+  if (json.find('\0') != std::string_view::npos) ThrowParse("unexpected character");
+  rapidjson::MemoryStream stream(json.data(), json.size());
+  BuildHandler handler(policy, limits);
+  rapidjson::Reader reader;
+  constexpr unsigned flags = rapidjson::kParseValidateEncodingFlag |
+                             rapidjson::kParseNumbersAsStringsFlag;
+  if (!reader.Parse<flags>(stream, handler)) {
+    throw JsonError(JsonErrorCode::parse_error,
+                    "JSON parse error: " +
+                        std::string(rapidjson::GetParseError_En(reader.GetParseErrorCode())) +
+                        " at offset " + std::to_string(reader.GetErrorOffset()));
+  }
+  return handler.TakeResult();
+}
 
 } // namespace
 
@@ -538,20 +576,12 @@ JsonValue& JsonValue::operator=(const JsonValue& other) {
 }
 
 JsonValue JsonValue::Parse(std::string_view json, DuplicateKeyPolicy policy) {
-  if (json.empty()) ThrowParse("unexpected end of input");
-  if (json.find('\0') != std::string_view::npos) ThrowParse("unexpected character");
-  rapidjson::StringStream stream(json.data());
-  BuildHandler handler(policy);
-  rapidjson::Reader reader;
-  constexpr unsigned flags = rapidjson::kParseValidateEncodingFlag |
-                             rapidjson::kParseNumbersAsStringsFlag;
-  if (!reader.Parse<flags>(stream, handler)) {
-    throw JsonError(JsonErrorCode::parse_error,
-                    "JSON parse error: " +
-                        std::string(rapidjson::GetParseError_En(reader.GetParseErrorCode())) +
-                        " at offset " + std::to_string(reader.GetErrorOffset()));
-  }
-  return handler.TakeResult();
+  return ParseWithLimits(json, policy, ParseLimits{});
+}
+
+JsonValue JsonValue::Parse(std::string_view json, DuplicateKeyPolicy policy,
+                           const ParseLimits& limits) {
+  return ParseWithLimits(json, policy, limits);
 }
 
 std::string JsonValue::SanitizeUtf8(std::string_view text) {

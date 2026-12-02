@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core/transport/ipc_framing.hpp"
+#include "util/json_value.hpp"
 
 namespace godot_autopilot {
 namespace ipc_transport {
@@ -24,6 +25,14 @@ constexpr std::size_t kMaxIpcConnectionBuffer = ipc_framing::max_wire_buffer_byt
 constexpr std::size_t kMaxIpcWriteBufferBytes = 1024 * 1024;
 constexpr std::size_t kMaxIpcOutboxBytes = 1024 * 1024;
 constexpr std::chrono::minutes kIpcIdleTimeout{10};
+
+inline util::ParseLimits ipc_parse_limits() {
+  util::ParseLimits limits;
+  limits.max_nodes = 10000;
+  limits.max_bytes = ipc_framing::kMaxFrameBytes;
+  limits.max_depth = 128;
+  return limits;
+}
 
 #ifdef _WIN32
 using socket_handle = std::uintptr_t;
@@ -38,6 +47,8 @@ struct IpcConnectionStats {
   std::uint64_t accepted{0};
   std::uint64_t closed{0};
   std::uint64_t bytes_read{0};
+  std::uint64_t unauthenticated_rejected{0};
+  std::uint64_t parse_attempts{0};
 };
 
 class IpcTransport {
@@ -62,6 +73,8 @@ public:
   void pump();
   std::size_t connection_count() const;
   const IpcConnectionStats &stats() const;
+  void note_parse_attempt();
+  static IpcTransport &parse_counter();
   bool acquire_in_flight();
   void release_in_flight();
 
