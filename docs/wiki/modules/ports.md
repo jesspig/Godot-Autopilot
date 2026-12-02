@@ -9,7 +9,6 @@ tags:
   - 发现链
 timestamp: "2026-11-23T17:28:29+08:00"
 resource:
-  - src/core/transport/port_resolver.cpp
   - src/core/transport/port_recovery.hpp
   - src/core/server_context.cpp
   - src/core/storage/instance_registry.cpp
@@ -22,7 +21,7 @@ resource:
 
 # 端口与实例登记
 
-> **0.3.2**：REST `/api`、API token 与 `endpoints.api` 已移除；端口仍由插件持有并写入实例登记，CLI `--port` 仅作连接覆写。`McpConfigDock` 状态区已删除，端口/错误改由 `gda status` 与日志面板承担。
+> **0.3.2**：REST `/api`、API token 与旧版 REST 端点字段已移除；本机控制面只通过环回 IPC 端点寻址。`McpConfigDock` 状态区已删除，端点/错误改由 `gda status` 与日志面板承担。
 
 > 审计日期：2026-11-23（本轮增量同步：IPC 帧长/令牌契约与不回退重发、存储原子写入、端口常量收敛；端口随机化语义见正文）
 
@@ -110,9 +109,9 @@ resource:
 
 关键字段语义：
 
-- `port` 与 `endpoints.mcp.port` 是**同一个端口**。
-- `endpoints.mcp.auth` 为 `"none"`（MCP 面沿用可信客户端模型）；`endpoints.ipc` 存在时，IPC 首帧 `initialize` 需在 `params._meta.gda_token` 带令牌。
-- 0.3.2 起不再有 `api_token` 与 `endpoints.api`（REST 面已移除）。
+- 旧登记中的 `port` 与旧版 MCP 端点端口曾是同一坐标；新登记只写 `endpoints.ipc`。
+- 旧版 MCP 端点字段已从登记中移除；`endpoints.ipc` 存在时，IPC 首帧需在 `params._meta.gda_token` 带令牌。
+- 0.3.2 起不再有 `api_token` 与 REST 端点字段（REST 面已移除）。
 - `port_source` 取 `env`、`persisted`、`first_random`、`auto_reassigned`，用于说明本次端口来自哪一级；旧记录缺该字段时按空串处理。
 - `gda_home` 记录本次实例解析出的集中根，便于排查「多用户 / 多 HOME」造成的分叉。
 

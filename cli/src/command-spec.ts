@@ -1,17 +1,169 @@
 import {
   FLAG_MIGRATIONS,
   flagMigrationMessage,
-  GLOBAL_BOOLEAN_FLAGS,
-  GLOBAL_SCOPE_FLAGS,
-  GLOBAL_STRING_FLAGS,
-  repeatableFlag,
-  VALUE_ALIASES,
   type FlagMigration,
+  type GlobalOptions,
 } from "./args";
 import { CliError, ExitCode } from "./errors";
+import { CLI_VERSION } from "./version";
 
 export type FlagType = "string" | "number" | "boolean";
 export type RiskLevel = "none" | "low" | "high";
+
+const GLOBAL_FLAG_TYPES: Record<string, FlagType> = {
+  "--help": "boolean",
+  "--version": "boolean",
+  "--format": "string",
+  "--json": "boolean",
+  "--pretty": "boolean",
+  "--raw": "boolean",
+  "--confirm": "boolean",
+  "--timeout": "string",
+  "--port": "string",
+  "--id": "string",
+  "--socket": "string",
+  "--project": "string",
+  "--args-file": "string",
+  "--tag": "string",
+  "--include": "string",
+};
+
+const VALUE_ALIASES: Readonly<Record<string, { key: keyof GlobalOptions; value: string }>> = {
+  "--json": { key: "formatText", value: "json" },
+};
+
+const REPEATABLE_FLAGS: ReadonlySet<string> = new Set(["--tag", "--include"]);
+
+const RETIRED_FLAGS: ReadonlySet<string> = new Set(["--port"]);
+
+const LEGACY_GLOBAL_FLAG_TYPES: Readonly<Record<string, FlagType>> = {
+  "--port": "string",
+  "--id": "string",
+  "--project": "string",
+  "--timeout": "string",
+  "--protocol": "string",
+  "--category": "string",
+  "--tags": "string",
+  "--tag": "string",
+  "--include": "string",
+  "--artifact": "string",
+  "--path": "string",
+  "--source": "string",
+  "--args": "string",
+  "--args-file": "string",
+  "--save-images": "string",
+  "--godot": "string",
+  "--wait": "string",
+  "--tail": "string",
+  "--probe-level": "string",
+  "--probe-port": "string",
+  "--report-file": "string",
+  "--skill-file": "string",
+  "--input-file": "string",
+  "--socket": "string",
+  "--format": "string",
+  "--export-format": "string",
+  "--slow": "string",
+  "--limit": "string",
+  "--save": "string",
+  "--interval": "string",
+  "--docs-file": "string",
+  "--section": "string",
+  "--member": "string",
+  "--kind": "string",
+  "--engine": "string",
+  "--class": "string",
+  "--pretty": "boolean",
+  "--raw": "boolean",
+  "--help": "boolean",
+  "--version": "boolean",
+  "--headless": "boolean",
+  "--play": "boolean",
+  "--no-import": "boolean",
+  "--force-stop": "boolean",
+  "--force-any": "boolean",
+  "--force-clear": "boolean",
+  "--force-install": "boolean",
+  "--all-projects": "boolean",
+  "--all-buckets": "boolean",
+  "--projects": "boolean",
+  "--stale": "boolean",
+  "--progress": "boolean",
+  "--offline": "boolean",
+  "--with-csharp-runtime": "boolean",
+  "--check": "boolean",
+  "--confirm": "boolean",
+  "--full": "boolean",
+  "--prune": "boolean",
+};
+
+const FLAG_OPTION_KEYS: Readonly<Record<string, keyof GlobalOptions>> = {
+  "--id": "id",
+  "--project": "project",
+  "--timeout": "timeoutText",
+  "--category": "category",
+  "--tags": "tagsText",
+  "--tag": "tag",
+  "--include": "include",
+  "--artifact": "artifactText",
+  "--path": "pathText",
+  "--source": "sourceText",
+  "--args": "argsJson",
+  "--args-file": "argsFile",
+  "--save-images": "saveImages",
+  "--godot": "godot",
+  "--wait": "waitText",
+  "--tail": "tailText",
+  "--probe-level": "probe",
+  "--probe-port": "probe",
+  "--report-file": "file",
+  "--skill-file": "file",
+  "--input-file": "file",
+  "--socket": "socketText",
+  "--format": "formatText",
+  "--export-format": "exportFormat",
+  "--slow": "slowText",
+  "--limit": "limitText",
+  "--save": "saveText",
+  "--interval": "intervalText",
+  "--docs-file": "docsFile",
+  "--section": "section",
+  "--member": "member",
+  "--kind": "kind",
+  "--engine": "engine",
+  "--class": "classFilter",
+  "--pretty": "pretty",
+  "--raw": "raw",
+  "--help": "help",
+  "--version": "version",
+  "--headless": "headless",
+  "--play": "play",
+  "--no-import": "noImport",
+  "--force-stop": "force",
+  "--force-any": "forceAny",
+  "--force-clear": "force",
+  "--force-install": "force",
+  "--all-projects": "all",
+  "--all-buckets": "all",
+  "--projects": "projectsView",
+  "--stale": "stale",
+  "--progress": "progress",
+  "--offline": "offline",
+  "--with-csharp-runtime": "withCsharpRuntime",
+  "--check": "check",
+  "--confirm": "confirm",
+  "--full": "full",
+  "--prune": "prune",
+};
+
+for (const [name, type] of Object.entries(LEGACY_GLOBAL_FLAG_TYPES)) {
+  if (!(name in GLOBAL_FLAG_TYPES)) GLOBAL_FLAG_TYPES[name] = type;
+}
+
+function repeatableFlag(name: string): boolean {
+  return REPEATABLE_FLAGS.has(name);
+}
+
 
 export interface CommandFlag {
   name: string;
@@ -1368,7 +1520,7 @@ export function extractCommandTokens(argv: string[]): CommandTokens {
     if (token === "--") break;
     if (token.startsWith("-")) {
       const name = token.split("=", 1)[0];
-      const takesValue = GLOBAL_STRING_FLAGS[name] !== undefined && !token.includes("=");
+      const takesValue = GLOBAL_FLAG_TYPES[name] === "string" && !token.includes("=");
       i += takesValue ? 2 : 1;
       continue;
     }
@@ -1381,18 +1533,14 @@ export function extractCommandTokens(argv: string[]): CommandTokens {
 }
 
 function globalFlagTypes(): Map<string, FlagType> {
-  const types = new Map<string, FlagType>();
-  for (const name of GLOBAL_SCOPE_FLAGS) {
-    if (GLOBAL_STRING_FLAGS[name] !== undefined) types.set(name, "string");
-    else if (GLOBAL_BOOLEAN_FLAGS[name] !== undefined) types.set(name, "boolean");
-  }
-  return types;
+  return new Map<string, FlagType>(Object.entries(GLOBAL_FLAG_TYPES));
 }
 
 export function globalFlags(): CommandFlag[] {
   const types = globalFlagTypes();
   for (const name of Object.keys(VALUE_ALIASES)) types.set(name, "boolean");
   return [...types.entries()]
+    .filter(([name]) => !RETIRED_FLAGS.has(name))
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([name, type]) => ({
       name,
@@ -1411,12 +1559,10 @@ export function parseCommandArgs(spec: CommandSpec, argv: string[]): ParsedComma
   const allowed = globalFlagTypes();
   const repeatable = new Set<string>();
   for (const flag of spec.flags) {
-    if (flag.scope === "command") {
-      allowed.set(flag.name, flag.type);
-      if (flag.repeatable === true || repeatableFlag(flag.name)) repeatable.add(flag.name);
-    }
+    allowed.set(flag.name, flag.type);
+    if (flag.repeatable === true || repeatableFlag(flag.name)) repeatable.add(flag.name);
   }
-  for (const name of GLOBAL_SCOPE_FLAGS) {
+  for (const name of Object.keys(GLOBAL_FLAG_TYPES)) {
     if (repeatableFlag(name)) repeatable.add(name);
   }
   const options: Record<string, string | number | boolean | string[]> = {};
@@ -1443,6 +1589,9 @@ export function parseCommandArgs(spec: CommandSpec, argv: string[]): ParsedComma
     }
     const eq = token.indexOf("=");
     const name = eq === -1 ? token : token.slice(0, eq);
+    if (RETIRED_FLAGS.has(name)) {
+      throw usageError(spec, flagMigrationMessage(name) ?? `unknown option ${name}`);
+    }
     const alias = VALUE_ALIASES[name];
     const type = allowed.get(name);
     if (alias === undefined && type === undefined) {
@@ -1481,6 +1630,10 @@ export function parseCommandArgs(spec: CommandSpec, argv: string[]): ParsedComma
         options[name] = value;
       }
     }
+    if (alias === undefined) {
+      const key = FLAG_OPTION_KEYS[name];
+      if (key !== undefined) (options as Record<string, unknown>)[key] = options[name];
+    }
     if (flag?.conflictsWith !== undefined) {
       for (const other of flag.conflictsWith) {
         if (options[other] !== undefined) throw usageError(spec, `option ${name} conflicts with ${other}`);
@@ -1504,6 +1657,60 @@ export function parseCommandArgs(spec: CommandSpec, argv: string[]): ParsedComma
     }
   }
   return { spec, options, positionals };
+}
+
+
+const ALL_KNOWN_FLAGS: CommandFlag[] = (() => {
+  const flags = new Map<string, CommandFlag>();
+  for (const flag of [...globalFlags(), ...COMMAND_SPECS.flatMap((entry) => entry.flags)]) {
+    if (!flags.has(flag.name)) flags.set(flag.name, { ...flag, conflictsWith: undefined });
+  }
+  for (const [name, type] of Object.entries(LEGACY_GLOBAL_FLAG_TYPES)) {
+    if (!flags.has(name)) {
+      flags.set(name, { name, type, scope: "global", description: "Global option", repeatable: repeatableFlag(name) });
+    }
+  }
+  return [...flags.values()];
+})();
+
+const GLOBAL_FALLBACK_SPEC: CommandSpec = define({
+  group: "gda",
+  subcommand: "options",
+  description: "Global options",
+  flags: ALL_KNOWN_FLAGS,
+  positional: [{ name: "args", type: "string", required: false, description: "Command arguments", repeatable: true }],
+});
+
+export function parseGlobalOptions(argv: string[]): ParsedCommandArgs {
+  return parseCommandArgs(GLOBAL_FALLBACK_SPEC, argv);
+}
+
+export const TOP_LEVEL_COMMANDS: ReadonlyArray<{ name: string; description: string }> = [
+  ...LEGACY_ALIASES.filter(([from]) => !from.includes(" ") && from !== "diagnose")
+    .map(([from, to]) => ({ name: from, description: findSpec(to)?.description ?? "" })),
+  { name: "batch", description: "Run multiple tool calls over one native IPC session" },
+].sort((a, b) => a.name.localeCompare(b.name));
+
+export function rootHelpText(): string {
+  return [
+    `gda ${CLI_VERSION} — Godot Autopilot CLI`,
+    "",
+    "Usage:",
+    "  gda [global options] <command> [args...]",
+    "",
+    "Commands:",
+    ...TOP_LEVEL_COMMANDS.map((entry) => `  ${entry.name.padEnd(12)} ${entry.description}`),
+    "",
+    "Global options:",
+    "  --format <json>  Machine output format; --json is the compatibility alias",
+    ...ALL_KNOWN_FLAGS.filter((flag) => flag.name !== "--format").sort((a, b) => a.name.localeCompare(b.name)).map(flagLine),
+    "",
+    "Domains:",
+    ...COMMAND_GROUPS.map((group) => `  ${group.name.padEnd(12)} ${group.description}`),
+    "",
+    "Exit codes:",
+    ...EXIT_CODE_HELP.map(([code, label]) => `  ${code}  ${label}`),
+  ].join("\n");
 }
 
 function flagLine(flag: CommandFlag): string {

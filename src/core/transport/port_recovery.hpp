@@ -20,7 +20,6 @@ namespace port_recovery {
 
 struct ResidualInstance {
   std::string instance_id;
-  int port{0};
   int pid{0};
   bool alive{false};
 };
@@ -53,7 +52,6 @@ RecoveryPlan analyze(const std::vector<InstanceRecord> &records,
     }
     ResidualInstance residual;
     residual.instance_id = record.instance_id;
-    residual.port = record.port;
     residual.pid = record.pid;
     residual.alive = is_alive(record.pid);
     if (residual.alive) {
@@ -67,8 +65,7 @@ RecoveryPlan analyze(const std::vector<InstanceRecord> &records,
 
 inline std::string describe(const ResidualInstance &residual) {
   return "instance " + residual.instance_id + " (pid " +
-         std::to_string(residual.pid) + ", port " +
-         std::to_string(residual.port) + ")";
+         std::to_string(residual.pid) + ")";
 }
 
 inline bool remove_owned_socket(const IpcEndpointEntry &ipc) {
@@ -127,13 +124,12 @@ inline size_t cleanup_stale_for_start(const std::string &project_path,
   return removed;
 }
 
-inline std::string build_hint(const RecoveryPlan &plan, int port) {
+inline std::string build_hint(const RecoveryPlan &plan) {
   const size_t total = plan.stale.size() + plan.live.size();
   if (total == 0) {
     return std::string();
   }
-  std::string hint = "port " + std::to_string(port) +
-                     " is unavailable; this project has " +
+  std::string hint = "the native IPC endpoint is unreachable; this project has " +
                      std::to_string(total) +
                      " residual instance registration(s) from an earlier run";
   if (!plan.stale.empty()) {
@@ -149,7 +145,7 @@ inline std::string build_hint(const RecoveryPlan &plan, int port) {
     for (const ResidualInstance &residual : plan.live) {
       hint += " " + describe(residual);
     }
-    hint += "; stop that process or choose another port";
+    hint += "; stop that process or choose another endpoint";
   }
   hint +=
       "; the registration files live in the instances directory of the GDA "

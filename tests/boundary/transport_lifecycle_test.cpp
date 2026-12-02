@@ -8,6 +8,7 @@
 #include "core/transport/ipc_waiters.hpp"
 #include "core/transport/port_recovery.hpp"
 #include "core/transport/transport_lifecycle.hpp"
+#include "util/json_value.hpp"
 #include "tools/base/register_all.hpp"
 
 #include <gtest/gtest.h>
@@ -89,22 +90,6 @@ private:
   std::string name_;
   std::string previous_;
   bool had_previous_{false};
-};
-
-class NativeBindFailureContext : public godot_autopilot::ServerContext {
-public:
-  explicit NativeBindFailureContext(godot_autopilot::CommandQueue &queue)
-      : ServerContext(queue) {}
-  int bind_calls() const { return bind_calls_; }
-
-protected:
-  bool bind_transport() override {
-    ++bind_calls_;
-    return false;
-  }
-
-private:
-  int bind_calls_{0};
 };
 
 InstanceRecord make_record(const std::string &instance_id, int port, int pid,
@@ -248,7 +233,7 @@ TEST(IpcWaiterSetTest, CancelRejectsNewWaitersAndJoinWaitsForCompletion) {
   EXPECT_EQ(waiters.size(), 0u);
 }
 
-TEST(ServerContextRollbackTest, NativeBindFailureRollsBackAndAllowsRetry) {
+TEST(ServerContextRefusalTest, LegacyTransportEnvIsRejectedWithStructuredError) {
   const std::filesystem::path home =
       std::filesystem::temp_directory_path() /
       ("gda-t05-rollback-" +
@@ -266,18 +251,22 @@ TEST(ServerContextRollbackTest, NativeBindFailureRollsBackAndAllowsRetry) {
   godot_autopilot::clear_active_registry();
 
   godot_autopilot::CommandQueue queue;
-  NativeBindFailureContext context(queue);
+  godot_autopilot::ServerContext context(queue);
   EXPECT_FALSE(context.start());
-  EXPECT_EQ(context.bind_calls(), 1);
   EXPECT_FALSE(context.is_running());
-  EXPECT_NE(context.last_error().find("native control plane bind failed"),
-            std::string::npos);
+  godot_autopilot::util::JsonValue error_doc;
+  ASSERT_NO_THROW(error_doc = godot_autopilot::util::JsonValue::Parse(
+                      context.last_error()));
+  const godot_autopilot::util::JsonValue *code = error_doc.Find("code");
+  ASSERT_NE(code, nullptr);
+  EXPECT_EQ(code->GetString(), "transport_env_refused");
+  EXPECT_NE(context.last_error().find("GODOT_AUTOPILOT_PORT"), std::string::npos);
+  EXPECT_NE(context.last_error().find("GODOT_AUTOPILOT_HOST"), std::string::npos);
   EXPECT_FALSE(
       godot_autopilot::ipc_transport::ipc_transport_instance().is_listening());
   EXPECT_TRUE(godot_autopilot::get_active_registry()->all_any().empty());
 
   EXPECT_FALSE(context.start());
-  EXPECT_EQ(context.bind_calls(), 2);
   EXPECT_FALSE(context.is_running());
   EXPECT_FALSE(
       godot_autopilot::ipc_transport::ipc_transport_instance().is_listening());
@@ -334,7 +323,7 @@ TEST(PortRecoveryTest, SkipsTheCurrentProcessRecord) {
 
 TEST(PortRecoveryTest, HintStaysEmptyWithoutResidualRecords) {
   const RecoveryPlan plan;
-  EXPECT_TRUE(build_hint(plan, 9527).empty());
+  EXPECT_TRUE(build_hint(plan).empty());
 }
 
 TEST(PortRecoveryTest, HintNamesResidualRecordsWithoutLeakingTokens) {
@@ -344,10 +333,10 @@ TEST(PortRecoveryTest, HintNamesResidualRecordsWithoutLeakingTokens) {
   };
   const RecoveryPlan plan = godot_autopilot::port_recovery::analyze(
       records, "C:/proj", 999, [](int pid) { return pid == 222; });
-  const std::string hint = build_hint(plan, 9527);
+  const std::string hint = build_hint(plan);
   EXPECT_NE(hint.find("gda-dead"), std::string::npos);
   EXPECT_NE(hint.find("gda-live"), std::string::npos);
-  EXPECT_NE(hint.find("9527"), std::string::npos);
+  EXPECT_NE(hint.find("endpoint is unreachable"), std::string::npos);
   EXPECT_EQ(hint.find("super-secret-token"), std::string::npos);
   EXPECT_EQ(hint.find("another-secret-token"), std::string::npos);
 }
@@ -356,11 +345,10 @@ TEST(PortRecoveryTest, DescribesResidualInstanceWithoutToken) {
   ResidualInstance residual;
   residual.instance_id = "gda-x";
   residual.pid = 42;
-  residual.port = 9527;
   const std::string text = describe(residual);
   EXPECT_NE(text.find("gda-x"), std::string::npos);
   EXPECT_NE(text.find("42"), std::string::npos);
-  EXPECT_NE(text.find("9527"), std::string::npos);
+  EXPECT_EQ(text.find("9527"), std::string::npos);
 }
 
 TEST(TransportLifecycleTest, FinalOutcomeJoinsOnlyFinishedWorkers) {

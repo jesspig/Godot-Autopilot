@@ -700,16 +700,20 @@ describe("连接与端口", () => {
     expect(e.suggestion).toContain("--id");
   });
 
-  test("GODOT_AUTOPILOT_PORT 指向 stub", async () => {
+  test("GODOT_AUTOPILOT_PORT 命中时拒绝连接", async () => {
     const { port } = await recordingServer(() => envelope(okEnvelope([textContent('{"ok":true}')])));
     const old = process.env.GODOT_AUTOPILOT_PORT;
     process.env.GODOT_AUTOPILOT_PORT = String(port);
     try {
-      const cap = captureOutput();
-      const code = await ping([], {});
-      cap.restore();
-      expect(code).toBe(ExitCode.Success);
-      expect(JSON.parse(cap.stdout()).data).toEqual({ ok: true });
+      let caught: unknown;
+      try {
+        await ping([], {});
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(CliError);
+      expect((caught as CliError).code).toBe(ExitCode.Usage);
+      expect((caught as CliError).message).toContain("GODOT_AUTOPILOT_PORT");
     } finally {
       if (old === undefined) delete process.env.GODOT_AUTOPILOT_PORT;
       else process.env.GODOT_AUTOPILOT_PORT = old;

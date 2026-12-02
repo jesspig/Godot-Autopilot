@@ -20,7 +20,6 @@ struct InstanceRecord {
   std::string gda_home;
   int64_t started_at{0};
   std::string version;
-  std::string port_source;
 };
 
 godot_autopilot::util::JsonValue record_to_json(const InstanceRecord &record);

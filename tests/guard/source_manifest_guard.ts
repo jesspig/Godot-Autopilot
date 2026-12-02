@@ -14,11 +14,9 @@ import {
 
 const PLUGIN_MANIFESTS = [
   "gda_core.cmake",
-  "api_core.cmake",
   "api_contract.cmake",
   "api_storage.cmake",
   "api_transport.cmake",
-  "api_cli.cmake",
   "api_instance_guard.cmake",
 ];
 const L1_MANIFESTS = [
@@ -26,11 +24,8 @@ const L1_MANIFESTS = [
   "api_unit_contract.cmake",
   "api_unit_storage.cmake",
   "api_unit_transport.cmake",
-  "api_unit_cli.cmake",
-  "api_unit_docs.cmake",
   "api_unit_instance_guard.cmake",
 ];
-const PROBE_MANIFESTS = ["api_probe.cmake"];
 const MANIFEST_BLOCK_PATTERN = /(?:set|add_executable)\s*\(([^)]*)\)/gs;
 const LIBRARY_BLOCK_PATTERN = /add_library\s*\(([^)]*)\)/gs;
 const VAR_REF_PATTERN = /\$\{[^}]+\}/;
@@ -254,7 +249,7 @@ function writeSourceList(root: string, name: string, variable: string, sources: 
 }
 
 function writeFixtureManifests(root: string): void {
-  for (const name of [...PLUGIN_MANIFESTS, ...L1_MANIFESTS, ...PROBE_MANIFESTS]) {
+  for (const name of [...PLUGIN_MANIFESTS, ...L1_MANIFESTS]) {
     writeSample(root, path.join("cmake", "sources", name), "set(FIXTURE_SOURCES)\n");
   }
 }
@@ -353,8 +348,8 @@ function runSelfTests(): number {
             sources: ["src/core.cpp"],
           },
           {
-            file: "api_unit_docs.cmake",
-            variable: "GDA_UNIT_DOCS_SOURCES",
+            file: "api_unit_instance_guard.cmake",
+            variable: "GDA_UNIT_INSTANCE_GUARD_SOURCES",
             sources: ["src/tools/base/tool_args.cpp"],
           },
         ],
@@ -417,9 +412,9 @@ function runSelfTests(): number {
     },
     {
       name: "可选清单读错误",
-      spec: { production: ["src/core.cpp"], omitManifest: "api_unit_docs.cmake" },
+      spec: { production: ["src/core.cpp"], omitManifest: "api_unit_instance_guard.cmake" },
       expectedErrors: [],
-      expectedReadError: "api_unit_docs.cmake",
+      expectedReadError: "api_unit_instance_guard.cmake",
     },
     {
       name: "tests token 存在",

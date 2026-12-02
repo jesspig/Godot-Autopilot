@@ -253,17 +253,12 @@ TEST(MonitorTest, RequestStackAndScopeRestore) {
 
 TEST(MonitorTest, BuildAttrsAndJsonEscapeHandleQuotes) {
     using godot_autopilot::monitor::build_attrs;
-    using godot_autopilot::monitor::json_escape;
 
     const std::string attrs = build_attrs({{"a", "b\"c"}});
     EXPECT_NE(attrs.find("\"a\""), std::string::npos);
     EXPECT_NE(attrs.find("\\\""), std::string::npos);
     EXPECT_EQ(attrs, "{\"a\":\"b\\\"c\"}");
 
-    EXPECT_EQ(json_escape("line1\nline2"), "line1\\nline2");
-    EXPECT_EQ(json_escape("q\"q"), "q\\\"q");
-    EXPECT_EQ(json_escape("tab\tx"), "tab\\tx");
-    EXPECT_EQ(json_escape("back\\slash"), "back\\\\slash");
 }
 
 TEST(MonitorTest, SanitizeFieldTruncatesAndStripsTokens) {

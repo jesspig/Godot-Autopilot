@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 
-import { usageText, type GlobalOptions } from "../src/args";
+import { rootHelpText as usageText } from "../src/command-spec";
+import type { GlobalOptions } from "../src/args";
 import { matchesProjectPath, run as runInstall } from "../src/commands/install";
 import { builtinRetiredSkills } from "../src/skills";
 
