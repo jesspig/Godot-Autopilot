@@ -457,3 +457,152 @@ TEST(IpcTransportTest, SlowReaderIsDisconnectedWithoutAffectingOtherConnections)
   close_test_socket(fast);
   transport.stop();
 }
+
+TEST(IpcTransportTest, PreAuthOversizeFrameRejectedWithoutParse) {
+  namespace ipc = godot_autopilot::ipc_transport;
+  ipc::IpcTransport transport;
+  std::string error;
+  ASSERT_TRUE(transport.listen_tcp("127.0.0.1", 0, "quota-token", error))
+      << error;
+  std::atomic<bool> running{true};
+  std::atomic<int> handled{0};
+  transport.set_line_handler([&](std::uint64_t, const std::string &) {
+    handled.fetch_add(1);
+  });
+  std::thread pump([&]() {
+    while (running.load()) {
+      transport.pump();
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  });
+
+  const test_socket socket = connect_tcp(transport.port());
+  ASSERT_NE(socket, kInvalidTestSocket);
+  const std::string padding(4 * 1024 * 1024, 'x');
+  const std::string frame = "{\"id\":1,\"params\":{\"gda_token\":\"" +
+                            padding + "\"}}";
+  ASSERT_TRUE(send_all(socket,
+                       godot_autopilot::ipc_framing::encode_length_prefixed(frame)));
+  const std::uint64_t reject_deadline =
+      transport.stats().unauthenticated_rejected + 1;
+  for (int attempt = 0;
+       attempt < 400 && transport.stats().unauthenticated_rejected < reject_deadline;
+       ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_GE(transport.stats().unauthenticated_rejected, reject_deadline);
+  EXPECT_EQ(transport.stats().parse_attempts, 0u);
+  EXPECT_EQ(handled.load(), 0);
+
+  running.store(false);
+  pump.join();
+  close_test_socket(socket);
+  transport.stop();
+}
+
+TEST(IpcTransportTest, PreAuthFrameAtUnauthLimitIsAccepted) {
+  namespace ipc = godot_autopilot::ipc_transport;
+  ipc::IpcTransport transport;
+  std::string error;
+  ASSERT_TRUE(transport.listen_tcp("127.0.0.1", 0, "edge-token", error))
+      << error;
+  std::atomic<bool> running{true};
+  std::atomic<int> handled{0};
+  transport.set_line_handler([&](std::uint64_t connection_id,
+                                 const std::string &) {
+    handled.fetch_add(1);
+    transport.queue_line(connection_id, "ok");
+  });
+  std::thread pump([&]() {
+    while (running.load()) {
+      transport.pump();
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  });
+
+  const test_socket socket = connect_tcp(transport.port());
+  ASSERT_NE(socket, kInvalidTestSocket);
+  const std::string prefix =
+      "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
+      "\"params\":{\"pad\":\"";
+  const std::string middle = "\",\"_meta\":{\"gda_token\":\"edge-token\"}}";
+  const std::size_t padding_size =
+      godot_autopilot::ipc_framing::kMaxUnauthenticatedFrameBytes -
+      prefix.size() - middle.size();
+  const std::string frame =
+      prefix + std::string(padding_size, 'a') + middle;
+  ASSERT_EQ(frame.size(),
+            godot_autopilot::ipc_framing::kMaxUnauthenticatedFrameBytes);
+  ASSERT_TRUE(send_all(socket,
+                       godot_autopilot::ipc_framing::encode_length_prefixed(frame)));
+  const std::string response = recv_frame(socket);
+  EXPECT_EQ(response, "ok");
+  EXPECT_EQ(handled.load(), 1);
+
+  running.store(false);
+  pump.join();
+  close_test_socket(socket);
+  transport.stop();
+}
+
+TEST(IpcTransportTest, AuthenticatedConnectionAcceptsLargeFrame) {
+  namespace ipc = godot_autopilot::ipc_transport;
+  ipc::IpcTransport transport;
+  std::string error;
+  ASSERT_TRUE(transport.listen_tcp("127.0.0.1", 0, "large-token", error))
+      << error;
+  std::atomic<bool> running{true};
+  std::atomic<int> handled{0};
+  transport.set_line_handler([&](std::uint64_t connection_id,
+                                 const std::string &frame) {
+    handled.fetch_add(1);
+    if (frame.size() > 100000) {
+      transport.queue_line(connection_id, "large-ok");
+    } else {
+      transport.queue_line(connection_id, "init-ok");
+    }
+  });
+  std::thread pump([&]() {
+    while (running.load()) {
+      transport.pump();
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  });
+
+  const test_socket socket = connect_tcp(transport.port());
+  ASSERT_NE(socket, kInvalidTestSocket);
+  const std::string init =
+      "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
+      "\"params\":{\"_meta\":{\"gda_token\":\"large-token\"}}}";
+  ASSERT_TRUE(send_all(socket,
+                       godot_autopilot::ipc_framing::encode_length_prefixed(init)));
+  EXPECT_EQ(recv_frame(socket), "init-ok");
+
+  const std::string large =
+      "{\"id\":2,\"method\":\"tools/call\",\"params\":{\"data\":\"" +
+      std::string(200 * 1024, 'b') + "\"}}";
+  ASSERT_TRUE(send_all(socket,
+                       godot_autopilot::ipc_framing::encode_length_prefixed(large)));
+  EXPECT_EQ(recv_frame(socket), "large-ok");
+  EXPECT_EQ(handled.load(), 2);
+  EXPECT_EQ(transport.stats().unauthenticated_rejected, 0u);
+
+  running.store(false);
+  pump.join();
+  close_test_socket(socket);
+  transport.stop();
+}
+
+TEST(IpcFramingTest, EnvOverrideRejectsInvalidLimits) {
+  namespace ipc = godot_autopilot::ipc_framing;
+  std::string error;
+  EXPECT_FALSE(ipc::load_frame_limits(0, ipc::kMaxFrameBytes, error));
+  EXPECT_FALSE(error.empty());
+  EXPECT_FALSE(ipc::load_frame_limits(ipc::kMaxFrameBytes, 8192, error));
+  EXPECT_FALSE(error.empty());
+  EXPECT_TRUE(ipc::load_frame_limits(ipc::kMaxUnauthenticatedFrameBytes,
+                                     ipc::kMaxFrameBytes, error));
+  EXPECT_EQ(ipc::max_frame_bytes(false),
+            ipc::kMaxUnauthenticatedFrameBytes);
+  EXPECT_EQ(ipc::max_frame_bytes(true), ipc::kMaxFrameBytes);
+}

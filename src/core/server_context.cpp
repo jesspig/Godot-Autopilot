@@ -231,18 +231,8 @@ struct NativeParsed {
   std::string error;
 };
 
-NativeParsed parse_native_request(const std::string &body) {
+NativeParsed parse_native_document(const JsonValue &doc) {
   NativeParsed parsed;
-  JsonValue doc;
-  try {
-    doc = JsonValue::Parse(body);
-  } catch (const godot_autopilot::util::JsonError &error) {
-    parsed.error = std::string("message parse failed: ") + error.what();
-    return parsed;
-  } catch (...) {
-    parsed.error = "message parse failed: unknown exception";
-    return parsed;
-  }
   if (!doc.IsObject()) {
     parsed.error = "message parse failed: root is not an object";
     return parsed;
@@ -486,8 +476,19 @@ bool ServerContext::start() {
     ipc_transport::ipc_transport_instance().set_line_handler(
         [this](std::uint64_t connection_id, const std::string &line) {
           auto &ipc = ipc_transport::ipc_transport_instance();
+          JsonValue doc;
+          try {
+            doc = JsonValue::Parse(
+                line, godot_autopilot::util::DuplicateKeyPolicy::strict,
+                ipc_transport::ipc_parse_limits());
+          } catch (...) {
+            ipc.queue_line(connection_id,
+                           gda::control::native::jsonrpc_error(
+                               JsonValue(), -32700, "message parse failed"));
+            return;
+          }
           if (gcp_dispatcher_ != nullptr &&
-              gda::control::GcpDispatcher::looks_like_gcp(line)) {
+              gda::control::GcpDispatcher::looks_like_gcp(doc)) {
             if (!ipc.acquire_in_flight()) {
               gda::gcp::GcpEnvelope envelope;
               envelope.v = gda::gcp::kEnvelopeVersion;
@@ -510,7 +511,7 @@ bool ServerContext::start() {
               return;
             }
             const gda::control::DispatchResult result =
-                gcp_dispatcher_->handle_frame(connection_id, line);
+                gcp_dispatcher_->handle_frame(connection_id, doc);
             if (!result.response_text.empty()) {
               ipc.queue_line(connection_id, result.response_text);
             }
@@ -530,7 +531,7 @@ bool ServerContext::start() {
                                "too many in-flight IPC requests"));
             return;
           }
-          const NativeParsed parsed = parse_native_request(line);
+          const NativeParsed parsed = parse_native_document(doc);
           if (!parsed.ok) {
             ipc.queue_line(connection_id,
                            gda::control::native::jsonrpc_error(

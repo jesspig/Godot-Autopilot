@@ -143,12 +143,49 @@ std::string error_frame(const std::string &id_text, int code,
          ",\"message\":\"" + message + "\"}}";
 }
 
-std::string request_id_text(const godot_autopilot::util::JsonValue &doc) {
-  const godot_autopilot::util::JsonValue *id = doc.Find("id");
-  if (id != nullptr && id->IsInt()) {
-    return std::to_string(id->GetInt());
+bool extract_token_value(const std::string &frame, std::string &out) {
+  constexpr const char *key = "gda_token";
+  constexpr std::size_t key_length = 9;
+  std::size_t position = frame.find(key);
+  while (position != std::string::npos) {
+    const bool preceded_by_quote =
+        position > 0 && frame[position - 1] == '"';
+    const std::size_t after = position + key_length;
+    const bool followed_by_quote = after < frame.size() && frame[after] == '"';
+    if (preceded_by_quote && followed_by_quote) {
+      const std::size_t colon = frame.find(':', after);
+      if (colon != std::string::npos && colon - after <= 4) {
+        bool only_space = true;
+        for (std::size_t i = after + 1; i < colon; ++i) {
+          if (frame[i] != ' ' && frame[i] != '\t') {
+            only_space = false;
+            break;
+          }
+        }
+        if (only_space && colon + 1 < frame.size() &&
+            frame[colon + 1] == '"') {
+          std::size_t value_end = colon + 2;
+          bool escaped = false;
+          while (value_end < frame.size()) {
+            if (!escaped && frame[value_end] == '"') {
+              break;
+            }
+            escaped = !escaped && frame[value_end] == '\\';
+            if (frame[value_end] != '\\') {
+              escaped = false;
+            }
+            ++value_end;
+          }
+          if (value_end < frame.size()) {
+            out = frame.substr(colon + 2, value_end - colon - 2);
+            return true;
+          }
+        }
+      }
+    }
+    position = frame.find(key, position + 1);
   }
-  return "null";
+  return false;
 }
 
 } // namespace
@@ -187,6 +224,10 @@ std::size_t IpcTransport::connection_count() const {
 }
 
 const IpcConnectionStats &IpcTransport::stats() const { return stats_; }
+
+void IpcTransport::note_parse_attempt() { ++stats_.parse_attempts; }
+
+IpcTransport &IpcTransport::parse_counter() { return ipc_transport_instance(); }
 
 bool IpcTransport::listen(const std::string &socket_path, std::string &error) {
   const std::string generated = api_token::generate_token();
@@ -375,48 +416,23 @@ void IpcTransport::queue_line(std::uint64_t connection_id, std::string text) {
 
 bool IpcTransport::authenticate(std::uint64_t connection_id,
                                 const std::string &frame) {
+  if (frame.empty() || frame.front() != '{' || frame.back() != '}') {
+    return false;
+  }
+  if (frame.size() > ipc_framing::max_frame_bytes(false)) {
+    ++stats_.unauthenticated_rejected;
+    return false;
+  }
   if (token_.empty()) {
     queue_line(connection_id,
                error_frame("null", -32003, "IPC token unavailable"));
     return false;
   }
-  godot_autopilot::util::JsonValue doc;
-  try {
-    doc = godot_autopilot::util::JsonValue::Parse(frame);
-  } catch (...) {
-    return false;
-  }
-  if (!doc.IsObject()) {
-    return false;
-  }
-  const std::string id_text = request_id_text(doc);
-  const godot_autopilot::util::JsonValue *method = doc.Find("method");
-  if (method == nullptr || !method->IsString() ||
-      method->GetString() != "initialize") {
-    queue_line(connection_id,
-               error_frame(id_text, -32002, "IPC initialize required"));
-    return false;
-  }
-  const godot_autopilot::util::JsonValue *params = doc.Find("params");
   std::string presented;
-  if (params != nullptr && params->IsObject()) {
-    const godot_autopilot::util::JsonValue *meta = params->Find("_meta");
-    if (meta != nullptr && meta->IsObject()) {
-      const godot_autopilot::util::JsonValue *token = meta->Find("gda_token");
-      if (token != nullptr && token->IsString()) {
-        presented = token->GetString();
-      }
-    }
-    if (presented.empty()) {
-      const godot_autopilot::util::JsonValue *token = params->Find("gda_token");
-      if (token != nullptr && token->IsString()) {
-        presented = token->GetString();
-      }
-    }
-  }
-  if (!api_token::constant_time_equals(token_, presented)) {
+  if (!extract_token_value(frame, presented) ||
+      !api_token::constant_time_equals(token_, presented)) {
     queue_line(connection_id,
-               error_frame(id_text, -32001, "IPC token rejected"));
+               error_frame("null", -32001, "IPC token rejected"));
     return false;
   }
   return true;
@@ -524,11 +540,15 @@ void IpcTransport::service_connections() {
       close_connection(connection);
       continue;
     }
+    const std::size_t limit =
+        ipc_framing::max_frame_bytes(connection.authenticated);
     const ipc_framing::ExtractedFrames frames =
-        ipc_framing::extract_length_prefixed(connection.buffer,
-                                             ipc_framing::kMaxFrameBytes);
+        ipc_framing::extract_length_prefixed(connection.buffer, limit);
     connection.buffer = frames.remainder;
     if (frames.overflow) {
+      if (!connection.authenticated) {
+        ++stats_.unauthenticated_rejected;
+      }
       close_connection(connection);
       continue;
     }
@@ -541,6 +561,7 @@ void IpcTransport::service_connections() {
         connection.authenticated = true;
       }
       if (line_handler_) {
+        note_parse_attempt();
         line_handler_(connection.id, frame);
       }
     }
