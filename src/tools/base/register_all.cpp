@@ -8,7 +8,12 @@
 #include <version.hpp>
 #include "tools/base/code_exec_ops.hpp"
 #include "tools/base/dispatch.hpp"
+#include "tools/base/domain_hooks.hpp"
 #include "tools/base/dynamic_spec_store.hpp"
+#include "tools/domains/capture/capture_ops.hpp"
+#include "tools/domains/debugger/debugger_ops.hpp"
+#include "tools/domains/editor/editor_ops.hpp"
+#include "tools/domains/os/os_ops.hpp"
 #include "tools/domains/group/group_tools.hpp"
 #include "tools/domains/capture/capture_tools.hpp"
 #include "tools/domains/spriteframes/spriteframes_tools.hpp"
@@ -55,6 +60,7 @@
 #include "util/json_value.hpp"
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
@@ -68,6 +74,166 @@
 
 
 namespace godot_autopilot {
+
+namespace {
+
+class RegisteredDebuggerSessionBackend final
+    : public godot_autopilot::domain_hooks::DebuggerSessionBackend {
+public:
+  std::vector<int32_t> session_ids() const override {
+    auto *plugin = godot_autopilot::debugger_ops::DebugCapturePlugin::get_instance();
+    return plugin != nullptr ? plugin->get_session_ids() : std::vector<int32_t>();
+  }
+
+  godot_autopilot::domain_hooks::DebuggerSessionHandle session(int32_t id) const override {
+    godot_autopilot::domain_hooks::DebuggerSessionHandle handle;
+    auto *plugin = godot_autopilot::debugger_ops::DebugCapturePlugin::get_instance();
+    if (plugin == nullptr) return handle;
+    const auto session_ref = plugin->get_session(id);
+    handle.valid = session_ref.is_valid();
+    if (!handle.valid) return handle;
+    handle.id = id;
+    handle.active = session_ref->is_active();
+    handle.breaked = session_ref->is_breaked();
+    handle.ready = plugin->is_session_ready(id);
+    handle.scene_ready = plugin->is_session_scene_ready(id);
+    handle.send = [id](const std::string &name, const std::string &payload) {
+      auto *current = godot_autopilot::debugger_ops::DebugCapturePlugin::get_instance();
+      if (current == nullptr) return;
+      godot::Array data;
+      data.push_back(godot::String::utf8(payload.c_str()));
+      const auto target = current->get_session(id);
+      if (target.is_valid()) target->send_message(godot::String::utf8(name.c_str()), data);
+    };
+    return handle;
+  }
+
+  bool session_ready(int32_t id) const override {
+    auto *plugin = godot_autopilot::debugger_ops::DebugCapturePlugin::get_instance();
+    return plugin != nullptr && plugin->is_session_ready(id);
+  }
+
+  bool session_scene_ready(int32_t id) const override {
+    auto *plugin = godot_autopilot::debugger_ops::DebugCapturePlugin::get_instance();
+    return plugin != nullptr && plugin->is_session_scene_ready(id);
+  }
+
+  void forget_ready_session(int32_t id) override {
+    auto *plugin = godot_autopilot::debugger_ops::DebugCapturePlugin::get_instance();
+    if (plugin != nullptr) plugin->forget_ready_session(id);
+  }
+
+  bool broadcast(const std::string &command,
+                 const std::string &payload_json) const override {
+    auto *plugin = godot_autopilot::debugger_ops::DebugCapturePlugin::get_instance();
+    if (plugin == nullptr) return false;
+    godot::Array data;
+    const godot_autopilot::util::JsonValue payload =
+        godot_autopilot::util::JsonValue::Parse(payload_json);
+    if (payload.IsArray()) {
+      for (const godot_autopilot::util::JsonValue &item : payload.GetArray()) {
+        data.push_back(godot::String::utf8(item.Dump().c_str()));
+      }
+    }
+    bool sent = false;
+    for (const int32_t id : plugin->get_session_ids()) {
+      const auto target = plugin->get_session(id);
+      if (!target.is_valid() || !target->is_active()) {
+        if (target.is_valid()) plugin->forget_ready_session(id);
+        continue;
+      }
+      if (!plugin->is_session_ready(id)) continue;
+      target->send_message(godot::String::utf8(command.c_str()), data);
+      sent = true;
+    }
+    return sent;
+  }
+
+  bool reload_scripts(int32_t id, const std::string &paths_json) const override {
+    auto *plugin = godot_autopilot::debugger_ops::DebugCapturePlugin::get_instance();
+    if (plugin == nullptr) return false;
+    const auto target = plugin->get_session(id);
+    if (!target.is_valid() || !target->is_active() || !plugin->is_session_ready(id))
+      return false;
+    const godot_autopilot::util::JsonValue paths =
+        godot_autopilot::util::JsonValue::Parse(paths_json);
+    godot::Array data;
+    if (paths.IsArray()) {
+      for (const godot_autopilot::util::JsonValue &item : paths.GetArray()) {
+        data.push_back(godot::String::utf8(item.GetString().c_str()));
+      }
+    }
+    if (data.is_empty()) {
+      target->send_message(godot::String("reload_all_scripts"), data);
+    } else {
+      target->send_message(godot::String("reload_scripts"), data);
+    }
+    return true;
+  }
+};
+
+static void install_domain_hooks() {
+  using godot_autopilot::domain_hooks::CaptureSaveRequest;
+  using godot_autopilot::domain_hooks::SessionReadinessView;
+  godot_autopilot::domain_hooks::register_deferred_wait(
+      "os_process", [](const godot_autopilot::util::JsonValue &ctx, int64_t timeout) {
+        const godot_autopilot::util::JsonValue *id = ctx.Find("id");
+        return godot_autopilot::os_ops::wait_os_process(
+            id != nullptr && id->IsInt() ? id->GetInt() : 0, timeout);
+      });
+  godot_autopilot::domain_hooks::register_deferred_wait(
+      "editor_scene_switch",
+      [](const godot_autopilot::util::JsonValue &ctx, int64_t timeout) {
+        const godot_autopilot::util::JsonValue *id = ctx.Find("id");
+        return godot_autopilot::editor_ops::wait_scene_switch(
+            id != nullptr && id->IsInt() ? id->GetInt() : 0, timeout);
+      });
+  godot_autopilot::domain_hooks::register_deferred_wait(
+      "csharp_build", [](const godot_autopilot::util::JsonValue &ctx, int64_t timeout) {
+        return godot_autopilot::editor_ops::wait_csharp_build(ctx, timeout);
+      });
+  godot_autopilot::domain_hooks::set_observe_capture_hook([]() {
+    return godot_autopilot::capture_ops::handle_capture_viewport(
+        godot_autopilot::util::JsonValue::Parse(R"({"target":"editor"})"));
+  });
+  godot_autopilot::domain_hooks::set_debugger_session_backend(
+      std::make_shared<RegisteredDebuggerSessionBackend>());
+  godot_autopilot::domain_hooks::set_debugger_log_hooks(
+      []() { return godot_autopilot::debugger_ops::capture_log_count(); },
+      [](size_t before) {
+        return godot_autopilot::debugger_ops::capture_new_error_text(before);
+      },
+      [](size_t before) {
+        return godot_autopilot::debugger_ops::capture_new_output_text(before);
+      });
+  godot_autopilot::domain_hooks::set_capture_hooks(
+      [](const uint8_t *data, size_t length) {
+        return godot_autopilot::capture_ops::base64_encode(data, length);
+      },
+      [](const std::vector<uint8_t> &bytes, const CaptureSaveRequest &request) {
+        godot::PackedByteArray packed;
+        packed.resize(static_cast<int64_t>(bytes.size()));
+        if (!bytes.empty()) {
+          std::memcpy(packed.ptrw(), bytes.data(), bytes.size());
+        }
+        godot_autopilot::capture_ops::CaptureSaveOptions options;
+        options.save = request.save;
+        options.save_dir = request.save_dir;
+        return godot_autopilot::capture_ops::save_capture_bytes(packed, options);
+      });
+  godot_autopilot::domain_hooks::set_session_readiness_hook([](int32_t id) {
+    const godot_autopilot::debugger_ops::SessionReadiness state =
+        godot_autopilot::debugger_ops::session_readiness(id);
+    SessionReadinessView view;
+    view.extension_responded = state.extension_responded;
+    view.ready = state.ready;
+    view.scene_ready = state.scene_ready;
+    view.hello_attempts = state.hello_attempts;
+    return view;
+  });
+}
+
+} // namespace
 
 static SurfacePtr g_surface = [] {
   auto surface = std::make_shared<ToolSurface>();
@@ -729,6 +895,7 @@ std::shared_ptr<ToolRegistry> install_tool_handlers(CommandQueue &queue, ToolCat
                                          ToolSurfaceMode surface) {
     (void)queue;
     (void)surface;
+    install_domain_hooks();
     g_legacy_catalog_view = &catalog;
     g_legacy_index_view = &index;
     g_port = port;
@@ -747,6 +914,7 @@ std::shared_ptr<ToolRegistry> install_tool_handlers(CommandQueue &queue, int por
                                          ToolSurfaceMode surface) {
     (void)queue;
     (void)surface;
+    install_domain_hooks();
     g_legacy_catalog_view = nullptr;
     g_legacy_index_view = nullptr;
     g_port = port;

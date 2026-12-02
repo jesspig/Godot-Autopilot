@@ -8,6 +8,7 @@
 
 #include "command_queue.hpp"
 #include "config.hpp"
+#include "core/control/tool_interfaces.hpp"
 #include "core/transport/ipc_waiters.hpp"
 #include "core/transport/port_resolver.hpp"
 #include "core/storage/project_store.hpp"
@@ -32,6 +33,8 @@ public:
 
   static ServerContext *instance();
 
+  void set_tool_runtime(std::shared_ptr<gda::control::ToolRuntime> runtime);
+
   bool start();
   void stop();
 
@@ -46,6 +49,7 @@ protected:
 
 private:
   CommandQueue &queue_;
+  std::shared_ptr<gda::control::ToolRuntime> tool_runtime_;
   std::unique_ptr<gda::control::ControlService> gcp_control_;
   std::unique_ptr<gda::control::InvocationSink> gcp_sink_;
   std::unique_ptr<gda::control::GcpDispatcher> gcp_dispatcher_;

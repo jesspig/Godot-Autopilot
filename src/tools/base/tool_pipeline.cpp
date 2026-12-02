@@ -1,6 +1,6 @@
 #include <tools/base/tool_pipeline.hpp>
 
-#include <tools/domains/capture/capture_ops.hpp>
+#include <tools/base/domain_hooks.hpp>
 #include <tools/base/tool_spec.hpp>
 #include <util/error_util.hpp>
 #include <util/scene_path.hpp>
@@ -11,8 +11,12 @@ namespace pipeline {
 namespace {
 
 void merge_observe_result(godot_autopilot::util::JsonValue &inner) {
-  godot_autopilot::util::JsonValue capture = capture_ops::handle_capture_viewport(
-      godot_autopilot::util::JsonValue::Parse(R"({"target":"editor"})"));
+  godot_autopilot::util::JsonValue capture;
+  const domain_hooks::ObserveCaptureHook &hook =
+      domain_hooks::observe_capture_hook();
+  if (hook) {
+    capture = hook();
+  }
   const godot_autopilot::util::JsonValue *capture_result = util::find_result_or_data(capture);
   if (capture_result && capture_result->IsObject()) {
     const char *keys[] = {"data", "format", "width", "height", "path"};

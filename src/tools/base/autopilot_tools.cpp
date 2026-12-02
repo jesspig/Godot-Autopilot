@@ -177,9 +177,9 @@ godot_autopilot::util::JsonValue run_dynamic_handler(
   if (!get_editor_queue().is_main_thread()) {
     const dispatch::DepthContext ctx = dispatch::capture_depth_context();
     auto state = std::make_shared<godot_autopilot::util::JsonValue>();
-    dispatch::BoundedWaitOutcome outcome =
-        dispatch::run_bounded_on_main_thread(
-            get_editor_queue(), "user tool dispatch", state,
+    dispatch::SubmitOutcome outcome = dispatch::submit_with_budget(
+        get_editor_queue(), dispatch::make_submit_request("user tool dispatch", GDA_DISPATCH_WAIT_DEFAULT_MS),
+        dispatch::bind_state_task(state,
             [target, args, ctx](godot_autopilot::util::JsonValue &result) {
               dispatch::ScopedDepthContext restore(ctx);
               if (ExportGuard::is_exporting()) {
@@ -187,8 +187,7 @@ godot_autopilot::util::JsonValue run_dynamic_handler(
                 return;
               }
               result = invoke_dynamic_target(target, args);
-            },
-            GDA_DISPATCH_WAIT_DEFAULT_MS);
+            }));
     if (!outcome.ok) {
       return util::error_json(outcome.error);
     }
@@ -716,14 +715,13 @@ godot::Dictionary AutopilotTools::rescan(const godot::String &directory) {
     const tools::TraceContext ctx = tools::capture_trace_context();
     const godot::String dir_copy = directory;
     auto state = std::make_shared<godot::Dictionary>();
-    dispatch::BoundedWaitOutcome outcome =
-        dispatch::run_bounded_on_main_thread(
-            get_editor_queue(), "rescan", state,
+    dispatch::SubmitOutcome outcome = dispatch::submit_with_budget(
+        get_editor_queue(), dispatch::make_submit_request("rescan", GDA_DISPATCH_WAIT_DEFAULT_MS),
+        dispatch::bind_state_task(state,
             [this, dir_copy, ctx](godot::Dictionary &value) {
               tools::ScopedTraceContext restore(ctx);
               value = rescan(dir_copy);
-            },
-            GDA_DISPATCH_WAIT_DEFAULT_MS);
+            }));
     if (!outcome.ok) {
       return rescan_error(outcome.error);
     }

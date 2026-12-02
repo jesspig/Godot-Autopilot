@@ -62,81 +62,48 @@ godot_autopilot::util::JsonValue dispatch_timeout_result(const std::string &name
 godot_autopilot::util::JsonValue exec_timeout_result(int64_t timeout_ms,
                                    int64_t execution_time_ms);
 
-struct BoundedWaitOutcome {
+struct SubmitRequest {
+  std::string label;
+  int64_t budget_ms = 0;
+  uint32_t flags = 0;
+  bool tool_error_result = false;
+  bool check_inline_budget = false;
+};
+
+struct SubmitOutcome {
   bool ok = false;
   bool timed_out = false;
   bool cancelled = false;
   int64_t waited_ms = 0;
   std::string error;
+  godot_autopilot::util::JsonValue result{godot_autopilot::util::JsonValue::object_tag};
 };
 
-template <typename State, typename Fn>
-BoundedWaitOutcome run_bounded_on_main_thread(
-    CommandQueue &queue, const std::string &label,
-    const std::shared_ptr<State> &state, Fn fn, int64_t budget_ms) {
-  BoundedWaitOutcome out;
-  if (queue.is_main_thread()) {
-    const auto start = std::chrono::steady_clock::now();
-    try {
-      fn(*state);
-    } catch (const std::exception &ex) {
-      out.waited_ms = static_cast<int64_t>(
-          std::chrono::duration_cast<std::chrono::milliseconds>(
-              std::chrono::steady_clock::now() - start)
-              .count());
-      out.error = std::string("editor main thread task failed: ") + ex.what();
-      return out;
-    } catch (...) {
-      out.waited_ms = static_cast<int64_t>(
-          std::chrono::duration_cast<std::chrono::milliseconds>(
-              std::chrono::steady_clock::now() - start)
-              .count());
-      out.error = "editor main thread task failed: unexpected C++ exception";
-      return out;
-    }
-    out.waited_ms = static_cast<int64_t>(
-        std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - start)
-            .count());
-    if (budget_ms <= 0 || out.waited_ms > budget_ms) {
-      out.timed_out = true;
-      out.error =
-          "editor main thread inline task '" + label + "' exceeded its " +
-          std::to_string(budget_ms) + " ms budget after " +
-          std::to_string(out.waited_ms) +
-          " ms; the task already ran to completion and could not be preempted";
-      return out;
-    }
-    out.ok = true;
-    return out;
-  }
-  auto submission = queue.submit_tracked_bounded(
-      [state, fn]() { fn(*state); }, budget_ms);
-  out.waited_ms = submission.waited_ms;
-  out.timed_out = submission.timed_out;
-  out.cancelled = submission.cancelled;
-  if (submission.timed_out) {
-    out.error = main_thread_timeout_message(label, out.waited_ms,
-                                            out.cancelled);
-    return out;
-  }
-  try {
-    submission.future.get();
-  } catch (const std::exception &ex) {
-    out.error = std::string("editor main thread task failed: ") + ex.what();
-    return out;
-  }
-  out.ok = true;
-  return out;
+SubmitOutcome submit_with_budget(CommandQueue &queue, const SubmitRequest &request,
+                                 std::function<godot_autopilot::util::JsonValue()> fn);
+
+inline SubmitRequest make_submit_request(const std::string &label, int64_t budget_ms,
+                                         uint32_t flags = 0,
+                                         bool tool_error_result = false,
+                                         bool check_inline_budget = true) {
+  SubmitRequest request;
+  request.label = label;
+  request.budget_ms = budget_ms;
+  request.flags = flags;
+  request.tool_error_result = tool_error_result;
+  request.check_inline_budget = check_inline_budget;
+  return request;
 }
 
-godot_autopilot::util::JsonValue run_on_main_thread_with_budget(
-    CommandQueue &queue, const std::string &tool_name, uint32_t tool_flags,
-    std::function<godot_autopilot::util::JsonValue()> fn);
+template <typename State, typename Fn>
+std::function<godot_autopilot::util::JsonValue()> bind_state_task(
+    const std::shared_ptr<State> &state, Fn fn) {
+  return [state, fn]() {
+    fn(*state);
+    return godot_autopilot::util::JsonValue(godot_autopilot::util::JsonValue::object_tag);
+  };
+}
 
-godot_autopilot::util::JsonValue run_main_thread_slice(CommandQueue &queue, const std::string &label,
-                                     std::function<godot_autopilot::util::JsonValue()> slice,
-                                     int64_t budget_ms);
 
 godot_autopilot::util::JsonValue resolve_deferred_wait(const std::string &name,
                                       godot_autopilot::util::JsonValue result);
@@ -148,7 +115,6 @@ struct DepthContext {
   std::string trace_id;
   std::string span_id;
   std::string request_id;
-  bool run_on_calling_thread = false;
 };
 
 DepthContext capture_depth_context();
