@@ -1,6 +1,7 @@
 #ifndef GODOT_AUTOPILOT_PORT_RECOVERY_HPP
 #define GODOT_AUTOPILOT_PORT_RECOVERY_HPP
 
+#include <filesystem>
 #include <string>
 #include <utility>
 #include <vector>
@@ -9,6 +10,10 @@
 #include "core/path_util.hpp"
 #include "core/observability/log_system.hpp"
 #include "util/api_host_context.hpp"
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 namespace godot_autopilot {
 namespace port_recovery {
@@ -66,24 +71,58 @@ inline std::string describe(const ResidualInstance &residual) {
          std::to_string(residual.port) + ")";
 }
 
+inline bool remove_owned_socket(const IpcEndpointEntry &ipc) {
+#ifndef _WIN32
+  if (ipc.path.empty() || ipc.dev == 0 || ipc.ino == 0) {
+    return false;
+  }
+  struct stat current{};
+  if (::stat(ipc.path.c_str(), &current) != 0 ||
+      static_cast<std::uint64_t>(current.st_dev) != ipc.dev ||
+      static_cast<std::uint64_t>(current.st_ino) != ipc.ino) {
+    return false;
+  }
+  std::error_code ec;
+  std::filesystem::remove(ipc.path, ec);
+  return !ec;
+#else
+  (void)ipc;
+  return false;
+#endif
+}
+
 inline size_t cleanup_stale_for_start(const std::string &project_path,
                                       int current_pid) {
   if (project_path.empty()) {
     return 0;
   }
-  const RecoveryPlan plan = analyze(
-      InstanceRegistry::list_all(), project_path, current_pid,
-      [](int pid) { return util::api_host_process_alive(pid); });
+  const std::vector<InstanceRecord> records = InstanceRegistry::list_all();
+  const RecoveryPlan plan =
+      analyze(records, project_path, current_pid,
+              [](int pid) { return util::api_host_process_alive(pid); });
   size_t removed = 0;
-  for (const ResidualInstance &residual : plan.stale) {
-    if (!InstanceRegistry::remove(residual.instance_id)) {
+  for (const InstanceRecord &record : records) {
+    bool stale = false;
+    for (const ResidualInstance &residual : plan.stale) {
+      if (residual.instance_id == record.instance_id) {
+        stale = true;
+        break;
+      }
+    }
+    if (!stale) {
+      continue;
+    }
+    if (record.endpoints.ipc.present) {
+      remove_owned_socket(record.endpoints.ipc);
+    }
+    if (!InstanceRegistry::remove(record.instance_id)) {
       continue;
     }
     ++removed;
     LogSystem::instance().log(
         LogLevel::Warning, LogCategory::Transport,
-        "removed stale instance registration " + residual.instance_id +
-            " (pid " + std::to_string(residual.pid) + ")");
+        "removed stale instance registration " + record.instance_id +
+            " (pid " + std::to_string(record.pid) + ")");
   }
   return removed;
 }

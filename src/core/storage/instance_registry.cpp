@@ -115,6 +115,18 @@ godot_autopilot::util::JsonValue registry_ipc_endpoint_to_json(const IpcEndpoint
   doc["framing"] = entry.framing;
   doc["auth"] = entry.auth;
   doc["version"] = static_cast<int64_t>(entry.version);
+  if (entry.dev != 0) {
+    doc["dev"] = static_cast<int64_t>(entry.dev);
+  }
+  if (entry.ino != 0) {
+    doc["ino"] = static_cast<int64_t>(entry.ino);
+  }
+  if (entry.pid > 0) {
+    doc["pid"] = static_cast<int64_t>(entry.pid);
+  }
+  if (entry.created_at > 0) {
+    doc["created_at"] = static_cast<int64_t>(entry.created_at);
+  }
   return godot_autopilot::util::JsonValue(std::move(doc));
 }
 
@@ -130,6 +142,10 @@ bool read_registry_ipc_endpoint(const godot_autopilot::util::JsonValue &doc,
   const godot_autopilot::util::JsonValue *framing = doc.Find("framing");
   const godot_autopilot::util::JsonValue *auth = doc.Find("auth");
   const godot_autopilot::util::JsonValue *version = doc.Find("version");
+  const godot_autopilot::util::JsonValue *dev = doc.Find("dev");
+  const godot_autopilot::util::JsonValue *ino = doc.Find("ino");
+  const godot_autopilot::util::JsonValue *owner_pid = doc.Find("pid");
+  const godot_autopilot::util::JsonValue *created_at = doc.Find("created_at");
   const std::string kind_text =
       kind != nullptr && kind->IsString() ? kind->GetString() : "unix";
   if (kind_text == "unix") {
@@ -166,6 +182,18 @@ bool read_registry_ipc_endpoint(const godot_autopilot::util::JsonValue &doc,
   out.version = version != nullptr && version->IsInt()
                     ? static_cast<int>(version->GetInt())
                     : 1;
+  if (dev != nullptr && dev->IsInt() && dev->GetInt() >= 0) {
+    out.dev = static_cast<std::uint64_t>(dev->GetInt());
+  }
+  if (ino != nullptr && ino->IsInt() && ino->GetInt() >= 0) {
+    out.ino = static_cast<std::uint64_t>(ino->GetInt());
+  }
+  if (owner_pid != nullptr && owner_pid->IsInt()) {
+    out.pid = static_cast<int>(owner_pid->GetInt());
+  }
+  if (created_at != nullptr && created_at->IsInt()) {
+    out.created_at = created_at->GetInt();
+  }
   out.present = true;
   return true;
 }

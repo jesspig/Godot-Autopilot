@@ -88,6 +88,8 @@ public:
   void stop();
   bool is_listening() const;
   const std::string &bound_path() const;
+  std::uint64_t bound_dev() const;
+  std::uint64_t bound_ino() const;
   const std::string &kind() const;
   const std::string &host() const;
   int port() const;
@@ -133,6 +135,8 @@ private:
 
   socket_handle listen_handle_{kInvalidSocket};
   std::string bound_path_;
+  std::uint64_t bound_dev_{0};
+  std::uint64_t bound_ino_{0};
   std::string kind_;
   std::string host_;
   int bound_port_{0};

@@ -10,6 +10,7 @@ import {
 } from "./instances";
 import type { IpcEndpoint } from "./ipc/client";
 import { isAlive, processStartTime } from "./process";
+import { parseSocketPathIdentity } from "./probe";
 import { matchesProcessIdentity } from "./security-policy";
 
 import { projectPathKey } from "./platform";
@@ -219,10 +220,19 @@ function pin(target: ResolvedTarget, instanceId: string | undefined): ResolvedTa
   return { ...target, instanceId: instanceId ?? target.pluginRecord?.instanceId ?? target.instance?.id ?? "", pinned: true, stale: false };
 }
 
+function socketMatchesOwner(record: PluginInstanceRecord): boolean {
+  const ipc = record.ipcEndpoint;
+  if (ipc === null || ipc.path === "") return false;
+  const identity = parseSocketPathIdentity(ipc.path);
+  if (identity === null || record.pid === null) return true;
+  return identity.pid === record.pid;
+}
+
 function nativeBySocket(socketText: string): ResolvedTarget {
   const socketPath = path.resolve(socketText);
   const matched = readPluginInstanceIndex().filter((record) =>
-    record.ipcEndpoint !== null && path.resolve(record.ipcEndpoint.path) === socketPath,
+    record.ipcEndpoint !== null && path.resolve(record.ipcEndpoint.path) === socketPath &&
+    socketMatchesOwner(record),
   );
   const live = matched.filter((record) => record.pid !== null && isAlive(record.pid));
   if (live.length > 1) {
@@ -248,7 +258,8 @@ export function resolveNativeTarget(opts: TargetSelector, ctx: TargetContext): R
   assertSingleSelector(opts);
 
   if (opts.id !== undefined) {
-    const record = readPluginInstanceIndex().find((item) => item.instanceId === opts.id);
+    const record = readPluginInstanceIndex().find((item) =>
+      item.instanceId === opts.id && socketMatchesOwner(item));
     if (record !== undefined && record.pid !== null && isAlive(record.pid)) {
       return pin(resolved(record.ipcEndpoint?.port ?? record.port ?? 0, "id", "id", record), record.instanceId);
     }
