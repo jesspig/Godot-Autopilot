@@ -1,6 +1,7 @@
 
 #include "tools/base/schema_builder.hpp"
 #include "tools/base/tool_args.hpp"
+#include "tools/base/tool_spec.hpp"
 
 #include <gtest/gtest.h>
 
@@ -37,6 +38,47 @@ std::string error_message(const std::function<void()> &call) {
 }
 
 } // namespace
+
+
+TEST(ToolArgsBoundaryTest, FrameworkMissingBeforeHandler) {
+  int calls = 0;
+  auto tool = godot_autopilot::make_spec_tool(
+      godot_autopilot::ToolSpec::builder()
+          .name("boundary_args_probe")
+          .side_effect(godot_autopilot::SideEffect::None)
+          .params({{"path", "string", "", true}})
+          .handler([&calls](const godot_autopilot::util::JsonValue &) {
+            ++calls;
+            return godot_autopilot::util::JsonValue(godot_autopilot::util::JsonValue::object_tag);
+          })
+          .build());
+  const godot_autopilot::util::JsonValue result =
+      tool->execute(godot_autopilot::util::JsonValue::Parse("{}"));
+  const godot_autopilot::util::ToolOutcome outcome =
+      godot_autopilot::util::ToolOutcome::from_json(result);
+  EXPECT_EQ(calls, 0);
+  EXPECT_EQ(outcome.code, godot_autopilot::util::ErrorCode::missing_parameter);
+}
+
+TEST(ToolArgsBoundaryTest, FrameworkWrongTypeAndUnknownCodes) {
+  auto tool = godot_autopilot::make_spec_tool(
+      godot_autopilot::ToolSpec::builder()
+          .name("boundary_args_types_probe")
+          .side_effect(godot_autopilot::SideEffect::None)
+          .params({{"count", "integer", "", true}})
+          .handler([](const godot_autopilot::util::JsonValue &) {
+            return godot_autopilot::util::JsonValue(godot_autopilot::util::JsonValue::object_tag);
+          })
+          .build());
+  const godot_autopilot::util::JsonValue wrong =
+      tool->execute(godot_autopilot::util::JsonValue::Parse(R"({"count":"x"})"));
+  EXPECT_EQ(godot_autopilot::util::ToolOutcome::from_json(wrong).code,
+            godot_autopilot::util::ErrorCode::invalid_type);
+  const godot_autopilot::util::JsonValue unknown =
+      tool->execute(godot_autopilot::util::JsonValue::Parse(R"({"count":1,"extra":2})"));
+  EXPECT_EQ(godot_autopilot::util::ToolOutcome::from_json(unknown).code,
+            godot_autopilot::util::ErrorCode::unknown_parameter);
+}
 
 TEST(ArgsTest, MissingRequiredParameterMessage) {
   const std::vector<ParamDef> params = full_params();

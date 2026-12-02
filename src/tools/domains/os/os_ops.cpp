@@ -1,5 +1,6 @@
 #include "tools/domains/os/os_ops.hpp"
 #include "tools/base/job_wait.hpp"
+#include "tools/base/tool_args.hpp"
 #include "tools/domains/os/os_process_timeout.hpp"
 #include "core/config.hpp"
 #include "core/observability/log_system.hpp"
@@ -223,12 +224,10 @@ JV handle_os_alert(const JV &args) {
   LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                             "show_os_alert called");
 
-  auto *text_p = args.Find("text");
-  if (!text_p || !text_p->IsString()) {
-    JV e(JV::object_tag);
-    e["error"] = JV("missing required parameter: text");
-    return e;
-  }
+  const JV *text_p = args.Find("text");
+  const std::string text_value = text_p != nullptr && text_p->IsString()
+                                     ? text_p->GetString()
+                                     : std::string();
 
   bool modal = false;
   if (auto *modal_p = args.Find("modal")) {
@@ -244,7 +243,7 @@ JV handle_os_alert(const JV &args) {
     return e;
   }
 
-  std::string text = text_p->GetString();
+  std::string text = text_value;
   std::string title = "Alert!";
   auto *title_p = args.Find("title");
   if (title_p && title_p->IsString()) {
@@ -287,16 +286,14 @@ JV handle_os_create_process(const JV &args) {
     return util::error_json("unknown or invalid parameter for create_os_process");
   auto *path_p = args.Find("path");
   if (!path_p || !path_p->IsString()) {
-    JV e(JV::object_tag);
-    e["error"] = JV("missing required parameter: path");
-    return e;
+    return util::arg_error_json(util::ErrorCode::missing_parameter,
+                              "missing required parameter: path");
   }
 
   auto *args_p = args.Find("arguments");
   if (!args_p || !args_p->IsArray()) {
-    JV e(JV::object_tag);
-    e["error"] = JV("missing required parameter: arguments (array)");
-    return e;
+    return util::arg_error_json(util::ErrorCode::missing_parameter,
+                              "missing required parameter: arguments (array)");
   }
 
   auto *os = godot::OS::get_singleton();
@@ -335,14 +332,16 @@ JV handle_os_execute(const JV &args) {
   auto *path_p = args.Find("path");
   if (!path_p || !path_p->IsString()) {
     JV e(JV::object_tag);
-    e["error"] = JV("missing required parameter: path");
+    return util::arg_error_json(util::ErrorCode::missing_parameter,
+                              "missing required parameter: path");
     return e;
   }
 
   auto *args_p = args.Find("arguments");
   if (!args_p || !args_p->IsArray()) {
     JV e(JV::object_tag);
-    e["error"] = JV("missing required parameter: arguments (array)");
+    return util::arg_error_json(util::ErrorCode::missing_parameter,
+                              "missing required parameter: arguments (array)");
     return e;
   }
 
@@ -842,7 +841,8 @@ JV handle_os_move_to_trash(const JV &args) {
   auto *path_p = args.Find("path");
   if (!path_p || !path_p->IsString()) {
     JV e(JV::object_tag);
-    e["error"] = JV("missing required parameter: path");
+    return util::arg_error_json(util::ErrorCode::missing_parameter,
+                              "missing required parameter: path");
     return e;
   }
 
@@ -917,12 +917,10 @@ JV handle_os_shell_open(const JV &args) {
   LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                             "open_os_path called");
 
-  auto *uri_p = args.Find("uri");
-  if (!uri_p || !uri_p->IsString()) {
-    JV e(JV::object_tag);
-    e["error"] = JV("missing required parameter: uri");
-    return e;
-  }
+  const JV *uri_p = args.Find("uri");
+  const std::string uri_value = uri_p != nullptr && uri_p->IsString()
+                                    ? uri_p->GetString()
+                                    : std::string();
 
   auto *os = godot::OS::get_singleton();
   if (!os) {
@@ -931,7 +929,7 @@ JV handle_os_shell_open(const JV &args) {
     return e;
   }
 
-  std::string uri = uri_p->GetString();
+  std::string uri = uri_value;
   const godot::Error err = os->shell_open(godot::String(uri.c_str()));
   if (err != godot::Error::OK)
     return util::engine_error_json(static_cast<int64_t>(err), "open_os_path");

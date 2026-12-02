@@ -1,3 +1,4 @@
+#include "tools/base/tool_args.hpp"
 #include "tools/domains/editor/editor_ops.hpp"
 #include "tools/base/job_wait.hpp"
 #include "tools/domains/editor/editor_safety.hpp"
@@ -872,9 +873,8 @@ godot_autopilot::util::JsonValue handle_undo_redo_start(const godot_autopilot::u
                             "create_editor_undo_redo_action called");
   auto *an = args.Find("name");
   if (!an || !an->IsString()) {
-    godot_autopilot::util::JsonValue e(godot_autopilot::util::JsonValue::object_tag);
-    e["error"] = godot_autopilot::util::JsonValue("missing required parameter: name");
-    return e;
+    return util::arg_error_json(util::ErrorCode::missing_parameter,
+                                "missing required parameter: name");
   }
   std::string action_name = an->GetString();
   auto *editor = godot::EditorInterface::get_singleton();
@@ -1697,7 +1697,8 @@ godot_autopilot::util::JsonValue handle_save_scene_as(const godot_autopilot::uti
                             "save_editor_scene_as called");
   auto *pp = args.Find("path");
   if (!pp || !pp->IsString()) {
-    return util::error_json("missing required parameter: path");
+    return util::arg_error_json(util::ErrorCode::missing_parameter,
+                                "missing required parameter: path");
   }
   std::string path = pp->GetString();
   const util::ProjectPath checked =
