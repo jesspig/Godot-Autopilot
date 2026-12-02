@@ -26,8 +26,7 @@ TEST(NativeErrorMappingTest, ExportProbeMapsToExportInProgress) {
   probe.set(true);
   RecordingSink sink;
   InvocationService service(
-      InvocationDeps{nullptr, &probe, nullptr, &sink, nullptr, nullptr,
-                     nullptr, nullptr, true, 60000});
+      InvocationDeps{nullptr, &probe, nullptr, &sink, nullptr, nullptr, nullptr, true});
 
   const InvocationResult result = service.invoke(make_request("search_tools"));
   EXPECT_EQ(result.status, gcp::Status::error);
@@ -45,22 +44,18 @@ TEST(NativeErrorMappingTest, MissingSinkMapsToResultUnknown) {
   EXPECT_NE(result.error_message.find("no dispatch sink"), std::string::npos);
 }
 
-TEST(NativeErrorMappingTest, HighRiskToolWithoutConfirmationMapsToChallenge) {
+TEST(NativeErrorMappingTest, HighRiskToolDispatchesWithConfirmArgument) {
   StaticRiskProbe probe;
   probe.add("danger_tool");
   RecordingSink sink;
   InvocationService service(
-      InvocationDeps{nullptr, nullptr, &probe, &sink, nullptr, nullptr,
-                     nullptr, nullptr, true, 60000});
-
-  const InvocationResult result = service.invoke(make_request("danger_tool"));
-  EXPECT_EQ(result.status, gcp::Status::needs_confirmation);
-  EXPECT_EQ(result.error, gcp::ErrorCode::confirmation_required);
-  EXPECT_GT(result.confirmation.ttl_ms, 0);
-  EXPECT_FALSE(result.confirmation.param_digest.empty());
-  EXPECT_EQ(sink.call_count(), 0u);
+      InvocationDeps{nullptr, nullptr, &probe, &sink, nullptr, nullptr, nullptr, true});
+  InvocationRequest request = make_request("danger_tool");
+  request.params.push_back(gcp::Param{"confirm", "true"});
+  const InvocationResult result = service.invoke(request);
+  EXPECT_EQ(result.status, gcp::Status::ok);
+  EXPECT_EQ(sink.call_count(), 1u);
 }
-
 TEST(NativeErrorMappingTest, ErrorCodesKeepStableNumericAndSymbolContract) {
   EXPECT_EQ(gcp::error_numeric(gcp::ErrorCode::export_in_progress), 11);
   EXPECT_EQ(gcp::error_numeric(gcp::ErrorCode::main_thread_timeout), 12);

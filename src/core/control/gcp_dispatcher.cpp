@@ -22,9 +22,6 @@ using godot_autopilot::util::JsonValue;
 
 const char *const kParamResult = "result";
 
-constexpr std::int64_t kOriginalTtlMs = 60000;
-constexpr std::size_t kOriginalCapacity = 1024;
-
 std::int64_t wall_clock_ms() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
              std::chrono::system_clock::now().time_since_epoch())
@@ -290,12 +287,6 @@ bool GcpDispatcher::encode(const gcp::GcpEnvelope &envelope, std::string &out) {
   doc["status"] = JsonValue(gcp::to_string(envelope.status));
   doc["error"] = JsonValue(gcp::error_numeric(envelope.error));
   doc["error_message"] = JsonValue(envelope.error_message);
-  JsonValue confirmation(JsonValue::object_tag);
-  confirmation["ttl_ms"] = JsonValue(envelope.confirmation.ttl_ms);
-  confirmation["issued_at_ms"] = JsonValue(envelope.confirmation.issued_at_ms);
-  confirmation["param_digest"] = JsonValue(envelope.confirmation.param_digest);
-  confirmation["nonce"] = JsonValue(envelope.confirmation.nonce);
-  doc["confirmation"] = std::move(confirmation);
   doc["seq"] = JsonValue(static_cast<std::int64_t>(envelope.seq));
   doc["event_type"] = JsonValue(envelope.event_type);
   if (envelope.task_id.has_value()) {
@@ -392,13 +383,6 @@ bool GcpDispatcher::decode(const JsonValue &doc, gcp::GcpEnvelope &out,
   if (read_string(doc, "task_id", task_id)) {
     out.task_id = task_id;
   }
-  const JsonValue *confirmation = doc.Find("confirmation");
-  if (confirmation != nullptr && confirmation->IsObject()) {
-    read_int(*confirmation, "ttl_ms", out.confirmation.ttl_ms);
-    read_int(*confirmation, "issued_at_ms", out.confirmation.issued_at_ms);
-    read_string(*confirmation, "param_digest", out.confirmation.param_digest);
-    read_string(*confirmation, "nonce", out.confirmation.nonce);
-  }
   return true;
 }
 
@@ -428,7 +412,6 @@ DispatchResult
 GcpDispatcher::complete(const gcp::GcpEnvelope &request, gcp::Status status,
                         const std::string &result_json, gcp::ErrorCode error,
                         const std::string &message,
-                        const gcp::Challenge &confirmation,
                         const std::string &task_id) {
   gcp::GcpEnvelope out = response_envelope(request, status);
   if (!result_json.empty()) {
@@ -436,7 +419,6 @@ GcpDispatcher::complete(const gcp::GcpEnvelope &request, gcp::Status status,
   }
   out.error = error;
   out.error_message = message;
-  out.confirmation = confirmation;
   if (!task_id.empty()) {
     out.task_id = task_id;
   }
@@ -477,30 +459,6 @@ LedgerOwner GcpDispatcher::ledger_owner(
 
 DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
                                                const gcp::GcpEnvelope &request) {
-  const std::int64_t prune_now = wall_clock_ms();
-  for (std::map<std::string, StoredOriginal>::iterator it = originals_.begin();
-       it != originals_.end();) {
-    if (prune_now - it->second.stored_at_ms >= kOriginalTtlMs) {
-      it = originals_.erase(it);
-    } else {
-      ++it;
-    }
-  }
-  while (originals_.size() > kOriginalCapacity) {
-    std::map<std::string, StoredOriginal>::iterator victim = originals_.end();
-    for (std::map<std::string, StoredOriginal>::iterator it =
-             originals_.begin();
-         it != originals_.end(); ++it) {
-      if (victim == originals_.end() ||
-          it->second.stored_at_ms < victim->second.stored_at_ms) {
-        victim = it;
-      }
-    }
-    if (victim == originals_.end()) {
-      break;
-    }
-    originals_.erase(victim);
-  }
   const LedgerOwner owner = ledger_owner(connection_id, request);
   if (service_.ledger().was_written_any(request.id, wall_clock_ms())) {
     return fail(request, gcp::ErrorCode::result_unknown,
@@ -636,12 +594,6 @@ DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
                   DispatchState::validation_failed);
     }
     const InvocationResult outcome = service_.invocation().invoke(invocation);
-    if (outcome.status == gcp::Status::needs_confirmation) {
-      originals_[request.id] = StoredOriginal{invocation, wall_clock_ms()};
-      return complete(request, gcp::Status::needs_confirmation, std::string(),
-                      gcp::ErrorCode::confirmation_required,
-                      outcome.error_message, outcome.confirmation);
-    }
     if (outcome.status == gcp::Status::error) {
       return complete(request, gcp::Status::error, std::string(), outcome.error,
                       outcome.error_message);
@@ -660,8 +612,7 @@ DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
       pending["state"] = JsonValue(gcp::to_string(gcp::TaskState::running));
       DispatchResult result =
           complete(request, gcp::Status::pending, pending.Dump(),
-                   gcp::ErrorCode::none, std::string(), gcp::Challenge{},
-                   outcome.task_id);
+                   gcp::ErrorCode::none, std::string(), outcome.task_id);
       result.state = DispatchState::awaiting;
       state_ = DispatchState::awaiting;
       return result;
@@ -685,44 +636,6 @@ DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
                   DispatchState::validation_failed);
     }
     return complete(request, gcp::Status::ok, task_json(*record).Dump());
-  }
-
-  if (method == "call.confirm") {
-    const std::string request_id =
-        string_param(request.params, "request_id", std::string());
-    std::map<std::string, StoredOriginal>::iterator found =
-        originals_.find(request_id);
-    if (request_id.empty() || found == originals_.end()) {
-      return fail(request, gcp::ErrorCode::confirmation_required,
-                  "no pending confirmation", DispatchState::validation_failed);
-    }
-    const InvocationRequest original = found->second.request;
-    const std::string nonce =
-        string_param(request.params, "nonce", std::string());
-    gcp::Params confirmed;
-    for (const gcp::Param &param : request.params) {
-      if (param.key == "request_id" || param.key == "nonce" ||
-          param.key == "confirm") {
-        continue;
-      }
-      confirmed.push_back(param);
-    }
-    const InvocationResult outcome = service_.invocation().confirm(
-        request_id, original, confirmed, nonce);
-    const bool retryable_error =
-        outcome.status == gcp::Status::error &&
-        (outcome.error == gcp::ErrorCode::export_in_progress ||
-         outcome.error == gcp::ErrorCode::confirmation_required);
-    if (!retryable_error) {
-      originals_.erase(found);
-    }
-    if (outcome.status == gcp::Status::error) {
-      return complete(request, gcp::Status::error, std::string(), outcome.error,
-                      outcome.error_message);
-    }
-    return complete(request, outcome.status, invocation_json(outcome).Dump(),
-                    outcome.error, outcome.error_message, outcome.confirmation,
-                    outcome.task_id);
   }
 
   if (method == "task.list") {
@@ -952,7 +865,6 @@ void GcpDispatcher::close_connection(std::uint64_t connection_id) {
 }
 
 void GcpDispatcher::reset() {
-  originals_.clear();
   service_.ledger().clear();
   outbox_.clear();
   state_ = DispatchState::idle;

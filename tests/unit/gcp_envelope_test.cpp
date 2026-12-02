@@ -81,7 +81,7 @@ TEST(GcpEnvelopeTest, ErrorCodesE06ThroughE16) {
 
 TEST(GcpEnvelopeTest, MethodSetCoversAllContractFamilies) {
   const std::vector<std::string> &methods = all_methods();
-  ASSERT_EQ(methods.size(), 15u);
+  ASSERT_EQ(methods.size(), 14u);
   const char *expected[] = {
       "hello",
       "capabilities.get",
@@ -90,7 +90,6 @@ TEST(GcpEnvelopeTest, MethodSetCoversAllContractFamilies) {
       "catalog.describe",
       "call.start",
       "call.get",
-      "call.confirm",
       "task.list",
       "task.get",
       "task.cancel",
@@ -110,7 +109,7 @@ TEST(GcpEnvelopeTest, MethodSetCoversAllContractFamilies) {
 TEST(GcpEnvelopeTest, CapabilityNegotiationIsIntersection) {
   CapabilitySet offered = default_capabilities();
   EXPECT_EQ(offered.protocol_version, 1);
-  EXPECT_EQ(offered.methods.size(), 15u);
+  EXPECT_EQ(offered.methods.size(), 14u);
   EXPECT_TRUE(has_feature(offered, "confirmation"));
   EXPECT_TRUE(has_feature(offered, "tasks"));
   CapabilitySet requested;
@@ -131,31 +130,12 @@ TEST(GcpEnvelopeTest, CapabilityNegotiationIsIntersection) {
   EXPECT_FALSE(negotiate_capabilities(unsupported, requested, out));
 }
 
-TEST(GcpEnvelopeTest, ChallengeCarriesTtlAndParamDigest) {
-  Params params = {{"b", "2"}, {"a", "1"}};
-  Params reordered = {{"a", "1"}, {"b", "2"}};
+TEST(GcpEnvelopeTest, ParamDigestIsStableAndOrderIndependent) {
+  Params params{{"b", "2"}, {"a", "1"}};
+  Params reordered{{"a", "1"}, {"b", "2"}};
   EXPECT_EQ(param_digest(params), param_digest(reordered));
   EXPECT_EQ(param_digest(params).size(), 16u);
-  Challenge challenge = make_challenge(params, 100, 1000, "nonce-1");
-  EXPECT_EQ(challenge.ttl_ms, 100);
-  EXPECT_EQ(challenge.issued_at_ms, 1000);
-  EXPECT_EQ(challenge.nonce, "nonce-1");
-  EXPECT_EQ(challenge.param_digest, param_digest(params));
-  EXPECT_TRUE(challenge_matches(challenge, reordered, "nonce-1"));
-  EXPECT_FALSE(challenge_matches(challenge, Params{{"a", "9"}}, "nonce-1"));
-  EXPECT_FALSE(challenge_matches(challenge, reordered, ""));
-  EXPECT_FALSE(challenge_matches(challenge, reordered, "nonce-2"));
-  EXPECT_EQ(error_numeric(ErrorCode::digest_mismatch), 16);
-  EXPECT_STREQ(to_string(ErrorCode::digest_mismatch), "digest_mismatch");
-  EXPECT_TRUE(challenge_fresh(challenge, 1099));
-  EXPECT_FALSE(challenge_fresh(challenge, 1100));
-  EXPECT_FALSE(challenge_fresh(challenge, 999));
-  const std::string *value = find_param(params, "a");
-  ASSERT_NE(value, nullptr);
-  EXPECT_EQ(*value, "1");
-  EXPECT_EQ(find_param(params, "missing"), nullptr);
 }
-
 TEST(GcpEnvelopeTest, TaskStateMachineTransitions) {
   EXPECT_TRUE(can_transition(TaskState::pending, TaskState::running));
   EXPECT_TRUE(can_transition(TaskState::running, TaskState::cancelling));
@@ -241,11 +221,10 @@ TEST(GcpEnvelopeTest, ValidationByKind) {
   error_response.error = ErrorCode::result_unknown;
   error_response.error_message = "result_unknown";
   EXPECT_TRUE(validate_envelope(error_response).empty());
-  GcpEnvelope confirm_response = response;
-  confirm_response.status = Status::needs_confirmation;
-  confirm_response.confirmation =
-      make_challenge(request.params, 1000, 0, "nonce");
-  EXPECT_TRUE(validate_envelope(confirm_response).empty());
+  GcpEnvelope no_confirm_method = response;
+  no_confirm_method.method = "call.confirm";
+  EXPECT_FALSE(is_known_method(no_confirm_method.method));
+  EXPECT_FALSE(validate_envelope(no_confirm_method).empty());
 
   GcpEnvelope event;
   event.kind = Kind::event;

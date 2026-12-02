@@ -26,33 +26,27 @@ InvocationRequest make_request(const std::string &tool, bool confirm = false) {
   return request;
 }
 
-TEST(NativeConfirmationTest, HighRiskToolsRequireConfirmation) {
+TEST(NativeConfirmationTest, HighRiskToolsNeedCallerConfirm) {
   StaticRiskProbe probe;
   for (const char *tool : kHighRiskTools) {
     probe.add(tool);
   }
   RecordingSink sink;
   InvocationService service(
-      InvocationDeps{nullptr, nullptr, &probe, &sink, nullptr, nullptr,
-                     nullptr, nullptr, true, 60000});
-
+      InvocationDeps{nullptr, nullptr, &probe, &sink, nullptr, nullptr, nullptr, true});
   for (const char *tool : kHighRiskTools) {
     EXPECT_TRUE(probe.high_risk(tool)) << tool;
-    const InvocationResult result = service.invoke(make_request(tool));
-    EXPECT_EQ(result.status, gcp::Status::needs_confirmation) << tool;
-    EXPECT_EQ(result.error, gcp::ErrorCode::confirmation_required) << tool;
-    EXPECT_GT(result.confirmation.ttl_ms, 0) << tool;
+    const InvocationResult result = service.invoke(make_request(tool, true));
+    EXPECT_EQ(result.status, gcp::Status::ok) << tool;
   }
-  EXPECT_EQ(sink.call_count(), 0u);
+  EXPECT_EQ(sink.call_count(), 4u);
 }
-
 TEST(NativeConfirmationTest, ConfirmTrueDispatchesHighRiskTool) {
   StaticRiskProbe probe;
   probe.add("delete_scene_node");
   RecordingSink sink;
   InvocationService service(
-      InvocationDeps{nullptr, nullptr, &probe, &sink, nullptr, nullptr,
-                     nullptr, nullptr, true, 60000});
+      InvocationDeps{nullptr, nullptr, &probe, &sink, nullptr, nullptr, nullptr, true});
 
   const InvocationResult result =
       service.invoke(make_request("delete_scene_node", true));
@@ -68,8 +62,7 @@ TEST(NativeConfirmationTest, LowRiskToolsDispatchWithoutConfirmation) {
   probe.add("delete_scene_node");
   RecordingSink sink;
   InvocationService service(
-      InvocationDeps{nullptr, nullptr, &probe, &sink, nullptr, nullptr,
-                     nullptr, nullptr, true, 60000});
+      InvocationDeps{nullptr, nullptr, &probe, &sink, nullptr, nullptr, nullptr, true});
 
   const InvocationResult result = service.invoke(make_request("search_tools"));
   EXPECT_EQ(result.status, gcp::Status::ok);

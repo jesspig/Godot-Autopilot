@@ -152,17 +152,6 @@ export function nativeResultEnvelope(outcome: NativeCallOutcome): JsonRpcRespons
       },
     };
   }
-  if (outcome.status === "needs_confirmation") {
-    return {
-      id: 1,
-      result: {
-        content: [{
-          type: "text",
-          text: JSON.stringify({ needs_confirmation: true, challenge: outcome.challenge ?? null }),
-        }],
-      },
-    };
-  }
   const message = outcome.error_message === ""
     ? `native call failed (code ${String(outcome.error_code)})`
     : outcome.error_message;

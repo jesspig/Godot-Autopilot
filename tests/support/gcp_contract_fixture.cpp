@@ -57,9 +57,6 @@ GcpEnvelope make_response(const GcpEnvelope &request, Status status,
     envelope.error = ErrorCode::result_unknown;
     envelope.error_message = "result_unknown";
   }
-  if (status == Status::needs_confirmation) {
-    envelope.confirmation = make_challenge(request.params, 60000, 1000, "nonce-1");
-  }
   return envelope;
 }
 
