@@ -112,35 +112,54 @@ TEST(GcpIpcContractTest, AuthFrameIsSeparatedFromGcpEnvelope) {
   EXPECT_NE(auth_response.find("\"kind\":\"auth_response\""), std::string::npos);
 }
 
-TEST(GcpIpcContractTest, UnsubscribeTokenIsIntegerOnBothIpcAndGcpPaths) {
-  const std::string request_text =
-      R"({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"csharp_unsubscribe_event","arguments":{"action":"unsubscribe","token":7}}})";
+TEST(GcpIpcContractTest, UnsubscribeTokenIsIntegerOnGcpPath) {
+  const std::string request_text = control::fixture::make_request_json(
+      "call.start", "9", "inst-1",
+      {{"tool", "csharp_unsubscribe_event"},
+       {"action", "unsubscribe"},
+       {"token", "7"}});
   const std::string wire = ipc_framing::encode_length_prefixed(request_text);
   const ipc_framing::ExtractedFrames extracted =
       ipc_framing::extract_length_prefixed(wire, ipc_framing::kMaxFrameBytes);
   ASSERT_EQ(extracted.frames.size(), 1u);
-  const godot_autopilot::util::JsonValue ipc_request =
-      godot_autopilot::util::JsonValue::Parse(extracted.frames.front());
-  const godot_autopilot::util::JsonValue *ipc_params = ipc_request.Find("params");
-  ASSERT_NE(ipc_params, nullptr);
-  const godot_autopilot::util::JsonValue *ipc_args = ipc_params->Find("arguments");
-  ASSERT_NE(ipc_args, nullptr);
-  const godot_autopilot::util::JsonValue *ipc_token = ipc_args->Find("token");
-  ASSERT_NE(ipc_token, nullptr);
-  ASSERT_TRUE(ipc_token->IsInt());
-  EXPECT_EQ(ipc_token->GetInt(), 7);
+  gcp::GcpEnvelope request;
+  std::string decode_error;
+  ASSERT_TRUE(control::GcpDispatcher::decode(extracted.frames.front(), request,
+                                         decode_error));
+  const std::string *gcp_token = gcp::find_param(request.params, "token");
+  ASSERT_NE(gcp_token, nullptr);
+  EXPECT_EQ(*gcp_token, "7");
 
-  const gcp::Params gcp_params = {{"action", "unsubscribe"},
-                                  {"token", "7"},
-                                  {"tool", "csharp_unsubscribe_event"}};
   const godot_autopilot::control::GcpArgumentBuildResult built =
       godot_autopilot::control::build_gcp_tool_arguments(
-          gcp_params, {{"token", "integer"}});
+          request.params, {{"token", "integer"}});
   ASSERT_TRUE(built.ok) << built.error;
-  const godot_autopilot::util::JsonValue *gcp_token = built.arguments.Find("token");
-  ASSERT_NE(gcp_token, nullptr);
-  ASSERT_TRUE(gcp_token->IsInt());
-  EXPECT_EQ(gcp_token->GetInt(), ipc_token->GetInt());
+  const godot_autopilot::util::JsonValue *built_token =
+      built.arguments.Find("token");
+  ASSERT_NE(built_token, nullptr);
+  ASSERT_TRUE(built_token->IsInt());
+  EXPECT_EQ(built_token->GetInt(), 7);
+}
+
+TEST(GcpIpcContractTest, LegacyToolsCallFrameNeverExecutesATool) {
+  const std::string legacy =
+      R"({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"csharp_unsubscribe_event","arguments":{"action":"unsubscribe","token":7}}})";
+  const godot_autopilot::util::JsonValue doc =
+      godot_autopilot::util::JsonValue::Parse(legacy);
+  EXPECT_FALSE(control::GcpDispatcher::looks_like_gcp(doc));
+
+  control::ControlService service;
+  control::fixture::RecordingSink sink;
+  control::GcpDispatcher dispatcher(service, "inst-1", &sink);
+  const control::DispatchResult result = dispatcher.handle_frame(9, legacy);
+  EXPECT_EQ(result.state, control::DispatchState::decode_failed);
+  bool parsed = false;
+  const gcp::GcpEnvelope response =
+      control::fixture::parse_response(result.response_text, parsed);
+  ASSERT_TRUE(parsed);
+  EXPECT_EQ(response.status, gcp::Status::error);
+  EXPECT_EQ(response.error, gcp::ErrorCode::result_unknown);
+  EXPECT_EQ(sink.call_count(), 0u);
 }
 
 TEST(GcpIpcContractTest, WrittenRequestIsNotRetriedAndMarksResultUnknown) {

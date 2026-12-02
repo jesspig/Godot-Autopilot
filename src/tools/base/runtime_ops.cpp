@@ -3,7 +3,6 @@
 
 #include "core/command_queue.hpp"
 #include "core/config.hpp"
-#include "core/error_watermark.hpp"
 #include "core/observability/log_system.hpp"
 #include "core/observability/monitor.hpp"
 #include "runtime/game_response_envelope.hpp"

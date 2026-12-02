@@ -214,15 +214,6 @@ bool GcpDispatcher::looks_like_auth_frame(const JsonValue &doc) {
        kind->GetString() == "auth_response")) {
     return true;
   }
-  const JsonValue *method = doc.Find("method");
-  if (method != nullptr && method->IsString() &&
-      method->GetString() == "initialize") {
-    return true;
-  }
-  const JsonValue *jsonrpc = doc.Find("jsonrpc");
-  if (jsonrpc != nullptr && jsonrpc->IsString()) {
-    return true;
-  }
   const JsonValue *params = doc.Find("params");
   if (params != nullptr && params->IsObject()) {
     if (params->Find("gda_token") != nullptr) {

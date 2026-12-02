@@ -1,9 +1,23 @@
 import { describe, expect, test } from "bun:test";
 
-import { callTool, getHandshakeInfo } from "../src/rpc/client";
+import { nativeToolInvoke } from "../src/discovery";
 import { CliError, ExitCode } from "../src/errors";
 import { buildAuthFrame } from "../src/ipc/client";
-import { authOk, authReject, authToken, isAuthFrame, loadAuthFixture, rpcResult, startNativeServer } from "./support/native-ipc";
+import { authOk, authReject, authToken, isAuthFrame, loadAuthFixture, startNativeServer } from "./support/native-ipc";
+
+function gcpResponse(message: Record<string, unknown>): Record<string, unknown> {
+  return {
+    v: 1,
+    kind: "response",
+    id: "r-" + String(message.id),
+    request_id: message.id,
+    method: message.method ?? "",
+    status: "ok",
+    error: 0,
+    error_message: "",
+    params: [{ key: "result", value: JSON.stringify({ payload: { ok: true } }) }],
+  };
+}
 
 async function catchError(p: Promise<unknown>): Promise<CliError> {
   try {
@@ -15,8 +29,8 @@ async function catchError(p: Promise<unknown>): Promise<CliError> {
   throw new Error("expected rejection but the promise resolved");
 }
 
-describe("callTool GCP 原生认证握手", () => {
-  test("始终先发 auth 帧，auth_response 成功后才发 tools/call", async () => {
+describe("nativeToolInvoke GCP 原生认证握手", () => {
+  test("始终先发 auth 帧，auth_response 成功后才发 call.start", async () => {
     const kinds: string[] = [];
     const methods: string[] = [];
     const presented: unknown[] = [];
@@ -28,19 +42,18 @@ describe("callTool GCP 原生认证握手", () => {
         authOk(message, send);
         return;
       }
-      send(rpcResult(message.id, { content: [{ type: "text", text: "{}" }] }));
+      send(gcpResponse(message));
     });
     try {
-      const res = await callTool("system_status", {}, {
-        port: server.port,
-        ipcEndpoint: { kind: "tcp", host: "127.0.0.1", port: server.port, token: "fixture-token" },
-      });
-      expect(res.result).toEqual({ content: [{ type: "text", text: "{}" }] });
+      const outcome = await nativeToolInvoke(
+        { kind: "tcp", host: "127.0.0.1", port: server.port, token: "test-token" },
+        "", "system_status", {}, { timeoutMs: 1000 },
+      );
+      expect(outcome.ok).toBe(true);
       expect(kinds[0]).toBe("auth");
-      expect(methods.includes("initialize")).toBe(false);
-      expect(methods.includes("tools/call")).toBe(true);
-      expect(presented).toEqual(["fixture-token"]);
-      expect(getHandshakeInfo(server.port)?.protocol_version).toBe("gcp-native");
+      expect(methods.includes("call.start")).toBe(true);
+      expect(methods.includes("tools/call")).toBe(false);
+      expect(presented).toEqual(["test-token"]);
     } finally {
       await server.close();
     }
@@ -48,8 +61,7 @@ describe("callTool GCP 原生认证握手", () => {
 
   test("正确 token 取自共享夹具并原样发送", () => {
     const request = loadAuthFixture("auth_request.json");
-    const built = buildAuthFrame("test-token", String(request.id));
-    expect(built).toEqual(request);
+    expect(buildAuthFrame("test-token", String(request.id))).toEqual(request);
     expect(loadAuthFixture("auth_response.json").status).toBe("ok");
   });
 
@@ -62,15 +74,15 @@ describe("callTool GCP 原生认证握手", () => {
         return;
       }
       calls += 1;
-      send(rpcResult(message.id, { content: [] }));
+      send(gcpResponse(message));
     });
     try {
-      const err = await catchError(callTool("x", {}, {
-        port: server.port,
-        ipcEndpoint: { kind: "tcp", host: "127.0.0.1", port: server.port, token: "wrong-token" },
-      }));
+      const err = await catchError(nativeToolInvoke(
+        { kind: "tcp", host: "127.0.0.1", port: server.port, token: "wrong-token" },
+        "", "x", {}, { timeoutMs: 1000 },
+      ));
       expect(err.code).toBe(ExitCode.Transport);
-      expect(err.message).toContain("IPC authentication failed");
+      expect(err.message).toContain("authentication failed");
       expect(err.message).toContain("code 7");
       expect(calls).toBe(0);
     } finally {
@@ -80,41 +92,18 @@ describe("callTool GCP 原生认证握手", () => {
 
   test("auth_response 超时报传输错误且不调用工具", async () => {
     let calls = 0;
-    const server = await startNativeServer((message, _socket, _send) => {
+    const server = await startNativeServer((message) => {
       if (isAuthFrame(message)) return;
       calls += 1;
     });
     try {
-      const err = await catchError(callTool("x", {}, {
-        port: server.port,
-        timeoutSec: 0.05,
-        ipcEndpoint: { kind: "tcp", host: "127.0.0.1", port: server.port, token: "test-token" },
-      }));
+      const err = await catchError(nativeToolInvoke(
+        { kind: "tcp", host: "127.0.0.1", port: server.port, token: "test-token" },
+        "", "x", {}, { timeoutMs: 50 },
+      ));
       expect(err.code).toBe(ExitCode.Transport);
       expect(err.message).toContain("authentication timed out");
       expect(calls).toBe(0);
-    } finally {
-      await server.close();
-    }
-  });
-
-  test("未发 auth 帧直接 tools/call 不会被 CLI 产生", async () => {
-    const first: string[] = [];
-    const server = await startNativeServer((message, _socket, send) => {
-      first.push(String(message.kind ?? message.method));
-      if (isAuthFrame(message)) {
-        authOk(message, send);
-        return;
-      }
-      send(rpcResult(message.id, { content: [] }));
-    });
-    try {
-      await callTool("x", {}, {
-        port: server.port,
-        ipcEndpoint: { kind: "tcp", host: "127.0.0.1", port: server.port, token: "test-token" },
-      });
-      expect(first[0]).toBe("auth");
-      expect(first.includes("tools/call")).toBe(true);
     } finally {
       await server.close();
     }
@@ -124,8 +113,10 @@ describe("callTool GCP 原生认证握手", () => {
     const probe = await startNativeServer(() => {});
     const port = probe.port;
     await probe.close();
-    const err = await catchError(callTool("x", {}, { port }));
+    const err = await catchError(nativeToolInvoke(
+      { kind: "tcp", host: "127.0.0.1", port, token: "token" }, "", "x", {}, { timeoutMs: 1000 },
+    ));
     expect(err.code).toBe(ExitCode.Transport);
-    expect(err.message).toContain("refused the connection");
+    expect(err.message).toContain("connection failed");
   });
 });
