@@ -4,6 +4,7 @@
 #include "plugin_config.hpp"
 #include <version.hpp>
 #include "tools/base/register_all.hpp"
+#include "tools/base/tool_surface.hpp"
 #include "tools/base/dispatch.hpp"
 #include "tools/base/tool_catalog.hpp"
 #include "util/bm25_index.hpp"
@@ -73,36 +74,12 @@ int64_t now_epoch_ms() {
       .count();
 }
 
-void populate_gcp_catalog(const ToolCatalog &source,
-                          gda::control::CatalogService &destination) {
-  const std::shared_ptr<ToolRegistry> registry = get_active_registry();
-  const std::vector<std::string> aliases = source.alias_names();
-  for (const ToolInfo &info : source.get_all_tools()) {
-    SideEffect effect = SideEffect::None;
-    if (registry != nullptr) {
-      const std::shared_ptr<ToolBase> target = registry->find_any(info.name);
-      if (target != nullptr) {
-        effect = side_effect_of(*target);
-      }
-    }
-    gda::control::CatalogEntry entry;
-    entry.name = info.name;
-    entry.description = info.description;
-    entry.category = info.category;
-    entry.tags = info.tags;
-    for (const std::string &alias : aliases) {
-      std::optional<ToolAlias> resolved;
-      if (registry != nullptr) {
-        resolved = registry->resolve_alias(alias);
-      }
-      if (resolved.has_value() && resolved->canonical == info.name) {
-        entry.aliases.push_back(alias);
-      }
-    }
-    entry.mutating = info.mutating;
-    entry.high_risk = confirmation::required_for(effect);
-    destination.add(entry);
+void populate_gcp_catalog(gda::control::CatalogService &destination) {
+  const SurfacePtr surface = acquire_tool_surface();
+  if (!surface || !surface->gcp_catalog) {
+    return;
   }
+  destination.replace(*surface->gcp_catalog);
 }
 
 class GcpInvocationSink final : public gda::control::InvocationSink {
@@ -126,10 +103,14 @@ public:
       result.error_message = "GCP dispatch sink unavailable";
       return result;
     }
-    const std::shared_ptr<ToolRegistry> registry = get_active_registry();
-    const std::map<std::string, std::string> declared_types =
-        godot_autopilot::control::gcp_declared_param_types(registry.get(),
-                                                           request.tool);
+    const SurfacePtr surface = acquire_tool_surface();
+    std::map<std::string, std::string> declared_types;
+    if (surface && surface->param_types) {
+      const auto found = surface->param_types->find(request.tool);
+      if (found != surface->param_types->end()) {
+        declared_types = found->second;
+      }
+    }
     const godot_autopilot::control::GcpArgumentBuildResult assembled =
         godot_autopilot::control::build_gcp_tool_arguments(request.params,
                                                            declared_types);
@@ -296,10 +277,7 @@ std::string ServerContext::resolve_host() {
   return "127.0.0.1";
 }
 
-ServerContext::ServerContext(CommandQueue &queue)
-    : queue_(queue),
-      catalog_(std::make_unique<ToolCatalog>()),
-      bm25_index_(std::make_unique<Bm25Index>()) {
+ServerContext::ServerContext(CommandQueue &queue) : queue_(queue) {
   const int explicit_port = resolve_explicit_port();
   const int preferred_port =
       explicit_port > 0 ? 0 : resolve_preferred_port();
@@ -446,7 +424,7 @@ bool ServerContext::start() {
     gcp_instance_id_ =
         "gda-gcp-" + std::to_string(util::api_host_process_id());
     gcp_control_ = std::make_unique<gda::control::ControlService>();
-    populate_gcp_catalog(*catalog_, gcp_control_->catalog());
+    populate_gcp_catalog(gcp_control_->catalog());
     gcp_sink_ = std::make_unique<GcpInvocationSink>(
         &ipc_waiters_, &queue_, &gcp_control_->jobs(),
         []() {
@@ -535,7 +513,7 @@ bool ServerContext::start() {
         });
 
     register_tools();
-    populate_gcp_catalog(*catalog_, gcp_control_->catalog());
+    populate_gcp_catalog(gcp_control_->catalog());
 
     if (!InstanceGuard::multi_instance_allowed()) {
       cleanup_stale_instance_records();
@@ -696,12 +674,12 @@ const std::string &ServerContext::get_host() const { return host_; }
 bool ServerContext::is_running() const { return running_; }
 
 void ServerContext::register_tools() {
-  const ToolSurface surface = resolve_tool_surface();
-  install_tool_handlers(queue_, *catalog_, *bm25_index_, port_, surface);
+  const ToolSurfaceMode mode = resolve_tool_surface();
+  install_tool_handlers(queue_, port_, mode);
   monitor::lifecycle(
       "tool_surface",
       monitor::build_attrs(
-          {{"surface", surface == ToolSurface::Full ? "full" : "meta"}}));
+          {{"surface", mode == ToolSurfaceMode::Full ? "full" : "meta"}}));
 }
 
 } // namespace godot_autopilot
