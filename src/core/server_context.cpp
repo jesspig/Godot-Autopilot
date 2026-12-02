@@ -4,6 +4,7 @@
 #include "plugin_config.hpp"
 #include <version.hpp>
 #include "core/control/tool_interfaces.hpp"
+#include "util/tool_outcome.hpp"
 #include "util/bm25_index.hpp"
 #include "core/observability/monitor.hpp"
 #include <cstdlib>
@@ -185,14 +186,20 @@ public:
               release_once();
               return;
             }
+            const godot_autopilot::util::ToolOutcome outcome =
+                godot_autopilot::util::ToolOutcome::from_json(payload);
             gda::control::InvocationResult final;
-            if (gda::control::tool_invocation_failed(payload)) {
+            if (!outcome.ok) {
               final.status = gda::gcp::Status::error;
-              final.error = gda::gcp::ErrorCode::result_unknown;
-              final.error_message = payload.Dump();
+              const gda::gcp::ErrorCode mapped = gda::gcp::error_from_numeric(
+                  godot_autopilot::util::to_gcp(outcome.code));
+              final.error = mapped == gda::gcp::ErrorCode::none
+                                ? gda::gcp::ErrorCode::result_unknown
+                                : mapped;
+              final.error_message = outcome.to_json().Dump();
             } else {
               final.status = gda::gcp::Status::ok;
-              final.payload = payload.Dump();
+              final.payload = outcome.to_json().Dump();
             }
             final.task_id = task_id;
             queue->submit([jobs, task_id, instance_id, generation,

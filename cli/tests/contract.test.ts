@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import net from "node:net";
 import { sendHandshake, startNativeServer, type NativeServer } from "./support/native-ipc";
 import { nativeOutcomeForPayload } from "../src/discovery";
-import { ExitCode } from "../src/errors";
-import { extractPayload, nativeExitCode } from "../src/payload";
+import { ExitCode, GCP_EXIT_CODES } from "../src/errors";
+import { extractPayload, nativeExitCode, toolOutcomeEnvelope, toolOutcomeExitCode } from "../src/payload";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const CLI_SCRIPT = path.join(ROOT, "cli", "bin", "gda.ts");
@@ -747,4 +747,30 @@ describe("CLI golden output contract", () => {
     },
     TEST_TIMEOUT_MS,
   );
+});
+describe("ToolOutcome boundary mapping", () => {
+  test("CLI exit table matches the shared error-code fixture", () => {
+    const fixture = loadFixture("error_codes.json") as Record<string, number>;
+    for (const [code, exitCode] of Object.entries(fixture)) {
+      expect(GCP_EXIT_CODES[Number(code)]).toBe(exitCode);
+    }
+  });
+
+  test("ToolOutcome error envelope preserves display and exit mapping", () => {
+    const failed = {
+      ok: false,
+      code: Number(loadFixture("result_error.json").error),
+      message: String(loadFixture("result_error.json").error_message),
+      retryable: false,
+      payload: null,
+    };
+    expect(toolOutcomeExitCode(failed)).toBe(ExitCode.ConfirmationRequired);
+    const extracted = extractPayload(toolOutcomeEnvelope(failed), {});
+    expect(extracted.toolFailed).toBe(true);
+    expect((extracted.display as { error: { code: number; message: string } }).error.code).toBe(failed.code);
+    expect((extracted.display as { error: { code: number; message: string } }).error.message).toBe(failed.message);
+    const ok = { ok: true, code: 0, message: "", retryable: false, payload: { pong: true } };
+    expect(toolOutcomeExitCode(ok)).toBe(ExitCode.Success);
+    expect(extractPayload(toolOutcomeEnvelope(ok), {}).display).toEqual({ pong: true });
+  });
 });

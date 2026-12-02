@@ -1,4 +1,5 @@
 #include "core/protocol/gcp_envelope.hpp"
+#include "util/tool_outcome.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -11,19 +12,19 @@ namespace gcp {
 namespace {
 
 const std::vector<ErrorEntry> &error_entries() {
-  static const std::vector<ErrorEntry> entries = {
-      {ErrorCode::unsupported_version, 6, "unsupported_version"},
-      {ErrorCode::auth_failed, 7, "auth_failed"},
-      {ErrorCode::instance_mismatch, 8, "instance_mismatch"},
-      {ErrorCode::result_unknown, 9, "result_unknown"},
-      {ErrorCode::cursor_expired, 10, "cursor_expired"},
-      {ErrorCode::export_in_progress, 11, "export_in_progress"},
-      {ErrorCode::main_thread_timeout, 12, "main_thread_timeout"},
-      {ErrorCode::confirmation_required, 13, "confirmation_required"},
-      {ErrorCode::task_not_found, 14, "task_not_found"},
-      {ErrorCode::backpressure_exceeded, 15, "backpressure_exceeded"},
-      {ErrorCode::digest_mismatch, 16, "digest_mismatch"},
-  };
+  static const std::vector<ErrorEntry> entries = [] {
+    std::vector<ErrorEntry> result;
+    for (const godot_autopilot::util::ErrorCodeEntry &entry :
+         godot_autopilot::util::kErrorCodeTable) {
+      if (entry.code == godot_autopilot::util::ErrorCode::none ||
+          entry.code == godot_autopilot::util::ErrorCode::internal_error) {
+        continue;
+      }
+      result.push_back({static_cast<gda::gcp::ErrorCode>(entry.code),
+                        entry.numeric, entry.symbol});
+    }
+    return result;
+  }();
   return entries;
 }
 
@@ -177,12 +178,8 @@ bool parse_error_symbol(const std::string &text, ErrorCode &out) {
 }
 
 int error_numeric(ErrorCode code) {
-  for (const ErrorEntry &entry : error_entries()) {
-    if (entry.code == code) {
-      return entry.numeric;
-    }
-  }
-  return 0;
+  return godot_autopilot::util::error_code_numeric(
+      static_cast<godot_autopilot::util::ErrorCode>(code));
 }
 
 ErrorCode error_from_numeric(int numeric) {

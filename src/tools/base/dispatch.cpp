@@ -740,6 +740,13 @@ godot_autopilot::util::JsonValue call_handler(const std::string &name,
   return std::move(outcome.result);
 }
 
+godot_autopilot::util::ToolOutcome call_handler_outcome(
+    const std::string &name, const godot_autopilot::util::JsonValue &args,
+    const DepthContext &depth_ctx) {
+  return godot_autopilot::util::ToolOutcome::from_json(
+      call_handler(name, args, depth_ctx));
+}
+
 godot_autopilot::util::JsonValue export_blocked_json_result() {
   godot_autopilot::util::JsonValue body(godot_autopilot::util::JsonValue::object_tag);
   body["error"] = godot_autopilot::util::JsonValue(export_blocked_error_text());
