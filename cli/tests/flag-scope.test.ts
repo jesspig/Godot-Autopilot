@@ -64,7 +64,7 @@ describe("Flag 作用域与已退役 flag 删除", () => {
     const repeatedOptions = parseGlobalOptions(["--tag", "a", "--tag", "b", "--include", "x", "--include", "y", "ping"]).options;
     expect(repeatedOptions.tag).toEqual(["a", "b"]);
     expect(repeatedOptions.include).toEqual(["x", "y"]);
-    expect(catchUsage(() => parseGlobalOptions(["--port", "1", "--port", "2", "ping"])).message)
+    expect(catchUsage(() => parseGlobalOptions(["--id", "1", "--id", "2", "ping"])).message)
       .toContain("specified more than once");
     expect(parseGlobalOptions(["--args-file", "-", "batch"]).options.argsFile).toBe("-");
   });

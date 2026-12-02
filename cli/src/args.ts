@@ -67,6 +67,7 @@ export interface FlagMigration {
   from: string;
   to: string;
   reason: string;
+  message?: string;
 }
 
 export const FLAG_MIGRATIONS: ReadonlyArray<FlagMigration> = [
@@ -81,13 +82,13 @@ export const FLAG_MIGRATIONS: ReadonlyArray<FlagMigration> = [
   { from: "--format (trace export)", to: "--export-format", reason: "output format and export format separated" },
   { from: "--legacy-output", to: "--format json", reason: "one output format flag" },
   { from: "--protocol", to: "--socket", reason: "native IPC endpoints replace text protocol" },
+  { from: "--port", to: "--id or --project", reason: "port-based addressing removed", message: "--port 不再支持；请使用 --id 或 --project" },
 ];
 
 export function flagMigrationMessage(name: string): string | undefined {
   const entry = FLAG_MIGRATIONS.find((migration) => migration.from === name);
-  return entry === undefined
-    ? undefined
-    : `${name} has been renamed to ${entry.to}; use ${entry.to} instead.`;
+  if (entry === undefined) return undefined;
+  return entry.message ?? `${name} has been renamed to ${entry.to}; use ${entry.to} instead.`;
 }
 
 export function parseProbePort(text: string): number {

@@ -56,10 +56,12 @@ describe("全局选项只由 command-spec 解析", () => {
     expect(parsed.options.formatText).toBe("json");
   });
 
-  test("寻址选项 --id/--port/--project 仍被识别", () => {
+  test("寻址选项 --id/--project 仍识别，--port 给出迁移提示", () => {
     expect(parseGlobalOptions(["--id", "p1", "ping"]).options.id).toBe("p1");
-    expect(parseGlobalOptions(["--port", "9527", "ping"]).options.portText).toBe("9527");
     expect(parseGlobalOptions(["--project", "D:/proj", "ping"]).options.project).toBe("D:/proj");
+    const error = catchUsage(() => parseGlobalOptions(["--port", "9527", "ping"]));
+    expect(error.code).toBe(ExitCode.Usage);
+    expect(error.message).toContain("--port 不再支持");
   });
 });
 
@@ -81,7 +83,7 @@ describe("黄金用例：全局 flag 位置、别名、重复与冲突", () => {
   });
 
   test("单值 flag 重复报用法错误，重复 tag 允许", () => {
-    const error = catchUsage(() => parseGlobalOptions(["--port", "1", "--port", "2", "ping"]));
+    const error = catchUsage(() => parseGlobalOptions(["--id", "1", "--id", "2", "ping"]));
     expect(error.code).toBe(ExitCode.Usage);
     expect(error.message).toContain("specified more than once");
     const repeated = parseGlobalOptions(["--tag", "a", "--tag", "b", "--include", "x", "--include", "y", "ping"]);
