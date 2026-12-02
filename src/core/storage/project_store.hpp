@@ -1,6 +1,7 @@
 #ifndef GODOT_AUTOPILOT_PROJECT_STORE_HPP
 #define GODOT_AUTOPILOT_PROJECT_STORE_HPP
 
+#include <cstdint>
 #include <string>
 
 namespace godot_autopilot {
@@ -24,6 +25,10 @@ struct IpcEndpointEntry {
   std::string framing{"length-prefixed-json"};
   std::string auth{"token"};
   int version{1};
+  std::uint64_t dev{0};
+  std::uint64_t ino{0};
+  int pid{0};
+  std::int64_t created_at{0};
   bool present{false};
 };
 

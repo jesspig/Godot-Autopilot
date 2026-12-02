@@ -1,6 +1,9 @@
 #include "core/command_queue.hpp"
+#include "support/test_temp.hpp"
 #include "core/server_context.hpp"
 #include "tools/base/dispatch.hpp"
+#include "core/storage/instance_registry.hpp"
+#include "core/transport/ipc_endpoint.hpp"
 #include "core/transport/ipc_transport.hpp"
 #include "core/transport/ipc_waiters.hpp"
 #include "core/transport/port_recovery.hpp"
@@ -14,12 +17,18 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 using godot_autopilot::InstanceRecord;
 using godot_autopilot::port_recovery::RecoveryPlan;
@@ -409,4 +418,184 @@ TEST(IpcWaiterSetTest, ExceptionHandlerReturnsInflightAndReportsFailure) {
   waiters.join();
   EXPECT_EQ(reports.load(std::memory_order_relaxed), 1);
   EXPECT_EQ(waiters.size(), 0u);
+}
+
+namespace {
+
+std::string owned_socket_path(const std::filesystem::path &dir, int pid,
+                              const std::string &suffix) {
+  return godot_autopilot::ipc_endpoint::derive_socket_path(
+      "proj", "C:/work/proj", dir.string(), dir.string(), pid, suffix);
+}
+
+#ifndef _WIN32
+std::pair<std::uint64_t, std::uint64_t> socket_identity(
+    const std::string &path) {
+  struct stat info{};
+  if (::stat(path.c_str(), &info) != 0) {
+    return {0, 0};
+  }
+  return {static_cast<std::uint64_t>(info.st_dev),
+          static_cast<std::uint64_t>(info.st_ino)};
+}
+#endif
+
+} // namespace
+
+#ifndef _WIN32
+
+TEST(IpcOwnershipTest, TwoInstancesListenOnDistinctOwnedSockets) {
+  const std::filesystem::path dir =
+      gda_test::test_temp_root() /
+      ("gda-t09-two-" +
+       std::to_string(std::chrono::steady_clock::now()
+                          .time_since_epoch()
+                          .count()));
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  const std::string first = owned_socket_path(dir, 1111, "aaaaaaaa");
+  const std::string second = owned_socket_path(dir, 2222, "bbbbbbbb");
+  ASSERT_NE(first, second);
+
+  godot_autopilot::ipc_transport::IpcTransport transport_a;
+  godot_autopilot::ipc_transport::IpcTransport transport_b;
+  std::string error;
+  ASSERT_TRUE(transport_a.listen_unix(first, "token-a", error)) << error;
+  ASSERT_TRUE(transport_b.listen_unix(second, "token-b", error)) << error;
+  EXPECT_TRUE(std::filesystem::exists(first));
+  EXPECT_TRUE(std::filesystem::exists(second));
+  EXPECT_NE(transport_a.bound_dev(), 0u);
+  EXPECT_NE(transport_a.bound_ino(), 0u);
+  EXPECT_NE(socket_identity(first), socket_identity(second));
+
+  transport_a.stop();
+  EXPECT_FALSE(std::filesystem::exists(first));
+  EXPECT_TRUE(std::filesystem::exists(second));
+  EXPECT_TRUE(transport_b.is_listening());
+  transport_b.stop();
+  EXPECT_FALSE(std::filesystem::exists(second));
+  std::filesystem::remove_all(dir, ec);
+}
+
+TEST(IpcOwnershipTest, StopDoesNotRemoveReplacedInode) {
+  const std::filesystem::path dir =
+      gda_test::test_temp_root() /
+      ("gda-t09-inode-" +
+       std::to_string(std::chrono::steady_clock::now()
+                          .time_since_epoch()
+                          .count()));
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  const std::string path = owned_socket_path(dir, 3333, "cccccccc");
+  godot_autopilot::ipc_transport::IpcTransport transport;
+  std::string error;
+  ASSERT_TRUE(transport.listen_unix(path, "token", error)) << error;
+  const auto original = socket_identity(path);
+  std::filesystem::remove(path, ec);
+  std::ofstream replacement(path, std::ios::binary);
+  replacement << "other-owner";
+  replacement.close();
+  EXPECT_NE(socket_identity(path), original);
+  transport.stop();
+  EXPECT_TRUE(std::filesystem::exists(path));
+  std::filesystem::remove_all(dir, ec);
+}
+
+TEST(IpcOwnershipTest, DeadPidCleanupRemovesOnlyItsOwnSocket) {
+  const std::filesystem::path home =
+      gda_test::test_temp_root() /
+      ("gda-t09-deadpid-" +
+       std::to_string(std::chrono::steady_clock::now()
+                          .time_since_epoch()
+                          .count()));
+  const std::filesystem::path dir = home / "run";
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  ScopedEnv home_env("GODOT_AUTOPILOT_HOME", home.string());
+
+  const std::string path = owned_socket_path(dir, 999999, "dddddddd");
+  godot_autopilot::ipc_transport::IpcTransport transport;
+  std::string error;
+  ASSERT_TRUE(transport.listen_unix(path, "token", error)) << error;
+  const auto identity = socket_identity(path);
+
+  godot_autopilot::InstanceRecord dead;
+  dead.instance_id = "gda-dead-owner";
+  dead.port = 9527;
+  dead.pid = 999999;
+  dead.project_path = "C:/work/proj";
+  dead.endpoints.ipc.kind = "unix";
+  dead.endpoints.ipc.path = path;
+  dead.endpoints.ipc.token = "token";
+  dead.endpoints.ipc.dev = identity.first;
+  dead.endpoints.ipc.ino = identity.second;
+  dead.endpoints.ipc.pid = dead.pid;
+  dead.endpoints.ipc.created_at = 1000;
+  dead.endpoints.ipc.present = true;
+  ASSERT_TRUE(godot_autopilot::InstanceRegistry::write(dead));
+
+  EXPECT_EQ(godot_autopilot::port_recovery::cleanup_stale_for_start(
+                dead.project_path, 123456),
+            1u);
+  EXPECT_FALSE(std::filesystem::exists(path));
+  EXPECT_TRUE(godot_autopilot::InstanceRegistry::list_all().empty());
+  transport.stop();
+
+  const std::string live_path = owned_socket_path(dir, 123456, "eeeeeeee");
+  godot_autopilot::ipc_transport::IpcTransport live;
+  ASSERT_TRUE(live.listen_unix(live_path, "token", error)) << error;
+  godot_autopilot::InstanceRecord live_record;
+  live_record.instance_id = "gda-live-owner";
+  live_record.port = 9528;
+  live_record.pid = 123456;
+  live_record.project_path = dead.project_path;
+  live_record.endpoints.ipc.kind = "unix";
+  live_record.endpoints.ipc.path = live_path;
+  live_record.endpoints.ipc.token = "token";
+  live_record.endpoints.ipc.dev = live.bound_dev();
+  live_record.endpoints.ipc.ino = live.bound_ino();
+  live_record.endpoints.ipc.pid = live_record.pid;
+  live_record.endpoints.ipc.present = true;
+  ASSERT_TRUE(godot_autopilot::InstanceRegistry::write(live_record));
+  EXPECT_EQ(godot_autopilot::port_recovery::cleanup_stale_for_start(
+                dead.project_path, 123456),
+            0u);
+  EXPECT_TRUE(std::filesystem::exists(live_path));
+  godot_autopilot::InstanceRegistry::remove(live_record.instance_id);
+  live.stop();
+  std::filesystem::remove_all(home, ec);
+}
+
+#endif
+
+TEST(IpcOwnershipTest, RegistryRoundTripsOwnershipFields) {
+  const std::filesystem::path home =
+      gda_test::test_temp_root() /
+      ("gda-t09-record-" +
+       std::to_string(std::chrono::steady_clock::now()
+                          .time_since_epoch()
+                          .count()));
+  std::error_code ec;
+  std::filesystem::create_directories(home, ec);
+  ScopedEnv home_env("GODOT_AUTOPILOT_HOME", home.string());
+  godot_autopilot::InstanceRecord record = make_record(
+      "gda-owner", 9527, 4242, "C:/work/proj");
+  record.endpoints.ipc.kind = "tcp";
+  record.endpoints.ipc.host = "127.0.0.1";
+  record.endpoints.ipc.port = 12345;
+  record.endpoints.ipc.dev = 12;
+  record.endpoints.ipc.ino = 34;
+  record.endpoints.ipc.pid = 4242;
+  record.endpoints.ipc.created_at = 987654;
+  record.endpoints.ipc.present = true;
+  ASSERT_TRUE(godot_autopilot::InstanceRegistry::write(record));
+  const std::vector<godot_autopilot::InstanceRecord> records =
+      godot_autopilot::InstanceRegistry::list_all();
+  ASSERT_EQ(records.size(), 1u);
+  EXPECT_EQ(records.front().endpoints.ipc.dev, 12u);
+  EXPECT_EQ(records.front().endpoints.ipc.ino, 34u);
+  EXPECT_EQ(records.front().endpoints.ipc.pid, 4242);
+  EXPECT_EQ(records.front().endpoints.ipc.created_at, 987654);
+  godot_autopilot::InstanceRegistry::remove(record.instance_id);
+  std::filesystem::remove_all(home, ec);
 }

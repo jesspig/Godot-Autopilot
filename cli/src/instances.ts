@@ -30,6 +30,10 @@ export interface IpcEndpointRecord {
   framing: string;
   auth: string;
   version: number;
+  dev: number | null;
+  ino: number | null;
+  pid: number | null;
+  createdAt: number | null;
 }
 
 export function pluginIndexPath(): string {
@@ -139,6 +143,10 @@ function parseIpcEndpoint(raw: unknown): IpcEndpointRecord | null {
     framing: readString(doc, ["framing"]) ?? "length-prefixed-json",
     auth: readString(doc, ["auth"]) ?? "token",
     version: readNumber(doc, ["version"]) ?? 1,
+    dev: readNumber(doc, ["dev"]),
+    ino: readNumber(doc, ["ino"]),
+    pid: readNumber(doc, ["pid"]),
+    createdAt: readNumber(doc, ["created_at", "createdAt"]),
   };
 }
 

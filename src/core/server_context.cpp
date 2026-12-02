@@ -62,6 +62,7 @@ void cleanup_stale_instance_records() {
     if (process_is_alive(record.pid)) {
       continue;
     }
+    port_recovery::remove_owned_socket(record.endpoints.ipc);
     InstanceRegistry::remove(record.instance_id);
   }
 }
@@ -425,10 +426,10 @@ bool ServerContext::start() {
       std::error_code ec;
       std::filesystem::create_directories(run_dir, ec);
       const std::string socket_path = ipc_endpoint::derive_socket_path(
-          project_name, project_root, run_dir.string(), fallback_dir.string());
+          project_name, project_root, run_dir.string(), fallback_dir.string(),
+          util::api_host_process_id(), ipc_endpoint::generate_socket_suffix());
       std::filesystem::create_directories(
           std::filesystem::path(socket_path).parent_path(), ec);
-      std::filesystem::remove(socket_path, ec);
       std::string ipc_error;
       if (ipc_transport::ipc_transport_instance().listen_unix(
               socket_path, ipc_token_, ipc_error)) {
@@ -628,6 +629,10 @@ void ServerContext::write_instance_record() {
     record.endpoints.ipc.framing = "length-prefixed-json";
     record.endpoints.ipc.auth = "token";
     record.endpoints.ipc.version = 1;
+    record.endpoints.ipc.dev = ipc.bound_dev();
+    record.endpoints.ipc.ino = ipc.bound_ino();
+    record.endpoints.ipc.pid = pid;
+    record.endpoints.ipc.created_at = started_at;
     record.endpoints.ipc.present = true;
   }
   record.gda_home = HomeResolver::gda_home();

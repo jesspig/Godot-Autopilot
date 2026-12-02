@@ -13,6 +13,20 @@ export interface NativeProbeTarget {
   port: number;
 }
 
+export interface SocketPathIdentity {
+  pid: number;
+  suffix: string;
+}
+
+export function parseSocketPathIdentity(socketPath: string): SocketPathIdentity | null {
+  const name = socketPath.replace(/\\/g, "/").split("/").pop() ?? "";
+  const match = /^(?:.+)-([0-9a-f]+)-(\d+)-([0-9a-f]{8})\.sock$/i.exec(name);
+  if (match === null) return null;
+  const pid = Number(match[2]);
+  if (!Number.isSafeInteger(pid) || pid <= 0) return null;
+  return { pid, suffix: match[3].toLowerCase() };
+}
+
 export function parseProbeLevel(text: string | undefined): ProbeLevel {
   if (text === undefined) return "light";
   const value = text.trim().toLowerCase();

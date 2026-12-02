@@ -26,6 +26,7 @@
 #else
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -346,6 +347,10 @@ bool IpcTransport::is_listening() const {
 
 const std::string &IpcTransport::bound_path() const { return bound_path_; }
 
+std::uint64_t IpcTransport::bound_dev() const { return bound_dev_; }
+
+std::uint64_t IpcTransport::bound_ino() const { return bound_ino_; }
+
 const std::string &IpcTransport::kind() const { return kind_; }
 
 const std::string &IpcTransport::host() const { return host_; }
@@ -425,6 +430,20 @@ bool IpcTransport::listen_unix(const std::string &socket_path,
     error = "listen() failed (" + std::to_string(last_socket_error()) + ")";
     return false;
   }
+#ifndef _WIN32
+  struct stat bound_stat{};
+  if (::stat(socket_path.c_str(), &bound_stat) != 0) {
+    close_socket(handle);
+    error = "stat() failed for the bound socket (" +
+            std::to_string(last_socket_error()) + ")";
+    return false;
+  }
+  bound_dev_ = static_cast<std::uint64_t>(bound_stat.st_dev);
+  bound_ino_ = static_cast<std::uint64_t>(bound_stat.st_ino);
+#else
+  bound_dev_ = 0;
+  bound_ino_ = 0;
+#endif
   listen_handle_ = handle;
   bound_path_ = socket_path;
   kind_ = "unix";
@@ -495,6 +514,8 @@ bool IpcTransport::listen_tcp(const std::string &host, int requested_port,
   }
   listen_handle_ = handle;
   bound_path_.clear();
+  bound_dev_ = 0;
+  bound_ino_ = 0;
   kind_ = "tcp";
   host_ = "127.0.0.1";
   bound_port_ = ntohs(bound.sin_port);
@@ -508,11 +529,20 @@ void IpcTransport::stop() {
     close_socket(listen_handle_);
     listen_handle_ = kInvalidSocket;
   }
-  if (!bound_path_.empty()) {
-    std::error_code ec;
-    std::filesystem::remove(bound_path_, ec);
+#ifndef _WIN32
+  if (!bound_path_.empty() && bound_dev_ != 0 && bound_ino_ != 0) {
+    struct stat current{};
+    if (::stat(bound_path_.c_str(), &current) == 0 &&
+        static_cast<std::uint64_t>(current.st_dev) == bound_dev_ &&
+        static_cast<std::uint64_t>(current.st_ino) == bound_ino_) {
+      std::error_code ec;
+      std::filesystem::remove(bound_path_, ec);
+    }
   }
+#endif
   bound_path_.clear();
+  bound_dev_ = 0;
+  bound_ino_ = 0;
   kind_.clear();
   host_.clear();
   bound_port_ = 0;
