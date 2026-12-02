@@ -348,7 +348,7 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 | 技能卡 | 24 文件（1 张入口卡 SKILL.md + 23 篇 references，含 8 个 recipe） | PowerShell：`Get-ChildItem skills -Recurse -File -Filter *.md \| Measure-Object`；目录数：`Get-ChildItem skills -Directory \| Measure-Object` | 一致 |
 | MCP skills 资源 | 12（1 目录 + 1 技能 + 10 文件） | `register_skill_resources` 按 `skills/` 内嵌文件动态注册 | 一致 |
 | add_library 源文件 | 113 个 `.cpp` | `Get-ChildItem src -Recurse -File -Filter *.cpp \| Measure-Object`；`bun tests/guard/source_manifest_guard.ts` 复核 plugin sources 与磁盘一致；根 `CMakeLists.txt` 另直列 `image_ops.cpp` / `mesh_ops.cpp` | 一致 |
-| 传输探针 | 1 个构建目标（`gda_mcp_transport_probe`），非 ctest、不计入 1364 | `cmake/sources/api_probe.cmake`；诊断工具，验收阶段按需执行 | 一致 |
+| 传输探针 | 0（CLI-only 后已删除） | 无构建目标，不注册 ctest | 已移除 |
 | 客户端配置 | 0（0.3.2 已移除） | `client_config_gen` 已删除；CLI-only，连接由 `gda status --format json` 的连接记录确认，不再生成客户端配置 | 已移除 |
 | 端口 | `GDA_DEFAULT_PORT = 9527` 常量仍在；首次在 20000–29999 随机分配并持久化，探测上限 256 | `Select-String -Path src/core/config.hpp -Pattern "GDA_DEFAULT_PORT|GDA_PORT_CANDIDATE_BASE|GDA_PORT_CANDIDATE_LIMIT|GDA_PORT_PROBE_LIMIT"`；候选序列见 `src/core/transport/port_resolver.cpp`；现行源码无 `GDA_CONTROL_PORT_*` / `GDA_PRIVATE_PORT_*` 常量 | 一致 |
 | REST 端点数 | 0（0.3.2 已移除） | `api_surface` / `api_endpoints` / `api_server` / `api_server_routes` / `api_auth` / `api_envelope` 编译单元已删除，全仓无调用点 | 已移除 |

@@ -35,7 +35,7 @@ type ScanResult = {
 const PATH_ROOTS = [
   "src", "tests", "cli", "cmake", "scripts", "assets", "devtools", "examples",
   "evidence", "skills", "third_party", "tools", "csharp_bridge",
-  ".agents", ".handoff", ".github", "bin", "spike",
+  ".agents", ".handoff", ".github", "bin",
 ];
 
 const EXPECTED = {

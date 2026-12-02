@@ -22,7 +22,6 @@
 #include <godot_cpp/classes/editor_debugger_session.hpp>
 #include <godot_cpp/classes/editor_interface.hpp>
 #include <godot_cpp/classes/file_access.hpp>
-#include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/string.hpp>
@@ -50,27 +49,16 @@ std::mutex g_editor_queue_mtx;
 
 constexpr int64_t RESPONSE_GRACE_MS = GDA_RESPONSE_GRACE_MS;
 constexpr int64_t PHYSICS_STALL_DETECT_MS = 1000;
-constexpr size_t MAX_PAYLOAD_SUMMARY_CHARS = 256;
 constexpr size_t RECENT_REQUEST_MAX = 64;
 
 int64_t g_last_status_physics_frame = -1;
 std::chrono::steady_clock::time_point g_last_status_time;
 bool g_last_status_time_valid = false;
 
-bool env_flag_disabled(const std::string &value) {
-  return value == "0" || value == "false";
-}
-
 int64_t steady_now_ms() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
              std::chrono::steady_clock::now().time_since_epoch())
       .count();
-}
-
-std::string summarize_payload(const std::string &payload) {
-  if (payload.size() <= MAX_PAYLOAD_SUMMARY_CHARS)
-    return payload;
-  return payload.substr(0, MAX_PAYLOAD_SUMMARY_CHARS) + "...";
 }
 
 std::atomic<int64_t> g_request_sort_key{0};
@@ -1124,38 +1112,6 @@ bool has_editor_queue() { return current_editor_queue() != nullptr; }
 bool on_editor_main_thread() {
   CommandQueue *queue = current_editor_queue();
   return queue != nullptr && queue->is_main_thread();
-}
-
-void maybe_recover_break() {
-  static std::unordered_map<int32_t, int> g_auto_continue_counts;
-
-  godot::String env = godot::OS::get_singleton()->get_environment(
-      godot::String(GDA_AUTO_CONTINUE_ENV.data()));
-  std::string env_value = env.utf8().ptr();
-
-  for (int32_t id : debugger_breaked_session_ids()) {
-    if (env_flag_disabled(env_value))
-      continue;
-
-    int &count = g_auto_continue_counts[id];
-    if (count >= GDA_AUTO_CONTINUE_MAX) {
-      if (count == GDA_AUTO_CONTINUE_MAX) {
-        LogSystem::instance().log(
-            LogLevel::Warning, LogCategory::System,
-            "auto continue suppressed for debugger break (session " +
-                std::to_string(id) + "): reached limit " +
-                std::to_string(GDA_AUTO_CONTINUE_MAX) +
-                " — set GDA_AUTO_CONTINUE to a larger value to allow more");
-      }
-      continue;
-    }
-    count++;
-    debugger_continue_session(id);
-    LogSystem::instance().log(
-        LogLevel::Info, LogCategory::System,
-        "auto continue issued for debugger break (session " +
-            std::to_string(id) + ", count " + std::to_string(count) + ")");
-  }
 }
 
 godot_autopilot::util::JsonValue handle_gda_send(const std::string &op,

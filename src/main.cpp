@@ -1,12 +1,9 @@
 #include <cstdlib>
 #include <exception>
-#include <functional>
 #include <memory>
 #include <new>
 #include <string>
 #include <typeinfo>
-#include <utility>
-#include <vector>
 
 #include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/editor_interface.hpp>
@@ -33,7 +30,6 @@
 #include "core/mode_detector.hpp"
 #include "core/observability/monitor.hpp"
 #include "core/observability/perf_sampler.hpp"
-#include "core/plugin_hooks.hpp"
 #include "core/observability/sanitize_policy.hpp"
 #include "core/scene_dirty_tracker.hpp"
 #include "core/server_context.hpp"
@@ -66,73 +62,6 @@ static godot_autopilot::ServerContext *g_server_ctx = nullptr;
 static std::shared_ptr<godot_autopilot::RegisteredToolRuntime> g_tool_runtime;
 
 namespace godot_autopilot {
-
-namespace {
-
-std::vector<std::function<void()>> &startup_hook_list() {
-  static std::vector<std::function<void()>> hooks;
-  return hooks;
-}
-
-std::vector<std::function<void()>> &shutdown_hook_list() {
-  static std::vector<std::function<void()>> hooks;
-  return hooks;
-}
-
-bool &startup_hooks_ran() {
-  static bool ran = false;
-  return ran;
-}
-
-void log_hook_failure(const char *phase, const std::exception &e) {
-  get_log_system().log(LogLevel::Error, LogCategory::System,
-                        std::string(phase) + " hook failed: " + e.what());
-}
-
-void log_hook_failure(const char *phase) {
-  get_log_system().log(LogLevel::Error, LogCategory::System,
-                        std::string(phase) + " hook failed: unknown exception");
-}
-
-} // namespace
-
-void register_startup_hook(std::function<void()> hook) {
-  startup_hook_list().push_back(std::move(hook));
-}
-
-void register_shutdown_hook(std::function<void()> hook) {
-  shutdown_hook_list().push_back(std::move(hook));
-}
-
-void run_startup_hooks() {
-  startup_hooks_ran() = true;
-  for (const std::function<void()> &hook : startup_hook_list()) {
-    try {
-      hook();
-    } catch (const std::exception &e) {
-      log_hook_failure("startup", e);
-    } catch (...) {
-      log_hook_failure("startup");
-    }
-  }
-}
-
-void run_shutdown_hooks() {
-  if (!startup_hooks_ran()) {
-    return;
-  }
-  startup_hooks_ran() = false;
-  const std::vector<std::function<void()>> &hooks = shutdown_hook_list();
-  for (auto cursor = hooks.rbegin(); cursor != hooks.rend(); ++cursor) {
-    try {
-      (*cursor)();
-    } catch (const std::exception &e) {
-      log_hook_failure("shutdown", e);
-    } catch (...) {
-      log_hook_failure("shutdown");
-    }
-  }
-}
 
 } // namespace godot_autopilot
 
@@ -333,7 +262,6 @@ void GodotAutopilotPlugin::_enter_tree() {
   export_guard_.instantiate();
   add_export_plugin(export_guard_);
 
-  godot_autopilot::run_startup_hooks();
 
   get_log_system().log(LogLevel::Info, LogCategory::System, "Plugin ready");
   godot_autopilot::monitor::lifecycle("plugin_ready");
@@ -351,7 +279,6 @@ void GodotAutopilotPlugin::_process(double delta) {
 
 void GodotAutopilotPlugin::_exit_tree() {
   try {
-    godot_autopilot::run_shutdown_hooks();
     s_queue.close();
     godot_autopilot::runtime_ops::set_editor_queue(nullptr);
     if (g_server_ctx) {

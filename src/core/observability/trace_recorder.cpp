@@ -368,7 +368,7 @@ SanitizeResult TraceRecorder::sanitize_args(const std::string &args_dump, bool d
 }
 
 std::string TraceRecorder::fnv1a_hex(const std::string &text) {
-  return util::fnv1a64_hex_printf(text);
+  return util::fnv1a64_hex(text);
 }
 
 std::string TraceRecorder::decode_base64(const std::string &input) {
