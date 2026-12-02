@@ -861,6 +861,98 @@ function parseAliasMappings(text: string): AliasMapping[] {
   return mappings;
 }
 
+function extractCallArgument(text: string, open: number): { arg: string; end: number } {
+  const backslash = String.fromCharCode(92);
+  let depth = 0;
+  let state: "code" | "string" | "char" = "code";
+  for (let index = open; index < text.length; index += 1) {
+    const char = text[index];
+    if (state === "string" || state === "char") {
+      if (char === backslash) { index += 1; continue; }
+      if ((state === "string" && char === '"') || (state === "char" && char === "'")) state = "code";
+      continue;
+    }
+    if (char === '"') { state = "string"; continue; }
+    if (char === "'") { state = "char"; continue; }
+    if (char === "(") { depth += 1; continue; }
+    if (char === ")") {
+      depth -= 1;
+      if (depth === 0) return { arg: text.slice(open + 1, index), end: index + 1 };
+    }
+  }
+  throw new Error("unbalanced call argument");
+}
+
+type BuilderArgs = Record<string, string>;
+
+function deriveFlags(sideEffect: string, explicitFlags: string[]): string[] {
+  const flags: string[] = [];
+  if (sideEffect !== "None") flags.push("kMutating");
+  for (const flag of explicitFlags) {
+    if (!flags.includes(flag)) flags.push(flag);
+  }
+  if (sideEffect === "WritesScene" && !flags.includes("kUndoable")) flags.push("kUndoable");
+  return flags;
+}
+
+function parseBuilderArgs(text: string, start: number, end: number): BuilderArgs {
+  const args: BuilderArgs = {};
+  const methods = ["name", "desc", "category", "tags", "side_effect", "flags", "params", "handler", "raw_schema", "aliases", "examples", "risk"];
+  const chain = text.slice(start, end);
+  for (const method of methods) {
+    const match = new RegExp("\\." + method + "\\(").exec(chain);
+    if (match === null) continue;
+    const open = (match.index ?? 0) + match[0].length - 1;
+    args[method] = extractCallArgument(chain, open).arg.trim();
+  }
+  return args;
+}
+
+function recordFromBuilder(
+  args: BuilderArgs,
+  line: number,
+  source: string,
+  domain: string,
+  paramCounts: Map<string, number>,
+): ToolRecord {
+  if (args.name === undefined || args.category === undefined) {
+    throw new Error(source + ":" + line + ": builder spec lacks name or category");
+  }
+  const names = parseStringLiterals(args.name);
+  const categories = parseStringLiterals(args.category);
+  if (names.length === 0 || categories.length === 0) {
+    throw new Error(source + ":" + line + ": builder spec name/category is not a string literal");
+  }
+  let paramCount: number | null = null;
+  const params = args.params;
+  if (params !== undefined) {
+    if (params.startsWith("{")) {
+      const open = params.indexOf("{");
+      const close = findBlockEnd(params, open);
+      paramCount = countTopLevelEntries(params.slice(open + 1, close));
+    } else {
+      const resolved = paramCounts.get(params);
+      if (resolved === undefined) {
+        throw new Error(source + ":" + line + ": unknown ParamSpec vector " + params);
+      }
+      paramCount = resolved;
+    }
+  }
+  const sideEffectMatch = (args.side_effect ?? "").match(/SideEffect::([A-Za-z0-9_]+)/);
+  const sideEffect = sideEffectMatch ? sideEffectMatch[1] : "None";
+  return {
+    name: names[0],
+    category: categories[0],
+    domain,
+    side_effect: sideEffect,
+    flags: deriveFlags(sideEffect, parseFlags(args.flags ?? "")),
+    param_count: paramCount,
+    has_action_schema: (args.raw_schema ?? "").includes("build_action_schema("),
+    source,
+    line,
+  };
+}
+
 function parseToolSpecs(
   text: string,
   source: string,
@@ -868,6 +960,21 @@ function parseToolSpecs(
   paramCounts: Map<string, number>,
 ): ToolRecord[] {
   const records: ToolRecord[] = [];
+  let builderFrom = 0;
+  while (true) {
+    const start = text.indexOf("ToolSpec::builder()", builderFrom);
+    if (start < 0) break;
+    const end = text.indexOf(".build()", start);
+    if (end < 0) throw new Error(source + ": unbalanced ToolSpec::builder chain");
+    const line = text.slice(0, start).split("\n").length;
+    const args = parseBuilderArgs(text, start + "ToolSpec::builder()".length, end);
+    const record = recordFromBuilder(args, line, source, domain, paramCounts);
+    const before = text.slice(Math.max(0, start - 160), start);
+    record.has_action_schema = record.has_action_schema === true ||
+      /[A-Za-z_]\w*_action_spec\(\s*$/.test(before);
+    records.push(record);
+    builderFrom = end + ".build()".length;
+  }
   let searchFrom = 0;
   while (true) {
     const index = text.indexOf("ToolSpec{", searchFrom);
@@ -922,6 +1029,23 @@ function parseSystemSpecs(text: string): { meta: ToolRecord[]; system: ToolRecor
   const meta: ToolRecord[] = [];
   const system: ToolRecord[] = [];
   const source = relativeToRoot(REGISTER_ALL);
+  let builderFrom = 0;
+  while (true) {
+    const start = text.indexOf("ToolSpec::builder()", builderFrom);
+    if (start < 0) break;
+    const end = text.indexOf(".build()", start);
+    if (end < 0) throw new Error(source + ": unbalanced ToolSpec::builder chain");
+    const line = text.slice(0, start).split("\n").length;
+    const args = parseBuilderArgs(text, start + "ToolSpec::builder()".length, end);
+    const record = recordFromBuilder(args, line, source, "System", new Map());
+    if (record.flags.includes("kMeta")) {
+      record.domain = "Meta";
+      meta.push(record);
+    } else {
+      system.push(record);
+    }
+    builderFrom = end + ".build()".length;
+  }
   let searchFrom = 0;
   while (true) {
     const index = text.indexOf("ToolSpec spec{", searchFrom);

@@ -8,6 +8,7 @@
 
 #include "tools/domains/doc/doc_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace doc_tools {
@@ -36,11 +37,16 @@ inline godot_autopilot::util::JsonValue find_docs_args(const godot_autopilot::ut
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(1);
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "get_docs_class",
-      "Get a Godot class's reflected signature info from ClassDB (no docstrings, unlike the official documentation), or search class names when query is given. Two modes: (1) class mode (default) requires class and returns parent_class, api_type, can_instantiate, methods, properties, signals, enums and constants; builtin Variant type names (Vector2, Color, Rect2, StringName and the rest of the Variant codec coverage) are accepted too and return value_kind/variant_type/json_shape with a curated methods/constants subset; errors when the class does not exist. Optional section (comma-separated methods/properties/signals/enums/constants), member (case-insensitive substring by default) and exact (case-sensitive exact member match) narrow the output for huge classes. (2) query mode requires query, ignores class and returns up to 50 classes whose names contain the query case-insensitively, each with name, parent and api_type — use it first to confirm an exact class name, then call again with class. class and query are mutually exclusive. Example: {\"query\": \"node\"} or {\"class\": \"Node2D\", \"section\": \"methods\", \"member\": \"position\"}.",
-      "Docs", {"docs", "class", "get", "search"}, SideEffect::None, tool_flags::kNone,
-      kGetDocsClassParams, doc_ops::handle_get_class},
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("get_docs_class")
+      .desc("Get a Godot class's reflected signature info from ClassDB (no docstrings, unlike the official documentation), or search class names when query is given. Two modes: (1) class mode (default) requires class and returns parent_class, api_type, can_instantiate, methods, properties, signals, enums and constants; builtin Variant type names (Vector2, Color, Rect2, StringName and the rest of the Variant codec coverage) are accepted too and return value_kind/variant_type/json_shape with a curated methods/constants subset; errors when the class does not exist. Optional section (comma-separated methods/properties/signals/enums/constants), member (case-insensitive substring by default) and exact (case-sensitive exact member match) narrow the output for huge classes. (2) query mode requires query, ignores class and returns up to 50 classes whose names contain the query case-insensitively, each with name, parent and api_type — use it first to confirm an exact class name, then call again with class. class and query are mutually exclusive. Example: {\"query\": \"node\"} or {\"class\": \"Node2D\", \"section\": \"methods\", \"member\": \"position\"}.")
+      .category("Docs")
+      .tags({"docs", "class", "get", "search"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kGetDocsClassParams)
+      .handler(doc_ops::handle_get_class)
+      .build(),
       {
           ToolAlias{
               "get_docs_method", "get_docs_class",
@@ -71,7 +77,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
                 }
                 return out;
               },
-              "0.4.0", "0.6.0",
+              tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion,
               [](const godot_autopilot::util::JsonValue &args) {
                 const godot_autopilot::util::JsonValue *class_name = args.Find("class");
                 const godot_autopilot::util::JsonValue *method = args.Find("method");
@@ -116,7 +122,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
                 }
                 return out;
               },
-              "0.4.0", "0.6.0",
+              tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion,
               [](const godot_autopilot::util::JsonValue &args) {
                 const godot_autopilot::util::JsonValue *class_name = args.Find("class");
                 const godot_autopilot::util::JsonValue *property = args.Find("property");
@@ -136,7 +142,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
               }},
           ToolAlias{
               "find_docs_class", "get_docs_class",
-              find_docs_args, {}, "0.4.0", "0.6.0",
+              find_docs_args, {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion,
               [](const godot_autopilot::util::JsonValue &args) {
                 const godot_autopilot::util::JsonValue *query = args.Find("query");
                 if (query == nullptr || !query->IsString()) {

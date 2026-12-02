@@ -593,9 +593,14 @@ static std::shared_ptr<ToolRegistry> build_registry(int port) {
     const auto registry_start = std::chrono::steady_clock::now();
 
     {
-        ToolSpec spec{"system_status", "Get server status info", "System", {"status", "info"}};
-        spec.side_effect = SideEffect::None;
-        spec.flags = tool_flags::kHealthProbe;
+        ToolSpec spec = ToolSpec::builder()
+                            .name("system_status")
+                            .desc("Get server status info")
+                            .category("System")
+                            .tags({"status", "info"})
+                            .side_effect(SideEffect::None)
+                            .flags(tool_flags::kHealthProbe)
+                            .build();
         spec.handler = [port, registry, start = std::chrono::steady_clock::now()](const godot_autopilot::util::JsonValue&) -> godot_autopilot::util::JsonValue {
             auto uptime = std::chrono::duration_cast<std::chrono::seconds>(
                 std::chrono::steady_clock::now() - start).count();
@@ -648,7 +653,7 @@ static std::shared_ptr<ToolRegistry> build_registry(int port) {
                          out["result"] = godot_autopilot::util::JsonValue("pong");
                          return out;
                        },
-                       "0.4.0", "0.6.0"}})));
+                       tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion}})));
     }
 
     auto add_domain_tools = [&registry](auto& make_fn) {
@@ -695,9 +700,14 @@ static std::shared_ptr<ToolRegistry> build_registry(int port) {
     add_domain_tools(tween_tools::make_tools);
 
     {
-        ToolSpec spec{"search_tools", "Search available tools by query, category or tags; categories=true lists categories with tool counts", "Meta", {"search", "discovery"}};
-        spec.side_effect = SideEffect::None;
-        spec.flags = tool_flags::kMeta;
+        ToolSpec spec = ToolSpec::builder()
+                            .name("search_tools")
+                            .desc("Search available tools by query, category or tags; categories=true lists categories with tool counts")
+                            .category("Meta")
+                            .tags({"search", "discovery"})
+                            .side_effect(SideEffect::None)
+                            .flags(tool_flags::kMeta)
+                            .build();
         spec.handler = [](const godot_autopilot::util::JsonValue& args) {
             const SurfacePtr surface = acquire_tool_surface();
             if (!surface || !surface->catalog || !surface->index) {
@@ -748,13 +758,18 @@ static std::shared_ptr<ToolRegistry> build_registry(int port) {
                          out["limit"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(0));
                          return out;
                        },
-                       {}, "0.4.0", "0.6.0"}})));
+                       {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion}})));
     }
 
     {
-        ToolSpec spec{"get_tool_detail", "Get complete schema for one tool", "Meta", {"detail", "schema"}};
-        spec.side_effect = SideEffect::None;
-        spec.flags = tool_flags::kMeta;
+        ToolSpec spec = ToolSpec::builder()
+                            .name("get_tool_detail")
+                            .desc("Get complete schema for one tool")
+                            .category("Meta")
+                            .tags({"detail", "schema"})
+                            .side_effect(SideEffect::None)
+                            .flags(tool_flags::kMeta)
+                            .build();
         spec.handler = [](const godot_autopilot::util::JsonValue& args) {
             return meta_get_tool_detail_impl(args, acquire_tool_surface());
         };
@@ -765,11 +780,14 @@ static std::shared_ptr<ToolRegistry> build_registry(int port) {
     }
 
     {
-        ToolSpec spec{"code_execute",
-                      "Execute arbitrary GDScript code. The source code is wrapped in a script that extends Node, compiled, attached to a temporary node, and executed. Returns the function result serialized as JSON. Without a line-start `func ` definition the source is inlined inside the entry-function body: write straight-line code ending in return. When any non-comment line starts with `func ` (leading spaces/tabs stripped; `#` and `//` comment lines ignored) the whole source is preserved verbatim and function_name (default _run) selects the entry point, with a `func <name>(): pass` stub appended when the named entry is missing. Detection needs `func ` with a trailing space: `func<TAB>name():` or `func(` do not switch modes and are rejected in single-function mode; mixing tab and space indentation is rejected. Execution environment exposes SceneRoot (the edited scene root node) for node access; see SceneRoot.get_node(\"Child\").",
-                      "System", {"code", "execute", "script", "gdscript"}};
-        spec.side_effect = SideEffect::CodeExecute;
-        spec.flags = tool_flags::kMeta | tool_flags::kLongBlocking;
+        ToolSpec spec = ToolSpec::builder()
+                            .name("code_execute")
+                            .desc("Execute arbitrary GDScript code. The source code is wrapped in a script that extends Node, compiled, attached to a temporary node, and executed. Returns the function result serialized as JSON. Without a line-start `func ` definition the source is inlined inside the entry-function body: write straight-line code ending in return. When any non-comment line starts with `func ` (leading spaces/tabs stripped; `#` and `//` comment lines ignored) the whole source is preserved verbatim and function_name (default _run) selects the entry point, with a `func <name>(): pass` stub appended when the named entry is missing. Detection needs `func ` with a trailing space: `func<TAB>name():` or `func(` do not switch modes and are rejected in single-function mode; mixing tab and space indentation is rejected. Execution environment exposes SceneRoot (the edited scene root node) for node access; see SceneRoot.get_node(\"Child\").")
+                            .category("System")
+                            .tags({"code", "execute", "script", "gdscript"})
+                            .side_effect(SideEffect::CodeExecute)
+                            .flags(tool_flags::kMeta | tool_flags::kLongBlocking)
+                            .build();
         spec.handler = [](const godot_autopilot::util::JsonValue& a) { return code_exec_ops::handle_code_execute(a); };
         godot_autopilot::util::JsonValue s(godot_autopilot::util::JsonValue::object_tag);
         s["type"] = godot_autopilot::util::JsonValue("object");
