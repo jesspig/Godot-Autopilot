@@ -20,7 +20,7 @@ namespace {
 
 using godot_autopilot::ToolCatalog;
 using godot_autopilot::ToolSpec;
-using godot_autopilot::ToolSurface;
+using godot_autopilot::ToolSurfaceMode;
 
 std::string code_of(const godot_autopilot::util::JsonValue &value) {
   const godot_autopilot::util::JsonValue *code = value.Find("code");
@@ -33,7 +33,7 @@ protected:
   void SetUp() override {
     queue_.drain();
     godot_autopilot::install_tool_handlers(queue_, catalog_, index_, 9540,
-                                           ToolSurface::Meta);
+                                           ToolSurfaceMode::Meta);
     godot_autopilot::runtime_ops::set_editor_queue(&queue_);
     godot_autopilot::dynamic_specs::enabled().store(true);
   }

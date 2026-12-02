@@ -1,4 +1,5 @@
 #include "tools/base/register_all.hpp"
+#include "tools/base/tool_surface.hpp"
 #include "core/command_queue.hpp"
 #include "core/export_guard.hpp"
 #include "core/observability/log_system.hpp"
@@ -53,6 +54,7 @@
 #include "tools/base/tool_spec.hpp"
 #include "util/json_value.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
@@ -67,13 +69,29 @@
 
 namespace godot_autopilot {
 
-static std::shared_ptr<ToolRegistry> g_active_registry = std::make_shared<ToolRegistry>();
-static std::mutex g_active_registry_mutex;
-static ToolCatalog *g_catalog = nullptr;
-static Bm25Index *g_index = nullptr;
+static SurfacePtr g_surface = [] {
+  auto surface = std::make_shared<ToolSurface>();
+  surface->registry = std::make_shared<ToolRegistry>();
+  return surface;
+}();
+static ToolCatalog *g_legacy_catalog_view = nullptr;
+static Bm25Index *g_legacy_index_view = nullptr;
 static int g_port = 0;
 
-static godot_autopilot::util::JsonValue meta_categories_impl(ToolCatalog& catalog);
+SurfacePtr acquire_tool_surface() {
+  return std::atomic_load_explicit(&g_surface, std::memory_order_acquire);
+}
+
+void publish_tool_surface(SurfacePtr surface) {
+  std::atomic_store_explicit(&g_surface, std::move(surface),
+                             std::memory_order_release);
+}
+
+void clear_tool_surface() {
+  auto surface = std::make_shared<ToolSurface>();
+  surface->registry = std::make_shared<ToolRegistry>();
+  publish_tool_surface(std::move(surface));
+}
 
 static void audit_destructive_declarations(const ToolRegistry &registry) {
   std::vector<side_effect_policy::ToolDeclaration> declarations;
@@ -104,9 +122,29 @@ static void audit_destructive_declarations(const ToolRegistry &registry) {
       monitor::build_attrs({{"suspects", std::to_string(suspects.size())}}));
 }
 
-static godot_autopilot::util::JsonValue meta_search_tools_impl(const godot_autopilot::util::JsonValue& args,
-                                             Bm25Index& index,
-                                             ToolCatalog& catalog) {
+static godot_autopilot::util::JsonValue meta_categories_impl(const SurfacePtr& surface) {
+    auto cats = surface->catalog->get_categories();
+    godot_autopilot::util::JsonValue j(godot_autopilot::util::JsonValue::object_tag);
+    godot_autopilot::util::JsonValue arr(godot_autopilot::util::JsonValue::array_tag);
+    for (auto& c : cats) {
+        godot_autopilot::util::JsonValue item(godot_autopilot::util::JsonValue::object_tag);
+        item["id"] = godot_autopilot::util::JsonValue(c);
+        item["name"] = godot_autopilot::util::JsonValue(c);
+        int count = 0;
+        for (const auto& t : surface->catalog->get_all_tools()) {
+            if (t.category == c) {
+                ++count;
+            }
+        }
+        item["tool_count"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(count));
+        arr.PushBack(std::move(item));
+    }
+    j["categories"] = std::move(arr);
+    return j;
+}
+
+static godot_autopilot::util::JsonValue meta_search_tools_impl(
+    const godot_autopilot::util::JsonValue& args, const SurfacePtr& surface) {
     LogSystem::instance().log(LogLevel::Info, LogCategory::Tools, "search_tools called");
 
     std::string text;
@@ -134,7 +172,7 @@ static godot_autopilot::util::JsonValue meta_search_tools_impl(const godot_autop
         categories = categories_p->GetBool();
     }
     if (categories) {
-        return meta_categories_impl(catalog);
+        return meta_categories_impl(surface);
     }
 
     Bm25Index::SearchQuery query;
@@ -163,7 +201,7 @@ static godot_autopilot::util::JsonValue meta_search_tools_impl(const godot_autop
     }
 
     if (text.empty() && !has_category && !has_tags) {
-        auto all = catalog.get_all_tools();
+        auto all = surface->catalog->get_all_tools();
         std::size_t count = all.size();
         if (limit > 0 && static_cast<int64_t>(count) > limit) {
             count = static_cast<std::size_t>(limit);
@@ -184,7 +222,7 @@ static godot_autopilot::util::JsonValue meta_search_tools_impl(const godot_autop
     query.max_results = limit == 0
         ? std::numeric_limits<int>::max()
         : static_cast<int>(std::min<int64_t>(limit, std::numeric_limits<int>::max()));
-    auto results = index.search(query);
+    auto results = surface->index->search(query);
 
     godot_autopilot::util::JsonValue j(godot_autopilot::util::JsonValue::object_tag);
     godot_autopilot::util::JsonValue arr(godot_autopilot::util::JsonValue::array_tag);
@@ -199,41 +237,22 @@ static godot_autopilot::util::JsonValue meta_search_tools_impl(const godot_autop
     return j;
 }
 
-static godot_autopilot::util::JsonValue meta_categories_impl(ToolCatalog& catalog) {
-    auto cats = catalog.get_categories();
-    godot_autopilot::util::JsonValue j(godot_autopilot::util::JsonValue::object_tag);
-    godot_autopilot::util::JsonValue arr(godot_autopilot::util::JsonValue::array_tag);
-    for (auto& c : cats) {
-        godot_autopilot::util::JsonValue item(godot_autopilot::util::JsonValue::object_tag);
-        item["id"] = godot_autopilot::util::JsonValue(c);
-        item["name"] = godot_autopilot::util::JsonValue(c);
-        int count = 0;
-        for (const auto& t : catalog.get_all_tools()) {
-            if (t.category == c) {
-                ++count;
-            }
-        }
-        item["tool_count"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(count));
-        arr.PushBack(std::move(item));
-    }
-    j["categories"] = std::move(arr);
-    return j;
-}
 
-godot_autopilot::util::JsonValue tool_detail_for(const std::string &name, ToolCatalog &catalog,
-                               const std::shared_ptr<ToolRegistry> &registry) {
+
+godot_autopilot::util::JsonValue tool_detail_for(const std::string &name,
+                                const SurfacePtr &surface) {
     godot_autopilot::util::JsonValue err(godot_autopilot::util::JsonValue::object_tag);
     if (name.empty()) {
         err["error"] = godot_autopilot::util::JsonValue("missing required parameter: name");
         return err;
     }
-
-    std::optional<ToolAlias> alias;
-    if (registry) {
-        alias = registry->resolve_alias(name);
+    if (!surface || !surface->registry || !surface->catalog) {
+        err["error"] = godot_autopilot::util::JsonValue("tool surface unavailable");
+        return err;
     }
+    const std::optional<ToolAlias> alias = surface->registry->resolve_alias(name);
     const std::string canonical = alias ? alias->canonical : name;
-    auto info = catalog.get_tool(canonical);
+    auto info = surface->catalog->get_tool(canonical);
     if (!info) {
         err["error"] = godot_autopilot::util::JsonValue("tool not found: " + canonical);
         return err;
@@ -257,12 +276,10 @@ godot_autopilot::util::JsonValue tool_detail_for(const std::string &name, ToolCa
     t["examples"] = std::move(examples);
     const char* se = "none";
     uint32_t flags = 0;
-    if (registry) {
-        if (auto tool = registry->find_any(canonical)) {
-            se = ::godot_autopilot::side_effect_name(
-                ::godot_autopilot::side_effect_of(*tool));
-            flags = tool->tool_flags();
-        }
+    if (auto tool = surface->registry->find_any(canonical)) {
+        se = ::godot_autopilot::side_effect_name(
+            ::godot_autopilot::side_effect_of(*tool));
+        flags = tool->tool_flags();
     }
     t["side_effect"] = godot_autopilot::util::JsonValue(se);
     t["dynamic"] = godot_autopilot::util::JsonValue((flags & tool_flags::kDynamic) != 0);
@@ -283,13 +300,19 @@ godot_autopilot::util::JsonValue tool_detail_for(const std::string &name, ToolCa
     return j;
 }
 
+godot_autopilot::util::JsonValue tool_detail_for(const std::string &name, ToolCatalog &catalog,
+                                const std::shared_ptr<ToolRegistry> &registry) {
+    (void)catalog;
+    (void)registry;
+    return tool_detail_for(name, acquire_tool_surface());
+}
+
 static godot_autopilot::util::JsonValue meta_get_tool_detail_impl(
-    const godot_autopilot::util::JsonValue& args, ToolCatalog& catalog,
-    const std::shared_ptr<ToolRegistry>& registry) {
+    const godot_autopilot::util::JsonValue& args, const SurfacePtr& surface) {
     const auto *name_p = args.Find("name");
     const std::string name =
         name_p != nullptr && name_p->IsString() ? name_p->GetString() : std::string();
-    godot_autopilot::util::JsonValue result = tool_detail_for(name, catalog, registry);
+    godot_autopilot::util::JsonValue result = tool_detail_for(name, surface);
     if (result.Find("error") == nullptr) {
         LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                                   "get_tool_detail completed");
@@ -297,9 +320,11 @@ static godot_autopilot::util::JsonValue meta_get_tool_detail_impl(
     return result;
 }
 
-void refresh_derived(const std::shared_ptr<ToolRegistry>& registry,
-                     ToolCatalog& catalog, Bm25Index& index) {
+static void publish_surface(const std::shared_ptr<ToolRegistry>& registry,
+                            ToolCatalog *catalog_view, Bm25Index *index_view) {
     const auto derived_start = std::chrono::steady_clock::now();
+    auto snapshot_catalog = std::make_shared<ToolCatalog>();
+    auto snapshot_index = std::make_shared<Bm25Index>();
     std::vector<ToolInfo> catalog_tools;
     std::vector<Bm25Index::Entry> index_entries;
     for (const auto& t : registry->all_any()) {
@@ -307,28 +332,76 @@ void refresh_derived(const std::shared_ptr<ToolRegistry>& registry,
         index_entries.push_back({t->meta().name, t->meta().description,
                                  t->meta().category, t->meta().tags});
     }
-    catalog.replace_tools(std::move(catalog_tools));
-    catalog.replace_aliases(registry->alias_map());
-    index.replace_entries(index_entries);
+    const auto aliases = registry->alias_map();
+    snapshot_catalog->replace_tools(catalog_tools);
+    snapshot_catalog->replace_aliases(aliases);
+    snapshot_index->replace_entries(index_entries);
 
-    dispatch::HandlerMap handlers;
-    dispatch::HandlerMap meta_handlers;
+    auto handlers = std::make_shared<dispatch::HandlerMap>();
+    auto meta_handlers = std::make_shared<dispatch::HandlerMap>();
     for (const auto& t : registry->all()) {
         std::string name = t->meta().name;
-        handlers[name] = [name, registry](const godot_autopilot::util::JsonValue& a) -> godot_autopilot::util::JsonValue {
+        (*handlers)[name] = [name, registry](const godot_autopilot::util::JsonValue& a) -> godot_autopilot::util::JsonValue {
             return registry->find(name)->execute(a);
         };
     }
     for (const auto& t : registry->all_meta()) {
         std::string name = t->meta().name;
-        meta_handlers[name] = [name, registry](const godot_autopilot::util::JsonValue& a) -> godot_autopilot::util::JsonValue {
+        (*meta_handlers)[name] = [name, registry](const godot_autopilot::util::JsonValue& a) -> godot_autopilot::util::JsonValue {
             return registry->find_meta(name)->execute(a);
         };
     }
-    dispatch::replace_handlers(std::move(handlers), std::move(meta_handlers));
-    {
-        std::lock_guard<std::mutex> lock(g_active_registry_mutex);
-        g_active_registry = registry;
+
+    auto gcp_catalog = std::make_shared<std::vector<gda::control::CatalogEntry>>();
+    for (const ToolInfo& info : catalog_tools) {
+        gda::control::CatalogEntry entry;
+        entry.name = info.name;
+        entry.description = info.description;
+        entry.category = info.category;
+        entry.tags = info.tags;
+        entry.mutating = info.mutating;
+        SideEffect effect = SideEffect::None;
+        if (auto tool = registry->find_any(info.name)) {
+            effect = side_effect_of(*tool);
+        }
+        entry.high_risk = confirmation::required_for(effect);
+        for (const auto& alias : aliases) {
+            if (alias.second == info.name) {
+                entry.aliases.push_back(alias.first);
+            }
+        }
+        gcp_catalog->push_back(std::move(entry));
+    }
+
+    auto param_types = std::make_shared<ParamTypeView>();
+    for (const auto& t : registry->all_any()) {
+        const auto *spec_tool = dynamic_cast<const SpecTool *>(t.get());
+        if (spec_tool == nullptr) {
+            continue;
+        }
+        auto &types = (*param_types)[t->meta().name];
+        for (const ParamSpec &param : spec_tool->spec().params) {
+            types[param.name] = param.type;
+        }
+    }
+
+    auto next = std::make_shared<ToolSurface>();
+    next->registry = registry;
+    next->catalog = std::move(snapshot_catalog);
+    next->index = std::move(snapshot_index);
+    next->handlers = std::move(handlers);
+    next->meta_handlers = std::move(meta_handlers);
+    next->gcp_catalog = std::move(gcp_catalog);
+    next->param_types = std::move(param_types);
+    next->port = g_port;
+    publish_tool_surface(std::move(next));
+
+    if (catalog_view != nullptr) {
+        catalog_view->replace_tools(catalog_tools);
+        catalog_view->replace_aliases(aliases);
+    }
+    if (index_view != nullptr) {
+        index_view->replace_entries(index_entries);
     }
     const int64_t derived_duration_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -343,7 +416,12 @@ void refresh_derived(const std::shared_ptr<ToolRegistry>& registry,
              {"duration_ms", std::to_string(derived_duration_ms)}}));
 }
 
-static std::shared_ptr<ToolRegistry> build_registry(ToolCatalog& catalog, Bm25Index& index, int port) {
+void refresh_derived(const std::shared_ptr<ToolRegistry>& registry,
+                     ToolCatalog& catalog, Bm25Index& index) {
+    publish_surface(registry, &catalog, &index);
+}
+
+static std::shared_ptr<ToolRegistry> build_registry(int port) {
 
     auto registry = std::make_shared<ToolRegistry>();
     const auto registry_start = std::chrono::steady_clock::now();
@@ -454,7 +532,15 @@ static std::shared_ptr<ToolRegistry> build_registry(ToolCatalog& catalog, Bm25In
         ToolSpec spec{"search_tools", "Search available tools by query, category or tags; categories=true lists categories with tool counts", "Meta", {"search", "discovery"}};
         spec.side_effect = SideEffect::None;
         spec.flags = tool_flags::kMeta;
-        spec.handler = [&index, &catalog](const godot_autopilot::util::JsonValue& args) { return meta_search_tools_impl(args, index, catalog); };
+        spec.handler = [](const godot_autopilot::util::JsonValue& args) {
+            const SurfacePtr surface = acquire_tool_surface();
+            if (!surface || !surface->catalog || !surface->index) {
+                godot_autopilot::util::JsonValue error(godot_autopilot::util::JsonValue::object_tag);
+                error["error"] = godot_autopilot::util::JsonValue("tool surface unavailable");
+                return error;
+            }
+            return meta_search_tools_impl(args, surface);
+        };
         godot_autopilot::util::JsonValue s(godot_autopilot::util::JsonValue::object_tag);
         s["type"] = godot_autopilot::util::JsonValue("object");
         godot_autopilot::util::JsonValue props(godot_autopilot::util::JsonValue::object_tag);
@@ -503,8 +589,8 @@ static std::shared_ptr<ToolRegistry> build_registry(ToolCatalog& catalog, Bm25In
         ToolSpec spec{"get_tool_detail", "Get complete schema for one tool", "Meta", {"detail", "schema"}};
         spec.side_effect = SideEffect::None;
         spec.flags = tool_flags::kMeta;
-        spec.handler = [&catalog](const godot_autopilot::util::JsonValue& args) {
-            return meta_get_tool_detail_impl(args, catalog, get_active_registry());
+        spec.handler = [](const godot_autopilot::util::JsonValue& args) {
+            return meta_get_tool_detail_impl(args, acquire_tool_surface());
         };
         spec.raw_schema = schema::build_schema({
             {"name", "string", "Tool name (e.g. get_scene_tree, search_tools)", true},
@@ -598,14 +684,14 @@ static std::shared_ptr<ToolRegistry> build_registry(ToolCatalog& catalog, Bm25In
     return registry;
 }
 
-ToolSurface resolve_tool_surface() {
+ToolSurfaceMode resolve_tool_surface() {
     const char *raw = std::getenv("GODOT_AUTOPILOT_TOOL_SURFACE");
     if (raw == nullptr || *raw == '\0') {
-        return ToolSurface::Meta;
+        return ToolSurfaceMode::Meta;
     }
     const std::string value(raw);
     if (value == "full") {
-        return ToolSurface::Full;
+        return ToolSurfaceMode::Full;
     }
     if (value != "meta") {
         LogSystem::instance().log(
@@ -613,7 +699,7 @@ ToolSurface resolve_tool_surface() {
             "unknown GODOT_AUTOPILOT_TOOL_SURFACE '" + value +
                 "'; falling back to meta");
     }
-    return ToolSurface::Meta;
+    return ToolSurfaceMode::Meta;
 }
 
 bool tool_result_is_error(const godot_autopilot::util::JsonValue &result) {
@@ -621,10 +707,13 @@ bool tool_result_is_error(const godot_autopilot::util::JsonValue &result) {
 }
 
 void refresh_dynamic_tools() {
-    if (g_catalog == nullptr || g_index == nullptr)
+    const SurfacePtr current = acquire_tool_surface();
+    if (!current || !current->registry) {
         return;
-    auto registry = build_registry(*g_catalog, *g_index, g_port);
-    refresh_derived(registry, *g_catalog, *g_index);
+    }
+    g_port = current->port;
+    auto registry = build_registry(g_port);
+    publish_surface(registry, g_legacy_catalog_view, g_legacy_index_view);
     std::size_t dynamic_count = 0;
     {
         std::lock_guard<std::mutex> lock(dynamic_specs::mutex());
@@ -637,14 +726,14 @@ void refresh_dynamic_tools() {
 
 std::shared_ptr<ToolRegistry> install_tool_handlers(CommandQueue &queue, ToolCatalog &catalog,
                                          Bm25Index &index, int port,
-                                         ToolSurface surface) {
+                                         ToolSurfaceMode surface) {
     (void)queue;
     (void)surface;
-    g_catalog = &catalog;
-    g_index = &index;
+    g_legacy_catalog_view = &catalog;
+    g_legacy_index_view = &index;
     g_port = port;
-    auto registry = build_registry(catalog, index, port);
-    refresh_derived(registry, catalog, index);
+    auto registry = build_registry(port);
+    publish_surface(registry, &catalog, &index);
     const auto count = catalog.size();
     LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
         std::to_string(count) + " tools registered via registry");
@@ -654,16 +743,37 @@ std::shared_ptr<ToolRegistry> install_tool_handlers(CommandQueue &queue, ToolCat
     return registry;
 }
 
+std::shared_ptr<ToolRegistry> install_tool_handlers(CommandQueue &queue, int port,
+                                         ToolSurfaceMode surface) {
+    (void)queue;
+    (void)surface;
+    g_legacy_catalog_view = nullptr;
+    g_legacy_index_view = nullptr;
+    g_port = port;
+    auto registry = build_registry(port);
+    publish_surface(registry, nullptr, nullptr);
+    const auto count = registry->all_any().size();
+    LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
+        std::to_string(count) + " tools registered via registry");
+    monitor::lifecycle(
+        "tools_registered",
+        monitor::build_attrs({{"count", std::to_string(count)}}));
+    return registry;
+}
+
 std::shared_ptr<ToolRegistry> get_active_registry() {
-    std::lock_guard<std::mutex> lock(g_active_registry_mutex);
-    return g_active_registry;
+    const SurfacePtr surface = acquire_tool_surface();
+    if (!surface) {
+        return nullptr;
+    }
+    return std::const_pointer_cast<ToolRegistry>(surface->registry);
 }
 
 void clear_active_registry() {
-    std::lock_guard<std::mutex> lock(g_active_registry_mutex);
-    g_active_registry = std::make_shared<ToolRegistry>();
-    g_catalog = nullptr;
-    g_index = nullptr;
+    g_legacy_catalog_view = nullptr;
+    g_legacy_index_view = nullptr;
+    clear_tool_surface();
 }
+
 
 }

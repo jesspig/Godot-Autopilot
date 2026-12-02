@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 
+#include <thread>
 #include <atomic>
 #include <chrono>
 #include <future>
@@ -356,7 +357,7 @@ TEST(RegisterAllSurfaceTest, FullSurfaceRegistersAllTools) {
   godot_autopilot::Bm25Index full_index;
   const auto registry = godot_autopilot::install_tool_handlers(
       full_queue, full_catalog, full_index, 9530,
-      godot_autopilot::ToolSurface::Full);
+      godot_autopilot::ToolSurfaceMode::Full);
   ASSERT_NE(registry, nullptr);
   EXPECT_EQ(full_catalog.size(), full_index.size());
   EXPECT_EQ(registry->all_any().size(), full_catalog.size());
@@ -372,7 +373,7 @@ TEST(RegisterAllSurfaceTest, FullSurfaceDynamicRefreshKeepsRegistryInSync) {
   godot_autopilot::Bm25Index full_index;
   godot_autopilot::install_tool_handlers(
       full_queue, full_catalog, full_index, 9531,
-      godot_autopilot::ToolSurface::Full);
+      godot_autopilot::ToolSurfaceMode::Full);
   const size_t before = full_catalog.size();
   {
     std::lock_guard<std::mutex> lock(godot_autopilot::dynamic_specs::mutex());
@@ -605,4 +606,86 @@ TEST_F(NativeRegistrationFixture, RegistryIsSingleSourceOfTools) {
     EXPECT_NE(reg->find_any(tool.name), nullptr)
         << "catalog entry missing from registry: " << tool.name;
   }
+}
+
+TEST(RegisterAllSurfaceTest, ConcurrentInvocationSeesSingleConsistentSnapshot) {
+  godot_autopilot::CommandQueue queue;
+  godot_autopilot::install_tool_handlers(queue, 9533);
+  godot_autopilot::runtime_ops::set_editor_queue(&queue);
+  std::atomic<bool> stop{false};
+  std::atomic<int> bad_null{0};
+  std::atomic<int> bad_registry{0};
+  std::atomic<int> bad_index{0};
+  std::atomic<int> bad_gcp{0};
+  std::atomic<int> bad_handlers{0};
+  std::atomic<int> bad_meta{0};
+  std::atomic<int> observations{0};
+  std::vector<std::thread> readers;
+  for (int i = 0; i < 4; ++i) {
+    readers.emplace_back([&]() {
+      godot_autopilot::dispatch::DepthContext ctx;
+      ctx.run_on_calling_thread = true;
+      while (!stop.load()) {
+        const godot_autopilot::SurfacePtr surface =
+            godot_autopilot::acquire_tool_surface();
+        if (!surface || !surface->registry || !surface->catalog ||
+            !surface->index || !surface->handlers || !surface->meta_handlers ||
+            !surface->gcp_catalog || !surface->param_types) {
+          ++bad_null;
+          continue;
+        }
+        if (surface->registry->all_any().size() != surface->catalog->size()) {
+          ++bad_registry;
+        }
+        if (surface->index->size() != surface->catalog->size()) {
+          ++bad_index;
+        }
+        if (surface->gcp_catalog->size() != surface->catalog->size()) {
+          ++bad_gcp;
+        }
+        if (surface->handlers->size() != surface->registry->size()) {
+          ++bad_handlers;
+        }
+        if (surface->meta_handlers->size() != surface->registry->meta_size()) {
+          ++bad_meta;
+        }
+        ++observations;
+      }
+    });
+  }
+  for (int i = 0; i < 8; ++i) {
+    {
+      std::lock_guard<std::mutex> lock(godot_autopilot::dynamic_specs::mutex());
+      godot_autopilot::ToolSpec spec{
+          "gda_concurrency_tool_" + std::to_string(i),
+          "Concurrency probe tool", "Testing", {"dynamic"}};
+      spec.side_effect = godot_autopilot::SideEffect::None;
+      spec.handler = [](const godot_autopilot::util::JsonValue &) {
+        return godot_autopilot::util::JsonValue(
+            godot_autopilot::util::JsonValue::object_tag);
+      };
+      godot_autopilot::dynamic_specs::store().push_back(std::move(spec));
+    }
+    godot_autopilot::refresh_dynamic_tools();
+    {
+      std::lock_guard<std::mutex> lock(godot_autopilot::dynamic_specs::mutex());
+      godot_autopilot::dynamic_specs::store().clear();
+    }
+    godot_autopilot::refresh_dynamic_tools();
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  stop.store(true);
+  for (auto &reader : readers) {
+    reader.join();
+  }
+  EXPECT_GT(observations.load(), 0);
+  EXPECT_EQ(bad_null.load(), 0);
+  EXPECT_EQ(bad_registry.load(), 0);
+  EXPECT_EQ(bad_index.load(), 0);
+  EXPECT_EQ(bad_gcp.load(), 0);
+  EXPECT_EQ(bad_handlers.load(), 0);
+  EXPECT_EQ(bad_meta.load(), 0);
+  godot_autopilot::runtime_ops::set_editor_queue(nullptr);
+  godot_autopilot::dispatch::clear_handlers();
+  godot_autopilot::clear_active_registry();
 }

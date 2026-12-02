@@ -1,3 +1,7 @@
+#include "core/command_queue.hpp"
+#include "tools/base/dispatch.hpp"
+#include "tools/base/register_all.hpp"
+#include "tools/base/tool_surface.hpp"
 #include "tools/base/tool_catalog.hpp"
 
 #include <gtest/gtest.h>
@@ -104,4 +108,47 @@ TEST(ToolCatalogTest, ConcurrentAddIsSafe) {
             static_cast<size_t>(kThreads * kPerThread));
   EXPECT_TRUE(catalog.get_tool("ct_0_0").has_value());
   EXPECT_TRUE(catalog.get_tool("ct_7_24").has_value());
+}
+
+TEST(ToolCatalogTest, SurfaceEntryMatchesCatalogFixtureProjection) {
+  godot_autopilot::CommandQueue queue;
+  godot_autopilot::install_tool_handlers(queue, 9599);
+  const auto surface = godot_autopilot::acquire_tool_surface();
+  ASSERT_NE(surface, nullptr);
+  const auto info = surface->catalog->get_tool("search_tools");
+  ASSERT_TRUE(info.has_value());
+  const auto gcp = std::find_if(
+      surface->gcp_catalog->begin(), surface->gcp_catalog->end(),
+      [](const gda::control::CatalogEntry &entry) {
+        return entry.name == "search_tools";
+      });
+  ASSERT_NE(gcp, surface->gcp_catalog->end());
+  EXPECT_EQ(gcp->name, info->name);
+  EXPECT_EQ(gcp->description, info->description);
+  EXPECT_EQ(gcp->category, info->category);
+  EXPECT_EQ(gcp->tags, info->tags);
+  godot_autopilot::util::JsonValue serialized(
+      godot_autopilot::util::JsonValue::object_tag);
+  serialized["name"] = godot_autopilot::util::JsonValue(gcp->name);
+  serialized["description"] =
+      godot_autopilot::util::JsonValue(gcp->description);
+  serialized["category"] = godot_autopilot::util::JsonValue(gcp->category);
+  godot_autopilot::util::JsonValue tags(godot_autopilot::util::JsonValue::array_tag);
+  for (const auto &tag : gcp->tags) {
+    tags.PushBack(godot_autopilot::util::JsonValue(tag));
+  }
+  serialized["tags"] = std::move(tags);
+  godot_autopilot::util::JsonValue aliases(
+      godot_autopilot::util::JsonValue::array_tag);
+  for (const auto &alias : gcp->aliases) {
+    aliases.PushBack(godot_autopilot::util::JsonValue(alias));
+  }
+  serialized["aliases"] = std::move(aliases);
+  serialized["mutating"] =
+      godot_autopilot::util::JsonValue(gcp->mutating);
+  serialized["high_risk"] =
+      godot_autopilot::util::JsonValue(gcp->high_risk);
+  EXPECT_EQ(serialized.GetObject().size(), 7u);
+  godot_autopilot::dispatch::clear_handlers();
+  godot_autopilot::clear_active_registry();
 }

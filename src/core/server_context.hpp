@@ -24,8 +24,6 @@ class InvocationSink;
 
 namespace godot_autopilot {
 
-class ToolCatalog;
-class Bm25Index;
 
 class ServerContext {
 public:
@@ -48,8 +46,6 @@ protected:
 
 private:
   CommandQueue &queue_;
-  std::unique_ptr<ToolCatalog> catalog_;
-  std::unique_ptr<Bm25Index> bm25_index_;
   std::unique_ptr<gda::control::ControlService> gcp_control_;
   std::unique_ptr<gda::control::InvocationSink> gcp_sink_;
   std::unique_ptr<gda::control::GcpDispatcher> gcp_dispatcher_;

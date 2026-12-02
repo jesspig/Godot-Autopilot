@@ -12,6 +12,7 @@
 #include "tools/domains/editor/editor_ops.hpp"
 #include "tools/domains/os/os_ops.hpp"
 #include "tools/base/register_all.hpp"
+#include "tools/base/tool_surface.hpp"
 #include "tools/base/runtime_ops.hpp"
 #include "tools/base/tool_invoke.hpp"
 #include "tools/base/tool_spec.hpp"
@@ -31,9 +32,7 @@ namespace dispatch {
 
 namespace {
 
-std::mutex g_handlers_mutex;
-HandlerMap g_handlers;
-HandlerMap g_meta_handlers;
+
 thread_local int g_depth = 0;
 
 constexpr std::size_t kErrorArgsPreviewBytes = 256;
@@ -107,11 +106,11 @@ void log_alias_hit(const ToolAlias &alias) {
 }
 
 std::optional<ToolAlias> resolve_tool_alias(const std::string &name) {
-  auto registry = get_active_registry();
-  if (!registry) {
+  const SurfacePtr surface = acquire_tool_surface();
+  if (!surface || !surface->registry) {
     return std::nullopt;
   }
-  return registry->resolve_alias(name);
+  return surface->registry->resolve_alias(name);
 }
 
 godot_autopilot::util::JsonValue call_handler_impl(const std::string &name,
@@ -121,8 +120,9 @@ godot_autopilot::util::JsonValue call_handler_impl(const std::string &name,
   }
   godot_autopilot::util::JsonValue result(godot_autopilot::util::JsonValue::object_tag);
   std::optional<ToolAlias> alias;
-  if (auto registry = get_active_registry()) {
-    alias = registry->resolve_alias(name);
+  const SurfacePtr surface = acquire_tool_surface();
+  if (surface && surface->registry) {
+    alias = surface->registry->resolve_alias(name);
   }
   godot_autopilot::util::JsonValue alias_error;
   if (alias && alias->validate_args) {
@@ -133,15 +133,13 @@ godot_autopilot::util::JsonValue call_handler_impl(const std::string &name,
   const godot_autopilot::util::JsonValue call_args =
       alias && !has_alias_error ? apply_alias_args(*alias, args) : args;
   HandlerFn handler;
-  {
-    monitor::LockProbe probe("dispatch_handlers_lock", 5.0);
-    std::lock_guard<std::mutex> lock(g_handlers_mutex);
-    auto it = g_handlers.find(lookup_name);
-    if (it != g_handlers.end()) {
+  if (surface && surface->handlers && surface->meta_handlers) {
+    auto it = surface->handlers->find(lookup_name);
+    if (it != surface->handlers->end()) {
       handler = it->second;
     } else {
-      auto meta_it = g_meta_handlers.find(lookup_name);
-      if (meta_it != g_meta_handlers.end()) {
+      auto meta_it = surface->meta_handlers->find(lookup_name);
+      if (meta_it != surface->meta_handlers->end()) {
         handler = meta_it->second;
       }
     }
@@ -338,11 +336,11 @@ bool has_deferred_marker(const godot_autopilot::util::JsonValue &result) {
 }
 
 std::optional<std::string> resolve_alias_canonical(const std::string &name) {
-  auto registry = get_active_registry();
-  if (!registry) {
+  const SurfacePtr surface = acquire_tool_surface();
+  if (!surface || !surface->registry) {
     return std::nullopt;
   }
-  auto alias = registry->resolve_alias(name);
+  auto alias = surface->registry->resolve_alias(name);
   if (!alias) {
     return std::nullopt;
   }
@@ -411,9 +409,14 @@ godot_autopilot::util::JsonValue dispatch_timeout_result(const std::string &name
 }
 
 void replace_handlers(HandlerMap handlers, HandlerMap meta_handlers) {
-  std::lock_guard<std::mutex> lock(g_handlers_mutex);
-  g_handlers = std::move(handlers);
-  g_meta_handlers = std::move(meta_handlers);
+  SurfacePtr current = acquire_tool_surface();
+  auto next = std::make_shared<ToolSurface>();
+  if (current) {
+    *next = *current;
+  }
+  next->handlers = std::make_shared<HandlerMap>(std::move(handlers));
+  next->meta_handlers = std::make_shared<HandlerMap>(std::move(meta_handlers));
+  publish_tool_surface(std::move(next));
 }
 
 void clear_handlers() { replace_handlers({}, {}); }
@@ -713,11 +716,12 @@ godot_autopilot::util::JsonValue call_handler(const std::string &name,
   }
   CommandQueue &queue = get_editor_queue();
   uint32_t flags = tool_flags::kNone;
-  if (auto registry = get_active_registry()) {
-    if (auto tool = registry->find_any(name)) {
+  const SurfacePtr surface = acquire_tool_surface();
+  if (surface && surface->registry) {
+    if (auto tool = surface->registry->find_any(name)) {
       flags = tool->tool_flags();
-    } else if (auto alias = registry->resolve_alias(name)) {
-      if (auto tool = registry->find_any(alias->canonical)) {
+    } else if (auto alias = surface->registry->resolve_alias(name)) {
+      if (auto tool = surface->registry->find_any(alias->canonical)) {
         flags = tool->tool_flags();
       }
     }
