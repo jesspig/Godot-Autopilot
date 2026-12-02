@@ -1,3 +1,4 @@
+#include "tools/base/tool_args.hpp"
 #include "tools/domains/scene/scene_ops.hpp"
 #include "tools/domains/scene/reparent_undo_order.hpp"
 #include "tools/domains/scene/scene_safety.hpp"
@@ -1098,13 +1099,8 @@ godot_autopilot::util::JsonValue handle_scene_camera(const godot_autopilot::util
 }
 
 godot_autopilot::util::JsonValue handle_delete(const godot_autopilot::util::JsonValue &args) {
-  auto *p = args.Find("path");
-  if (!p || !p->IsString()) {
-    godot_autopilot::util::JsonValue e(godot_autopilot::util::JsonValue::object_tag);
-    e["error"] = godot_autopilot::util::JsonValue("missing required parameter: path");
-    return e;
-  }
-  std::string path = p->GetString();
+  const godot_autopilot::util::JsonValue *p = args.Find("path");
+  const std::string path = p != nullptr && p->IsString() ? p->GetString() : std::string();
   auto *editor = godot::EditorInterface::get_singleton();
   auto *scene_root = editor ? editor->get_edited_scene_root() : nullptr;
   std::string hint;
@@ -1196,9 +1192,8 @@ godot_autopilot::util::JsonValue handle_rename(const godot_autopilot::util::Json
   }
   auto *nn = args.Find("new_name");
   if (!nn || !nn->IsString() || nn->GetString().empty()) {
-    godot_autopilot::util::JsonValue e(godot_autopilot::util::JsonValue::object_tag);
-    e["error"] = godot_autopilot::util::JsonValue("missing or empty required parameter: new_name");
-    return e;
+    return util::arg_error_json(util::ErrorCode::missing_parameter,
+                                "missing or empty required parameter: new_name");
   }
   std::string path = p->GetString();
   std::string new_name = nn->GetString();
