@@ -67,20 +67,16 @@ include(skill_gen)
 configure_file(src/core/version.hpp.in "${CMAKE_BINARY_DIR}/generated/version.hpp" @ONLY)
 
 include(cmake/sources/gda_core.cmake)
-include(cmake/sources/api_core.cmake)
 include(cmake/sources/api_contract.cmake)
 include(cmake/sources/api_storage.cmake)
 include(cmake/sources/api_transport.cmake)
-include(cmake/sources/api_cli.cmake)
 include(cmake/sources/api_instance_guard.cmake)
 
 add_library(godot-autopilot SHARED
     ${GDA_CORE_SOURCES}
-    ${GDA_API_CORE_SOURCES}
     ${GDA_API_CONTRACT_SOURCES}
     ${GDA_API_STORAGE_SOURCES}
     ${GDA_API_TRANSPORT_SOURCES}
-    ${GDA_API_CLI_SOURCES}
     ${GDA_API_INSTANCE_GUARD_SOURCES}
     src/tools/domains/image/image_ops.cpp
     src/tools/domains/mesh/mesh_ops.cpp)

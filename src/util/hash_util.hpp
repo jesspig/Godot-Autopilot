@@ -2,7 +2,6 @@
 #define GODOT_AUTOPILOT_HASH_UTIL_HPP
 
 #include <cstdint>
-#include <cstdio>
 #include <string>
 
 namespace godot_autopilot {
@@ -40,12 +39,6 @@ inline std::string fnv1a64_hex(const std::string &bytes) {
   return out;
 }
 
-inline std::string fnv1a64_hex_printf(const std::string &bytes) {
-  char buf[17];
-  std::snprintf(buf, sizeof(buf), "%016llx",
-                static_cast<unsigned long long>(fnv1a64(bytes)));
-  return std::string(buf);
-}
 
 } // namespace util
 } // namespace godot_autopilot

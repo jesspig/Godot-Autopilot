@@ -491,10 +491,6 @@ std::string sanitize_field(const std::string &text) {
   return text;
 }
 
-std::string json_escape(const std::string &text) {
-  return util::json_escape(text);
-}
-
 std::string build_attrs(
     std::initializer_list<std::pair<const char *, std::string>> fields) {
   std::string out = "{";
@@ -505,9 +501,9 @@ std::string build_attrs(
     }
     first = false;
     out += '"';
-    out += json_escape(field.first);
+    out += util::json_escape(field.first);
     out += "\":\"";
-    out += json_escape(field.second);
+    out += util::json_escape(field.second);
     out += '"';
   }
   out += '}';

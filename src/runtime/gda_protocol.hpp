@@ -55,9 +55,6 @@ inline constexpr std::string_view GDA_FIELD_READY = "ready";
 inline constexpr std::string_view GDA_FIELD_SCENE_READY = "scene_ready";
 inline constexpr std::string_view GDA_FIELD_HEALTHY = "healthy";
 
-inline constexpr std::string_view GDA_AUTO_CONTINUE_ENV = "GDA_AUTO_CONTINUE";
-inline constexpr int GDA_AUTO_CONTINUE_MAX = 3;
-
 inline constexpr int GDA_NEW_SCENE_SWITCH_WAIT_MS = 2000;
 inline constexpr int GDA_NEW_SCENE_POLL_MS = 50;
 
