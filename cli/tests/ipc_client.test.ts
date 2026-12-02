@@ -222,7 +222,7 @@ function respondServer(): (socket: net.Socket) => void {
   return frameServer((message, socket) => {
     if (message.id === undefined) return;
     const result =
-      message.method === "initialize"
+      message.kind === "auth"
         ? { protocolVersion: "1", capabilities: {}, serverInfo: { name: "mock", version: "1" } }
         : { content: [{ type: "text", text: "{}" }] };
     socket.write(encodeFrame({ jsonrpc: "2.0", id: message.id, result }));

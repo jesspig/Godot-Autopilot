@@ -324,29 +324,69 @@ TEST(IpcTransportTest, RejectsWrongTokenAndAcceptsCorrectToken) {
   ASSERT_NE(rejected, kInvalidTestSocket);
   const std::string bad_request =
       godot_autopilot::ipc_framing::encode_length_prefixed(
-          "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
-          "\"params\":{\"_meta\":{\"gda_token\":\"wrong\"}}}");
+          "{\"v\":1,\"kind\":\"auth\",\"id\":\"auth-1\","
+          "\"params\":{\"gda_token\":\"wrong\"}}");
   ASSERT_TRUE(send_all(rejected, bad_request));
   const std::string bad_response = recv_frame(rejected);
   close_test_socket(rejected);
-  EXPECT_NE(bad_response.find("-32001"), std::string::npos) << bad_response;
+  EXPECT_NE(bad_response.find("\"error\":7"), std::string::npos) << bad_response;
 
   const test_socket accepted = connect_tcp(transport.port());
   ASSERT_NE(accepted, kInvalidTestSocket);
   const std::string good_request =
       godot_autopilot::ipc_framing::encode_length_prefixed(
-          "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"initialize\","
-          "\"params\":{\"_meta\":{\"gda_token\":\"secret-token\"}}}");
+          "{\"v\":1,\"kind\":\"auth\",\"id\":\"auth-2\","
+          "\"params\":{\"gda_token\":\"secret-token\"}}");
   ASSERT_TRUE(send_all(accepted, good_request));
   const std::string good_response = recv_frame(accepted);
   close_test_socket(accepted);
-  EXPECT_NE(good_response.find("\"id\":7"), std::string::npos)
+  EXPECT_NE(good_response.find("\"kind\":\"auth_response\""), std::string::npos)
+      << good_response;
+  EXPECT_NE(good_response.find("\"status\":\"ok\""), std::string::npos)
       << good_response;
 
   running.store(false);
   pump.join();
   transport.stop();
-  EXPECT_EQ(handled.load(), 1);
+  EXPECT_EQ(handled.load(), 0);
+}
+
+
+TEST(IpcTransportTest, ToolsCallWithoutAuthIsNotDispatched) {
+  godot_autopilot::ipc_transport::IpcTransport transport;
+  std::string error;
+  ASSERT_TRUE(transport.listen_tcp("127.0.0.1", 0, "auth-required-token", error))
+      << error;
+  std::atomic<bool> running{true};
+  std::atomic<int> handled{0};
+  transport.set_line_handler([&](std::uint64_t, const std::string &) {
+    handled.fetch_add(1);
+  });
+  std::thread pump([&]() {
+    while (running.load()) {
+      transport.pump();
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  });
+
+  const test_socket socket = connect_tcp(transport.port());
+  ASSERT_NE(socket, kInvalidTestSocket);
+  const std::string tools_call =
+      godot_autopilot::ipc_framing::encode_length_prefixed(
+          "{\"v\":1,\"kind\":\"request\",\"id\":\"tools-1\","
+          "\"method\":\"call.start\",\"params\":{\"tool\":\"scene\"}}");
+  ASSERT_TRUE(send_all(socket, tools_call));
+  const std::string response = recv_frame(socket);
+  close_test_socket(socket);
+  EXPECT_NE(response.find("\"kind\":\"auth_response\""), std::string::npos)
+      << response;
+  EXPECT_NE(response.find("\"status\":\"error\""), std::string::npos)
+      << response;
+  EXPECT_EQ(handled.load(), 0);
+
+  running.store(false);
+  pump.join();
+  transport.stop();
 }
 
 TEST(IpcTransportTest, RejectsEmptyTokenOnTcpListen) {
@@ -390,12 +430,12 @@ TEST(IpcTransportTest, RejectsMissingTokenInInitialize) {
   ASSERT_NE(socket, kInvalidTestSocket);
   const std::string request =
       godot_autopilot::ipc_framing::encode_length_prefixed(
-          "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"initialize\","
+          "{\"v\":1,\"kind\":\"auth\",\"id\":\"auth-3\","
           "\"params\":{}}");
   ASSERT_TRUE(send_all(socket, request));
   const std::string response = recv_frame(socket);
   close_test_socket(socket);
-  EXPECT_NE(response.find("-32001"), std::string::npos) << response;
+  EXPECT_NE(response.find("\"error\":7"), std::string::npos) << response;
 
   running.store(false);
   pump.join();
@@ -442,8 +482,8 @@ TEST(IpcTransportTest, SlowReaderIsDisconnectedWithoutAffectingOtherConnections)
   });
 
   const std::string init =
-      "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
-      "\"params\":{\"_meta\":{\"gda_token\":\"slow-token\"}}}";
+      "{\"v\":1,\"kind\":\"auth\",\"id\":\"auth-1\","
+      "\"params\":{\"gda_token\":\"slow-token\"}}";
   const test_socket slow = connect_tcp(transport.port());
   ASSERT_NE(slow, kInvalidTestSocket);
   shrink_recv_buffer(slow);
@@ -451,9 +491,15 @@ TEST(IpcTransportTest, SlowReaderIsDisconnectedWithoutAffectingOtherConnections)
   ASSERT_NE(fast, kInvalidTestSocket);
   ASSERT_TRUE(send_all(slow, godot_autopilot::ipc_framing::encode_length_prefixed(init)));
   const std::string fast_init =
-      "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"initialize\","
-      "\"params\":{\"_meta\":{\"gda_token\":\"slow-token\"}}}";
+      "{\"v\":1,\"kind\":\"auth\",\"id\":\"auth-2\","
+      "\"params\":{\"gda_token\":\"slow-token\"}}";
   ASSERT_TRUE(send_all(fast, godot_autopilot::ipc_framing::encode_length_prefixed(fast_init)));
+  recv_frame(slow);
+  recv_frame(fast);
+  ASSERT_TRUE(send_all(slow, godot_autopilot::ipc_framing::encode_length_prefixed(
+                                 "{\"id\":1,\"method\":\"slow\"}")));
+  ASSERT_TRUE(send_all(fast, godot_autopilot::ipc_framing::encode_length_prefixed(
+                                 "{\"id\":2,\"method\":\"fast\"}")));
   for (int attempt = 0; attempt < 200 && (slow_id.load() == 0 || fast_id.load() == 0);
        ++attempt) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -561,9 +607,9 @@ TEST(IpcTransportTest, PreAuthFrameAtUnauthLimitIsAccepted) {
   const test_socket socket = connect_tcp(transport.port());
   ASSERT_NE(socket, kInvalidTestSocket);
   const std::string prefix =
-      "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
+      "{\"v\":1,\"kind\":\"auth\",\"id\":\"auth-1\","
       "\"params\":{\"pad\":\"";
-  const std::string middle = "\",\"_meta\":{\"gda_token\":\"edge-token\"}}";
+  const std::string middle = "\",\"gda_token\":\"edge-token\"}}";
   const std::size_t padding_size =
       godot_autopilot::ipc_framing::kMaxUnauthenticatedFrameBytes -
       prefix.size() - middle.size();
@@ -574,8 +620,8 @@ TEST(IpcTransportTest, PreAuthFrameAtUnauthLimitIsAccepted) {
   ASSERT_TRUE(send_all(socket,
                        godot_autopilot::ipc_framing::encode_length_prefixed(frame)));
   const std::string response = recv_frame(socket);
-  EXPECT_EQ(response, "ok");
-  EXPECT_EQ(handled.load(), 1);
+  EXPECT_NE(response.find("\"auth_response\""), std::string::npos) << response;
+  EXPECT_EQ(handled.load(), 0);
 
   running.store(false);
   pump.join();
@@ -610,11 +656,11 @@ TEST(IpcTransportTest, AuthenticatedConnectionAcceptsLargeFrame) {
   const test_socket socket = connect_tcp(transport.port());
   ASSERT_NE(socket, kInvalidTestSocket);
   const std::string init =
-      "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
-      "\"params\":{\"_meta\":{\"gda_token\":\"large-token\"}}}";
+      "{\"v\":1,\"kind\":\"auth\",\"id\":\"auth-1\","
+      "\"params\":{\"gda_token\":\"large-token\"}}";
   ASSERT_TRUE(send_all(socket,
                        godot_autopilot::ipc_framing::encode_length_prefixed(init)));
-  EXPECT_EQ(recv_frame(socket), "init-ok");
+  EXPECT_NE(recv_frame(socket).find("\"auth_response\""), std::string::npos);
 
   const std::string large =
       "{\"id\":2,\"method\":\"tools/call\",\"params\":{\"data\":\"" +
@@ -622,7 +668,7 @@ TEST(IpcTransportTest, AuthenticatedConnectionAcceptsLargeFrame) {
   ASSERT_TRUE(send_all(socket,
                        godot_autopilot::ipc_framing::encode_length_prefixed(large)));
   EXPECT_EQ(recv_frame(socket), "large-ok");
-  EXPECT_EQ(handled.load(), 2);
+  EXPECT_EQ(handled.load(), 1);
   EXPECT_EQ(transport.stats().unauthenticated_rejected, 0u);
 
   running.store(false);
@@ -676,10 +722,13 @@ TEST(IpcTransportTest, SilentConnectionsDoNotBlockValidHandshake) {
   const test_socket valid = connect_tcp(transport.port());
   ASSERT_NE(valid, kInvalidTestSocket);
   const std::string init =
-      "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
-      "\"params\":{\"_meta\":{\"gda_token\":\"admission-token\"}}}";
+      "{\"v\":1,\"kind\":\"auth\",\"id\":\"auth-1\","
+      "\"params\":{\"gda_token\":\"admission-token\"}}";
   ASSERT_TRUE(send_all(valid,
                        godot_autopilot::ipc_framing::encode_length_prefixed(init)));
+  EXPECT_NE(recv_frame(valid).find("\"auth_response\""), std::string::npos);
+  ASSERT_TRUE(send_all(valid, godot_autopilot::ipc_framing::encode_length_prefixed(
+                                 "{\"id\":2,\"method\":\"ping\"}")));
   EXPECT_EQ(recv_frame(valid), "handshake-ok");
   EXPECT_EQ(handled.load(), 1);
   EXPECT_NE(accepted_id.load(), 0u);
@@ -770,12 +819,12 @@ TEST(IpcTransportTest, EmptyTokenCannotAuthenticateOrListen) {
   const test_socket socket = connect_tcp(transport.port());
   ASSERT_NE(socket, kInvalidTestSocket);
   const std::string empty_token =
-      "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
-      "\"params\":{\"_meta\":{\"gda_token\":\"\"}}}";
+      "{\"v\":1,\"kind\":\"auth\",\"id\":\"auth-1\","
+      "\"params\":{\"gda_token\":\"\"}}";
   ASSERT_TRUE(send_all(socket,
                        godot_autopilot::ipc_framing::encode_length_prefixed(
                            empty_token)));
-  EXPECT_NE(recv_frame(socket).find("-32001"), std::string::npos);
+  EXPECT_NE(recv_frame(socket).find("\"error\":7"), std::string::npos);
   EXPECT_EQ(handled.load(), 0);
 
   running.store(false);

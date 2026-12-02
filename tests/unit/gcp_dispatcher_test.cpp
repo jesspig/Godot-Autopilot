@@ -2,7 +2,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -20,6 +23,22 @@ namespace {
 using namespace gda;
 using namespace gda::control;
 using namespace gda::control::fixture;
+
+std::string read_contract_fixture(const std::string &name) {
+  const std::vector<std::string> roots = {
+      "tests/contract/fixtures/",
+      "../tests/contract/fixtures/",
+      "../../tests/contract/fixtures/",
+      "../../../tests/contract/fixtures/"};
+  for (const std::string &root : roots) {
+    std::ifstream stream(root + name);
+    if (!stream.good()) continue;
+    std::ostringstream buffer;
+    buffer << stream.rdbuf();
+    return buffer.str();
+  }
+  return std::string();
+}
 
 } // namespace
 
@@ -311,8 +330,8 @@ TEST(GcpDispatcherTest, TokenStaysOutOfEnvelopeTraceAndErrors) {
   RecordingSink sink;
   GcpDispatcher dispatcher(service, "inst-1", &sink);
 
-  const std::string auth_frame =
-      R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"_meta":{"gda_token":"super-secret-token"}}})";
+  const std::string auth_frame = read_contract_fixture("auth_request.json");
+  ASSERT_FALSE(auth_frame.empty());
   const DispatchResult ignored = dispatcher.handle_frame(11, auth_frame);
   EXPECT_EQ(ignored.state, DispatchState::auth_ignored);
   EXPECT_TRUE(ignored.response_text.empty());
@@ -610,3 +629,4 @@ TEST(GcpDispatcherTest, ExportBlocksCallStartBeforeChallenge) {
   EXPECT_FALSE(service.confirmation().has_pending("call-1"));
   EXPECT_EQ(sink.call_count(), 0u);
 }
+

@@ -75,13 +75,8 @@ export async function probeNativeEndpoint(
   const session = new IpcSession(endpoint, timeoutMs);
   try {
     await session.open();
-    await session.request({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: { protocolVersion: "1", capabilities: {}, clientInfo: { name: "gda-probe", version: "1" } },
-    });
-    return true;
+    const response = await session.authenticate(endpoint.token ?? "", timeoutMs);
+    return response.status === "ok";
   } catch {
     return false;
   } finally {

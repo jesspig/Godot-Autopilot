@@ -36,11 +36,11 @@ async function recordingServer(
 ): Promise<{ port: number; requests: CapturedRequest[] }> {
   const requests: CapturedRequest[] = [];
   const server = await startNativeServer((message, _socket, send) => {
-    if (message.method === "initialize") {
+    if (message.kind === "auth") {
       sendHandshake(message, send);
       return;
     }
-    if (message.method === "notifications/initialized") return;
+    if (message.kind === "notifications/initialized") return;
     const params = message.params as Record<string, unknown> | undefined;
     if (params !== undefined && typeof params === "object" && params !== null) {
       const rest: Record<string, unknown> = { ...params };

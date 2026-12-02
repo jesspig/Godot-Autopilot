@@ -32,11 +32,11 @@ function capture(): { stdout(): string; stderr(): string; restore(): void } {
 describe("native capabilities", () => {
   test("status 输出统一 envelope（协议专属字段已删除）", async () => {
     const server = await startNativeServer((message, _socket, send) => {
-      if (message.method === "initialize") {
+      if (message.kind === "auth") {
         sendHandshake(message, send, "1");
         return;
       }
-      if (message.method === "notifications/initialized") return;
+      if (message.kind === "notifications/initialized") return;
       send(rpcResult(message.id, {
         content: [{ type: "text", text: JSON.stringify({ version: "0.3.3", tool_count: 459 }) }],
       }));
@@ -65,11 +65,11 @@ describe("native capabilities", () => {
   test("input_required 抛 ConfirmationRequiredError（exit 4，提示 --confirm）且不重发", async () => {
     let calls = 0;
     const server = await startNativeServer((message, _socket, send) => {
-      if (message.method === "initialize") {
+      if (message.kind === "auth") {
         sendHandshake(message, send);
         return;
       }
-      if (message.method === "notifications/initialized") return;
+      if (message.kind === "notifications/initialized") return;
       calls += 1;
       send(rpcResult(message.id, {
         input_required: { input_requests: { confirm: { method: "elicitation/create", params: {} } } },
@@ -99,11 +99,11 @@ describe("native capabilities", () => {
   test("input_required 下旧 --input 不再触发重试（calls 保持 1）", async () => {
     let calls = 0;
     const server = await startNativeServer((message, _socket, send) => {
-      if (message.method === "initialize") {
+      if (message.kind === "auth") {
         sendHandshake(message, send);
         return;
       }
-      if (message.method === "notifications/initialized") return;
+      if (message.kind === "notifications/initialized") return;
       calls += 1;
       send(rpcResult(message.id, {
         input_required: { input_requests: { confirm: { method: "elicitation/create", params: {} } } },
@@ -134,11 +134,11 @@ describe("native capabilities", () => {
   test("input_required 带 --confirm 仍不重发，确认摘要写入 stderr", async () => {
     let calls = 0;
     const server = await startNativeServer((message, _socket, send) => {
-      if (message.method === "initialize") {
+      if (message.kind === "auth") {
         sendHandshake(message, send);
         return;
       }
-      if (message.method === "notifications/initialized") return;
+      if (message.kind === "notifications/initialized") return;
       calls += 1;
       send(rpcResult(message.id, {
         input_required: { input_requests: { confirm: { method: "elicitation/create", params: {} } } },
@@ -166,11 +166,11 @@ describe("native capabilities", () => {
 
   test("call --progress 写 stderr，stdout 保持 JSON", async () => {
     const server = await startNativeServer((message, _socket, send) => {
-      if (message.method === "initialize") {
+      if (message.kind === "auth") {
         sendHandshake(message, send);
         return;
       }
-      if (message.method === "notifications/initialized") return;
+      if (message.kind === "notifications/initialized") return;
       send({
         jsonrpc: "2.0",
         method: "notifications/progress",
@@ -196,3 +196,4 @@ describe("native capabilities", () => {
     }
   });
 });
+

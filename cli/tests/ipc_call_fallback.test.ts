@@ -34,7 +34,7 @@ describe("call 原生通道安全语义", () => {
   test("IPC 超时后不重发，工具调用仅一次", async () => {
     let ipcCalls = 0;
     const server = await startNativeServer((message, _socket, send) => {
-      if (message.method === "initialize") {
+      if (message.kind === "auth") {
         sendHandshake(message, send);
         return;
       }
@@ -63,7 +63,7 @@ describe("call 原生通道安全语义", () => {
   test("IPC 收到工具调用后断开不重发，工具调用仅一次", async () => {
     let ipcCalls = 0;
     const server = await startNativeServer((message, socket, send) => {
-      if (message.method === "initialize") {
+      if (message.kind === "auth") {
         sendHandshake(message, send);
         return;
       }
@@ -96,7 +96,7 @@ describe("call 原生通道安全语义", () => {
     const seen: string[] = [];
     const server = await startNativeServer((message, _socket, send) => {
       seen.push(String(message.method));
-      if (message.method === "initialize") {
+      if (message.kind === "auth") {
         sendHandshake(message, send);
         return;
       }
@@ -120,4 +120,5 @@ describe("call 原生通道安全语义", () => {
     expect(output.stderr()).not.toContain("falling back");
   });
 });
+
 

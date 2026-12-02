@@ -611,20 +611,6 @@ bool ServerContext::start() {
             }
             return;
           }
-          if (method == "initialize") {
-            JsonValue result(JsonValue::object_tag);
-            result["protocolVersion"] = JsonValue("2025-11-25");
-            result["capabilities"] = JsonValue(JsonValue::object_tag);
-            JsonValue server_info(JsonValue::object_tag);
-            server_info["name"] = JsonValue("godot-autopilot");
-            server_info["version"] = JsonValue(GDA_VERSION);
-            result["serverInfo"] = std::move(server_info);
-            ipc.queue_line(connection_id,
-                           gda::control::native::jsonrpc_result(parsed.id,
-                                                                result));
-            ipc.release_in_flight();
-            return;
-          }
           if (method == "ping") {
             ipc.queue_line(connection_id,
                            gda::control::native::jsonrpc_result(
