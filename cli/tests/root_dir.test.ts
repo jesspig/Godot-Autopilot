@@ -88,7 +88,7 @@ describe("注册表", () => {
     process.env.GODOT_AUTOPILOT_HOME = tmp;
     const entry = makeEntry({ projectPath: tmp, instancePort: 9527, apiAvailable: false });
     saveRegistry({ version: 1, instances: [entry] });
-    const file = path.join(tmp, ".godot-autopilot", "cli", "instances.json");
+    const file = path.join(tmp, ".godot-autopilot", "cli", "cli-instances.json");
     expect(fs.existsSync(file)).toBe(true);
     const loaded = loadRegistry();
     expect(loaded.instances).toHaveLength(1);

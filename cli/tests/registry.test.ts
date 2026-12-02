@@ -75,14 +75,14 @@ describe.serial("loadRegistry 三态", () => {
   });
 
   test("损坏 JSON 抛 CliError(Transport)", () => {
-    fs.writeFileSync(path.join(tmp, "instances.json"), "{ not json");
+    fs.writeFileSync(path.join(tmp, "cli-instances.json"), "{ not json");
     try {
       loadRegistry();
       expect.unreachable();
     } catch (e) {
       expect(e).toBeInstanceOf(CliError);
       expect((e as CliError).code).toBe(ExitCode.Transport);
-      expect((e as CliError).message).toContain("cannot parse instances.json");
+      expect((e as CliError).message).toContain("cannot parse cli-instances.json");
     }
   });
 
@@ -106,7 +106,7 @@ describe.serial("死 pid 清理", () => {
     saveRegistry({ version: 1, instances: [makeEntry()] });
     const loaded = loadRegistry();
     expect(loaded.instances).toHaveLength(0);
-    const raw = JSON.parse(fs.readFileSync(path.join(tmp, "instances.json"), "utf8"));
+    const raw = JSON.parse(fs.readFileSync(path.join(tmp, "cli-instances.json"), "utf8"));
     expect(raw.instances).toHaveLength(0);
   });
 });
@@ -150,8 +150,8 @@ describe.serial("withLock 并发竞速", () => {
 
 describe.serial("孤儿 tmp 清理", () => {
   test("loadRegistry 删除死 pid 的孤儿 tmp 文件并保留当前进程 pid 的 tmp", () => {
-    const orphan = path.join(tmp, "instances.json.999999.tmp");
-    const live = path.join(tmp, `instances.json.${process.pid}.tmp`);
+    const orphan = path.join(tmp, "cli-instances.json.999999.tmp");
+    const live = path.join(tmp, `cli-instances.json.${process.pid}.tmp`);
     fs.writeFileSync(orphan, "{}");
     fs.writeFileSync(live, "{}");
     loadRegistry();

@@ -1,4 +1,5 @@
 #include "core/storage/instance_registry.hpp"
+#include "core/storage/project_store.hpp"
 #include "support/test_temp.hpp"
 
 #include <gtest/gtest.h>
@@ -10,6 +11,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -278,7 +280,7 @@ TEST(InstanceRegistryTest, AtomicWriteLeavesNoTempFiles) {
 
   const std::filesystem::path index =
       base / ".godot-autopilot" / "instances.json";
-  EXPECT_TRUE(std::filesystem::exists(index));
+  EXPECT_FALSE(std::filesystem::exists(index));
 
   int temp_count = 0;
   for (const std::filesystem::directory_entry &entry :
@@ -293,7 +295,7 @@ TEST(InstanceRegistryTest, AtomicWriteLeavesNoTempFiles) {
   std::filesystem::remove_all(base, ec);
 }
 
-TEST(InstanceRegistryTest, IndexAlwaysReflectsCompleteRecords) {
+TEST(InstanceRegistryTest, InstanceFilesAreTheOnlyTruth) {
   const std::filesystem::path base =
       gda_test::test_temp_root() / "gda_instance_registry_index_test";
   std::error_code ec;
@@ -314,22 +316,14 @@ TEST(InstanceRegistryTest, IndexAlwaysReflectsCompleteRecords) {
 
   const std::filesystem::path index =
       base / ".godot-autopilot" / "instances.json";
-  std::ifstream in(index, std::ios::binary);
-  ASSERT_TRUE(in.good());
-  const std::string text((std::istreambuf_iterator<char>(in)),
-                         std::istreambuf_iterator<char>());
-  godot_autopilot::util::JsonValue index_doc;
-  ASSERT_NO_THROW(index_doc = godot_autopilot::util::JsonValue::Parse(text));
-  const godot_autopilot::util::JsonValue *instances = index_doc.Find("instances");
-  ASSERT_NE(instances, nullptr);
-  ASSERT_TRUE(instances->IsArray());
-  EXPECT_EQ(instances->GetArray().size(), 2u);
+  EXPECT_FALSE(std::filesystem::exists(index));
+  EXPECT_EQ(godot_autopilot::ProjectStore::instance_file_paths().size(), 2u);
 
   unset_registry_env("GODOT_AUTOPILOT_HOME");
   std::filesystem::remove_all(base, ec);
 }
 
-TEST(InstanceRegistryTest, RemoveUpdatesIndexAtomically) {
+TEST(InstanceRegistryTest, RemoveDeletesInstanceFileOnly) {
   const std::filesystem::path base =
       gda_test::test_temp_root() / "gda_instance_registry_remove_test";
   std::error_code ec;
@@ -345,16 +339,44 @@ TEST(InstanceRegistryTest, RemoveUpdatesIndexAtomically) {
 
   const std::filesystem::path index =
       base / ".godot-autopilot" / "instances.json";
-  std::ifstream in(index, std::ios::binary);
-  ASSERT_TRUE(in.good());
-  const std::string text((std::istreambuf_iterator<char>(in)),
-                         std::istreambuf_iterator<char>());
-  godot_autopilot::util::JsonValue index_doc = godot_autopilot::util::JsonValue::Parse(text);
-  const godot_autopilot::util::JsonValue *instances = index_doc.Find("instances");
-  ASSERT_NE(instances, nullptr);
-  ASSERT_TRUE(instances->IsArray());
-  EXPECT_TRUE(instances->GetArray().empty());
+  EXPECT_FALSE(std::filesystem::exists(index));
+  EXPECT_TRUE(InstanceRegistry::list_all().empty());
   EXPECT_FALSE(std::filesystem::exists(index.string() + ".tmp"));
+
+  unset_registry_env("GODOT_AUTOPILOT_HOME");
+  std::filesystem::remove_all(base, ec);
+}
+
+TEST(InstanceRegistryTest, ConcurrentWritesKeepEveryInstanceFile) {
+  const std::filesystem::path base =
+      gda_test::test_temp_root() / "gda_instance_registry_concurrent_test";
+  std::error_code ec;
+  std::filesystem::remove_all(base, ec);
+  ASSERT_TRUE(std::filesystem::create_directories(base, ec));
+  ASSERT_FALSE(ec);
+  set_registry_env("GODOT_AUTOPILOT_HOME", base.u8string().c_str());
+
+  constexpr int kWriters = 8;
+  std::vector<bool> results(kWriters, false);
+  std::vector<std::thread> writers;
+  for (int index = 0; index < kWriters; ++index) {
+    writers.emplace_back([index, &results]() {
+      InstanceRecord record = sample_record();
+      record.instance_id = "concurrent-" + std::to_string(index);
+      results[static_cast<std::size_t>(index)] = InstanceRegistry::write(record);
+    });
+  }
+  for (std::thread &writer : writers) {
+    writer.join();
+  }
+  for (bool result : results) {
+    EXPECT_TRUE(result);
+  }
+
+  EXPECT_EQ(InstanceRegistry::list_all().size(), static_cast<std::size_t>(kWriters));
+  EXPECT_FALSE(std::filesystem::exists(base / ".godot-autopilot" / "instances.json"));
+  EXPECT_EQ(godot_autopilot::ProjectStore::instance_file_paths().size(),
+            static_cast<std::size_t>(kWriters));
 
   unset_registry_env("GODOT_AUTOPILOT_HOME");
   std::filesystem::remove_all(base, ec);

@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace godot_autopilot {
 
@@ -45,7 +46,7 @@ public:
                                  const std::string &project_path);
   static std::string global_config_path();
   static std::string project_config_path(const std::string &project_path);
-  static std::string instances_index_path();
+  static std::vector<std::string> instance_file_paths();
   static std::string instance_dir(const std::string &project_path);
 
   static std::string project_dir_name(const std::string &project_name,

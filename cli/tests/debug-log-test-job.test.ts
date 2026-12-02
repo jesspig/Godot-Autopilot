@@ -272,7 +272,7 @@ describe("T-10 命令契约", () => {
     const opts = await withNative();
     const logFile = path.join(tmp, "editor.log");
     fs.writeFileSync(logFile, "old\nready\nerror: fail\n");
-    fs.writeFileSync(path.join(tmp, "instances.json"), JSON.stringify({
+    fs.writeFileSync(path.join(tmp, "cli-instances.json"), JSON.stringify({
       instances: [{ id: `gda-test-native-${native!.port}`, log: logFile, project: tmp, port: native!.port, pid: process.pid, startedAt: String(Date.now()), headless: true, godot: "godot", latestStatus: "ok", statusTimestamp: 0 }],
     }));
     const empty = await captureRun(() => runLogs(["editor", `gda-test-native-${native!.port}`], {

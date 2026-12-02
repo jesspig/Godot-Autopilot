@@ -6,6 +6,7 @@ const AUTH_FIXTURE_DIR = path.resolve(process.cwd(), "tests/contract/fixtures");
 
 import { gdaRoot } from "../../src/platform";
 import { stateDir } from "../../src/registry";
+import { removePluginInstances, writePluginInstances } from "./plugin-instances";
 
 export type NativeRequest = Record<string, unknown> & {
   jsonrpc?: string;
@@ -46,25 +47,16 @@ export function registerNativeServer(port: number, token = "test-token"): void {
     started_at: Math.floor(Date.now() / 1000),
     version: "0.3.3-dev",
   };
-  const indexFile = path.join(root, "instances.json");
-  const doc = fs.existsSync(indexFile)
-    ? JSON.parse(fs.readFileSync(indexFile, "utf8"))
-    : { instances: [] };
-  doc.instances = (doc.instances ?? []).filter(
-    (item: { instance_id?: string }) => item.instance_id !== id,
-  );
-  doc.instances.push(record);
-  doc.instances.push({
+  writePluginInstances(root, [record, {
     instance_id: id,
     pid: record.pid,
     port,
     project_path: record.project_path,
     started_at: record.started_at,
-  });
-  fs.writeFileSync(indexFile, JSON.stringify(doc, null, 2));
+  }]);
   const cliDir = stateDir();
   fs.mkdirSync(cliDir, { recursive: true });
-  const cliFile = path.join(cliDir, "instances.json");
+  const cliFile = path.join(cliDir, "cli-instances.json");
   const cliDoc = fs.existsSync(cliFile)
     ? JSON.parse(fs.readFileSync(cliFile, "utf8"))
     : { instances: [] };
@@ -85,16 +77,7 @@ export function registerNativeServer(port: number, token = "test-token"): void {
 }
 
 export function unregisterNativeServer(port: number): void {
-  const indexFile = path.join(gdaRoot(), "instances.json");
-  if (fs.existsSync(indexFile)) {
-    const doc = JSON.parse(fs.readFileSync(indexFile, "utf8"));
-    const id = "gda-test-native-" + String(port);
-    doc.instances = (doc.instances ?? []).filter(
-      (item: { instance_id?: string | number }) =>
-        item.instance_id !== id && item.instance_id !== port,
-    );
-    fs.writeFileSync(indexFile, JSON.stringify(doc, null, 2));
-  }
+  removePluginInstances(gdaRoot());
   const cliDir = path.join(gdaRoot(), "cli-test-" + String(port));
   fs.rmSync(cliDir, { recursive: true, force: true });
 }

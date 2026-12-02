@@ -1,7 +1,10 @@
 #include "core/storage/project_store.hpp"
 
 #include <cstddef>
+#include <filesystem>
 #include <string>
+#include <system_error>
+#include <vector>
 
 #include "core/config.hpp"
 #include "core/storage/gda_home.hpp"
@@ -15,7 +18,6 @@ namespace {
 constexpr const char *kStoreProjectsDirName = "projects";
 constexpr const char *kStoreInstancesDirName = "instances";
 constexpr const char *kStoreGlobalConfigFileName = "config.json";
-constexpr const char *kStoreInstancesIndexFileName = "instances.json";
 constexpr std::size_t kStoreProjectNameMaxLength = 40;
 
 } // namespace
@@ -90,12 +92,41 @@ std::string ProjectStore::project_config_path(const std::string &project_path) {
   return join_path(project, kStoreGlobalConfigFileName);
 }
 
-std::string ProjectStore::instances_index_path() {
-  const std::string root = root_dir();
-  if (root.empty()) {
-    return std::string();
+std::vector<std::string> ProjectStore::instance_file_paths() {
+  std::vector<std::string> paths;
+  const std::string projects_dir = join_path(root_dir(), kStoreProjectsDirName);
+  std::error_code ec;
+  std::filesystem::directory_iterator projects(to_fs_path(projects_dir), ec);
+  if (ec) {
+    return paths;
   }
-  return join_path(root, kStoreInstancesIndexFileName);
+  for (const std::filesystem::directory_entry &project : projects) {
+    std::error_code project_ec;
+    if (!project.is_directory(project_ec) || project_ec) {
+      continue;
+    }
+    const std::string instances_dir =
+        join_path(normalize_path_separators(project.path().u8string()),
+                  kStoreInstancesDirName);
+    std::error_code instances_ec;
+    std::filesystem::directory_iterator instances(to_fs_path(instances_dir),
+                                                  instances_ec);
+    if (instances_ec) {
+      continue;
+    }
+    for (const std::filesystem::directory_entry &entry : instances) {
+      std::error_code entry_ec;
+      if (!entry.is_regular_file(entry_ec) || entry_ec) {
+        continue;
+      }
+      const std::string path = entry.path().u8string();
+      if (path.size() < 5 || path.compare(path.size() - 5, 5, ".json") != 0) {
+        continue;
+      }
+      paths.push_back(path);
+    }
+  }
+  return paths;
 }
 
 std::string ProjectStore::instance_dir(const std::string &project_path) {

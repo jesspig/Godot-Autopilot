@@ -1,3 +1,4 @@
+import { writePluginInstances } from "./support/plugin-instances";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -59,8 +60,8 @@ function pluginIndexFile(): string {
 }
 
 function writePluginIndex(items: unknown[]): void {
-  fs.mkdirSync(path.dirname(pluginIndexFile()), { recursive: true });
-  fs.writeFileSync(pluginIndexFile(), JSON.stringify({ instances: items }));
+  writePluginInstances(tmpHome, items);
+  expect(fs.existsSync(pluginIndexFile())).toBe(false);
 }
 
 function pluginRecord(port: number, overrides: Record<string, unknown> = {}): Record<string, unknown> {
