@@ -12,7 +12,7 @@ resource:
   - src/runtime/
 ---
 
-> **0.3.2**：编辑器级只注册 `GdaLogDock`；`McpConfigDock` 已删除。启动不再签发 API token、不再启动 REST `ApiServer`、不再写 `endpoints.api`。
+> **0.3.2**：编辑器级只注册 `GdaLogDock`；`McpConfigDock` 已删除。启动不再签发 API token、不再启动 REST `ApiServer`、不再写旧版 REST 端点字段。
 
 # 模块：入口与运行时桥接（entry_runtime）
 

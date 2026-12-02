@@ -40,14 +40,13 @@ export interface ResolvedTarget {
   instance?: InstanceEntry;
   pluginRecord?: PluginInstanceRecord;
   ipcEndpoint?: IpcEndpoint;
-  portSource: string;
   pluginVersion: string;
   instanceId?: string;
   pinned?: boolean;
   stale?: boolean;
 }
 
-export type TargetChain = "port" | "id" | "socket" | "env" | "cli-registry" | "plugin-index";
+export type TargetChain = "port" | "id" | "socket" | "cli-registry" | "plugin-index";
 
 export type TargetSelector = Pick<GlobalOptions, "portText" | "id" | "project" | "socketText">;
 
@@ -130,13 +129,13 @@ function resolved(
     ...(instance !== undefined ? { instance } : {}),
     ...(record !== undefined ? { pluginRecord: record } : {}),
     ...(ipcEndpoint !== undefined ? { ipcEndpoint } : {}),
-    portSource: record?.portSource ?? "",
     pluginVersion: record?.version ?? "",
   };
 }
 
 export function resolveTarget(opts: TargetSelector, ctx: TargetContext): ResolvedTarget {
   assertSingleSelector(opts);
+  rejectLegacyTransportEnv();
 
   if (opts.portText !== undefined) rejectPortSelector();
 
@@ -147,14 +146,6 @@ export function resolveTarget(opts: TargetSelector, ctx: TargetContext): Resolve
     }
     const record = findPluginRecordByPort(entry.port);
     return resolved(entry.port, "id", "id", record, entry);
-  }
-
-  const envText = process.env.GODOT_AUTOPILOT_PORT;
-  if (envText !== undefined && envText !== "") {
-    const port = parsePortText(envText);
-    if (port !== null) {
-      return resolved(port, "env", "env", findPluginRecordByPort(port));
-    }
   }
 
   const projectOption = opts.project;
@@ -176,6 +167,18 @@ export function resolveTarget(opts: TargetSelector, ctx: TargetContext): Resolve
     `no running Godot Autopilot instance for ${projectPath}`,
     "open the editor with the plugin enabled, or run 'gda start' and then 'gda list' to confirm the instance.",
   );
+}
+
+function rejectLegacyTransportEnv(): void {
+  const variables = ["GODOT_AUTOPILOT_PORT", "GODOT_AUTOPILOT_HOST"];
+  if (variables.some((name) => process.env[name] !== undefined)) {
+    throw new CliError(
+      ExitCode.Usage,
+      "GODOT_AUTOPILOT_PORT/GODOT_AUTOPILOT_HOST 不再支持；请使用 --id 或 --project",
+      "Unset both variables and select a running instance by --id or --project.",
+      { code: "transport_env_refused", variables },
+    );
+  }
 }
 
 function rejectPortSelector(): never {
@@ -256,6 +259,7 @@ function nativeBySocket(socketText: string): ResolvedTarget {
 
 export function resolveNativeTarget(opts: TargetSelector, ctx: TargetContext): ResolvedTarget {
   assertSingleSelector(opts);
+  rejectLegacyTransportEnv();
 
   if (opts.id !== undefined) {
     const record = readPluginInstanceIndex().find((item) =>
@@ -278,7 +282,7 @@ export function resolveNativeTarget(opts: TargetSelector, ctx: TargetContext): R
 
   const target = resolveTarget(opts, ctx);
   const usesProjectScope = opts.project !== undefined || target.chain === "plugin-index" ||
-    target.chain === "cli-registry" || target.chain === "env";
+    target.chain === "cli-registry";
   if (usesProjectScope) {
     const projectPath = opts.project !== undefined ? normalizePath(opts.project) : process.cwd();
     const matches = readPluginInstanceIndex().filter((record) =>

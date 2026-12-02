@@ -77,7 +77,7 @@ const SCAN_TREES: ReadonlyArray<readonly [string, Area]> = [
 const SCAN_FILES: ReadonlyArray<readonly [string, Area]> = [["cli/tsconfig.json", "cli"]];
 const AREAS: Area[] = ["source", "cli", "build", "docs", "skills"];
 const MAX_EXCERPT = 240;
-const MCP_PATTERN = /\bmcp::|\bMcp(?:Server|Client|Error|SessionHandler|Transport|HttpShim|Json|JsonValue|CallToolResult|ToolOptions|RequestId)\b|\/mcp\b|\bmcp_url\b|\bmcpEndpoint\b|\bmcpServers\b|\bmcp-jsonrpc\b|\bMCP-Protocol-Version\b|\bmcp-cpp-sdk\b/gi;
+const MCP_PATTERN = /\bmcp::|\bMcp(?:Server|Client|Error|SessionHandler|Transport|HttpShim|Json|JsonValue|CallToolResult|ToolOptions|RequestId)\b|\/mcp\b|\bmcp_url\b|\bmcpEndpoint\b|\bmcpServers\b|\bmcp-jsonrpc\b|\bMCP-Protocol-Version\b|\bmcp-cpp-sdk\b|\bendpoints\.mcp\b|\bendpoints\.api\b/gi;
 
 type Area = "source" | "cli" | "build" | "docs" | "skills";
 
@@ -145,7 +145,10 @@ function collectTree(
   errors: string[],
 ): void {
   const target = path.join(root, directory);
-  if (!fs.existsSync(target)) return;
+  if (!fs.existsSync(target)) {
+    errors.push(`${directory}: scan tree is missing`);
+    return;
+  }
   const stack = [target];
   while (stack.length > 0) {
     const current = stack.pop() as string;
@@ -176,9 +179,16 @@ function collectActiveFiles(root: string): { files: ActiveFile[]; errors: string
   }
   for (const [relative, area] of SCAN_FILES) {
     const absolute = path.join(root, relative);
-    if (fs.existsSync(absolute) && fs.statSync(absolute).isFile()) {
-      pushActiveFile(root, absolute, area, files);
+    try {
+      if (!fs.statSync(absolute).isFile()) {
+        errors.push(`${relative}: expected a file`);
+        continue;
+      }
+    } catch (error) {
+      errors.push(`${relative}: missing file: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
     }
+    pushActiveFile(root, absolute, area, files);
   }
 
   let rootEntries: Dirent[];

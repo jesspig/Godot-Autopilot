@@ -34,8 +34,6 @@ struct IpcEndpointEntry {
 };
 
 struct EndpointTable {
-  EndpointEntry mcp;
-  EndpointEntry api;
   IpcEndpointEntry ipc;
 };
 

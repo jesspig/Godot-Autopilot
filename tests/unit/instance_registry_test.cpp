@@ -44,14 +44,8 @@ void unset_registry_env(const char *name) {
 InstanceRecord sample_record() {
   InstanceRecord record;
   record.instance_id = "instance-0001";
-  record.port = 9527;
   record.pid = 4242;
   record.project_path = "C:/projects/Demo";
-  record.endpoints.mcp.host = "127.0.0.1";
-  record.endpoints.mcp.port = 9527;
-  record.endpoints.mcp.path = "/mcp";
-  record.endpoints.mcp.protocol = "mcp";
-  record.endpoints.mcp.auth = "none";
   record.endpoints.ipc.present = true;
   record.endpoints.ipc.kind = "tcp";
   record.endpoints.ipc.host = "127.0.0.1";
@@ -60,15 +54,9 @@ InstanceRecord sample_record() {
   record.endpoints.ipc.framing = "length-prefixed-json";
   record.endpoints.ipc.auth = "token";
   record.endpoints.ipc.version = 1;
-  record.endpoints.api.host = "127.0.0.1";
-  record.endpoints.api.port = 9527;
-  record.endpoints.api.path = "/api";
-  record.endpoints.api.protocol = "http";
-  record.endpoints.api.auth = "bearer";
   record.gda_home = "C:/gda/home/.godot-autopilot";
   record.started_at = 1700000000;
   record.version = "0.1.0";
-  record.port_source = "first_random";
   return record;
 }
 
@@ -87,17 +75,6 @@ TEST(InstanceRegistryTest, RecordRoundTripsThroughJson) {
   EXPECT_EQ(parsed.gda_home, original.gda_home);
   EXPECT_EQ(parsed.started_at, original.started_at);
   EXPECT_EQ(parsed.version, original.version);
-  EXPECT_EQ(parsed.port_source, "");
-  EXPECT_EQ(parsed.endpoints.mcp.host, original.endpoints.mcp.host);
-  EXPECT_EQ(parsed.endpoints.mcp.port, original.endpoints.mcp.port);
-  EXPECT_EQ(parsed.endpoints.mcp.path, original.endpoints.mcp.path);
-  EXPECT_EQ(parsed.endpoints.mcp.protocol, original.endpoints.mcp.protocol);
-  EXPECT_EQ(parsed.endpoints.mcp.auth, original.endpoints.mcp.auth);
-  EXPECT_EQ(parsed.endpoints.api.host, original.endpoints.api.host);
-  EXPECT_EQ(parsed.endpoints.api.port, original.endpoints.api.port);
-  EXPECT_EQ(parsed.endpoints.api.path, original.endpoints.api.path);
-  EXPECT_EQ(parsed.endpoints.api.protocol, original.endpoints.api.protocol);
-  EXPECT_EQ(parsed.endpoints.api.auth, original.endpoints.api.auth);
 }
 
 TEST(InstanceRegistryTest, SerializedRecordHasNoTopLevelPortFields) {
@@ -107,10 +84,44 @@ TEST(InstanceRegistryTest, SerializedRecordHasNoTopLevelPortFields) {
   EXPECT_EQ(doc.Find("port_source"), nullptr);
   const godot_autopilot::util::JsonValue *endpoints = doc.Find("endpoints");
   ASSERT_NE(endpoints, nullptr);
+  EXPECT_EQ(endpoints->Find("mcp"), nullptr);
+  EXPECT_EQ(endpoints->Find("api"), nullptr);
   const godot_autopilot::util::JsonValue *ipc = endpoints->Find("ipc");
   ASSERT_NE(ipc, nullptr);
   EXPECT_NE(ipc->Find("host"), nullptr);
   EXPECT_NE(ipc->Find("port"), nullptr);
+}
+
+TEST(InstanceRegistryTest, LegacyRecordWithPortAndMcpFieldsIsReadable) {
+  constexpr const char *legacy_text = R"json({
+    "instance_id": "legacy-0001",
+    "port": 9527,
+    "port_source": "persisted",
+    "pid": 4242,
+    "project_path": "C:/projects/Demo",
+    "endpoints": {
+      "mcp": {"host": "127.0.0.1", "port": 9527, "path": "/mcp", "protocol": "mcp", "auth": "none"},
+      "api": {"host": "127.0.0.1", "port": 9527, "path": "/api", "protocol": "http", "auth": "bearer"},
+      "ipc": {"kind": "unix", "path": "C:/gda/run/legacy.sock", "protocol": "gcp-native"}
+    },
+    "gda_home": "C:/gda/home/.godot-autopilot",
+    "started_at": 1700000000,
+    "version": "0.1.0"
+  })json";
+  InstanceRecord parsed;
+  ASSERT_TRUE(godot_autopilot::record_from_json_text(legacy_text, parsed));
+  EXPECT_EQ(parsed.port, 9527);
+  EXPECT_EQ(parsed.pid, 4242);
+  EXPECT_TRUE(parsed.endpoints.ipc.present);
+  EXPECT_EQ(parsed.endpoints.ipc.path, "C:/gda/run/legacy.sock");
+
+  const godot_autopilot::util::JsonValue rewritten = godot_autopilot::record_to_json(parsed);
+  EXPECT_EQ(rewritten.Find("port"), nullptr);
+  EXPECT_EQ(rewritten.Find("port_source"), nullptr);
+  const godot_autopilot::util::JsonValue *endpoints = rewritten.Find("endpoints");
+  ASSERT_NE(endpoints, nullptr);
+  EXPECT_EQ(endpoints->Find("mcp"), nullptr);
+  EXPECT_EQ(endpoints->Find("api"), nullptr);
 }
 
 TEST(InstanceRegistryTest, RecordRoundTripsThroughJsonText) {
@@ -120,7 +131,7 @@ TEST(InstanceRegistryTest, RecordRoundTripsThroughJsonText) {
   InstanceRecord parsed;
   ASSERT_TRUE(godot_autopilot::record_from_json_text(text, parsed));
   EXPECT_EQ(parsed.instance_id, original.instance_id);
-  EXPECT_EQ(parsed.endpoints.api.path, original.endpoints.api.path);
+  EXPECT_EQ(parsed.pid, original.pid);
 }
 
 TEST(InstanceRegistryTest, MalformedJsonTextFailsWithoutThrowing) {
@@ -188,7 +199,6 @@ TEST(InstanceRegistryTest, MissingIpcEndpointIsRejected) {
   godot_autopilot::util::JsonValue doc =
       godot_autopilot::record_to_json(sample_record());
   godot_autopilot::util::JsonValue::Object endpoints;
-  endpoints["mcp"] = doc["endpoints"]["mcp"];
   doc["endpoints"] = godot_autopilot::util::JsonValue(std::move(endpoints));
   InstanceRecord parsed;
   EXPECT_FALSE(godot_autopilot::record_from_json(doc, parsed));
@@ -221,7 +231,7 @@ TEST(InstanceRegistryTest, WriteListRemoveRoundTrip) {
   const std::vector<InstanceRecord> listed = InstanceRegistry::list_all();
   ASSERT_EQ(listed.size(), 1u);
   EXPECT_EQ(listed[0].instance_id, record.instance_id);
-  EXPECT_EQ(listed[0].endpoints.api.path, record.endpoints.api.path);
+  EXPECT_EQ(listed[0].endpoints.ipc.port, record.endpoints.ipc.port);
 
   EXPECT_TRUE(InstanceRegistry::remove(record.instance_id));
   EXPECT_TRUE(InstanceRegistry::list_all().empty());

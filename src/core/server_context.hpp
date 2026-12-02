@@ -10,7 +10,6 @@
 #include "config.hpp"
 #include "core/control/tool_interfaces.hpp"
 #include "core/transport/ipc_waiters.hpp"
-#include "core/transport/port_resolver.hpp"
 #include "core/storage/project_store.hpp"
 
 namespace gda {
@@ -44,9 +43,6 @@ public:
 
   const std::string &last_error() const { return last_error_; }
 
-protected:
-  virtual bool bind_transport();
-
 private:
   CommandQueue &queue_;
   std::shared_ptr<gda::control::ToolRuntime> tool_runtime_;
@@ -62,15 +58,14 @@ private:
   std::string instance_id_;
   std::string gcp_instance_id_;
   std::string ipc_token_;
-  PortAssignment port_assignment_;
+  bool legacy_transport_env_refused_{false};
 
   void register_tools();
   void rollback_start();
   void write_instance_record();
   void remove_instance_record();
-  static int resolve_explicit_port();
-  static int resolve_preferred_port();
-  static std::string resolve_host();
+  static bool legacy_transport_env_set();
+  static std::string legacy_transport_env_refusal();
 };
 
 } // namespace godot_autopilot
