@@ -35,6 +35,9 @@ TEST(ToolOutcomeTest, GcpWireNumbersStayStable) {
   EXPECT_EQ(godot_autopilot::util::to_gcp(ErrorCode::task_not_found), 14);
   EXPECT_EQ(godot_autopilot::util::to_gcp(ErrorCode::backpressure_exceeded), 15);
   EXPECT_EQ(godot_autopilot::util::to_gcp(ErrorCode::digest_mismatch), 16);
+  EXPECT_EQ(godot_autopilot::util::to_gcp(ErrorCode::missing_parameter), 17);
+  EXPECT_EQ(godot_autopilot::util::to_gcp(ErrorCode::invalid_type), 18);
+  EXPECT_EQ(godot_autopilot::util::to_gcp(ErrorCode::unknown_parameter), 19);
 }
 
 TEST(ToolOutcomeTest, UnknownCodesDegradeToInternalError) {

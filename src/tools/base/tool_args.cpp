@@ -17,11 +17,13 @@ const godot_autopilot::util::JsonValue *find_present(const godot_autopilot::util
 }
 
 [[noreturn]] void throw_missing(const std::string &name) {
-  throw ToolArgError("missing required parameter: " + name);
+  throw ToolArgError("missing required parameter: " + name,
+                    util::ErrorCode::missing_parameter);
 }
 
 [[noreturn]] void throw_invalid(const std::string &name, const char *type_word) {
-  throw ToolArgError("invalid parameter: " + name + " must be a " + type_word);
+  throw ToolArgError("invalid parameter: " + name + " must be a " + type_word,
+                    util::ErrorCode::invalid_type);
 }
 
 bool is_integral(double value) { return value == std::floor(value); }
@@ -201,7 +203,8 @@ void Args::validate_declared() const {
       if (!value->IsArray())
         throw_invalid(param.name, "array");
     } else if (param.type != "json") {
-      throw ToolArgError("unsupported parameter type: " + param.type);
+      throw ToolArgError("unsupported parameter type: " + param.type,
+                          util::ErrorCode::internal_error);
     }
   }
 }
@@ -218,7 +221,8 @@ void Args::reject_unknown() const {
       }
     }
     if (!known)
-      throw ToolArgError("unknown parameter: " + entry.first);
+      throw ToolArgError("unknown parameter: " + entry.first,
+                      util::ErrorCode::unknown_parameter);
   }
 }
 
