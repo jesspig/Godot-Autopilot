@@ -328,9 +328,27 @@ jobs:
 
       - name: Checksums
         run: |
-          ( cd cli-dist && sha256sum gda-* ) > cli-dist/sha256sums.txt
-          sha256sum addons.zip >> cli-dist/sha256sums.txt
+          {
+            echo "# gda-sig-v1 ${{ vars.GDA_SIGNING_KEY_ID || 'gda-key-2026-01' }}"
+            ( cd cli-dist && sha256sum gda-* )
+            sha256sum addons.zip
+          } > cli-dist/sha256sums.txt
           cat cli-dist/sha256sums.txt
+
+      - name: Sign checksums
+        env:
+          GDA_SIGNING_KEY: ${{ secrets.GDA_SIGNING_KEY || '' }}
+          GDA_SIGNING_KEY_ID: ${{ vars.GDA_SIGNING_KEY_ID || 'gda-key-2026-01' }}
+        run: |
+          if [ -z "${GDA_SIGNING_KEY}" ]; then
+            echo "::warning::GDA_SIGNING_KEY is not configured; publishing an unsigned checksum manifest"
+            exit 0
+          fi
+          printf '%s' "${GDA_SIGNING_KEY}" | tr -d '\r\n' | base64 -d > /tmp/gda-signing.key
+          chmod 600 /tmp/gda-signing.key
+          openssl pkeyutl -sign -inkey /tmp/gda-signing.key -rawin -in cli-dist/sha256sums.txt -out cli-dist/sha256sums.txt.sig
+          rm -f /tmp/gda-signing.key
+          test -s cli-dist/sha256sums.txt.sig
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -340,3 +358,4 @@ jobs:
             addons.zip
             cli-dist/gda-*
             cli-dist/sha256sums.txt
+            cli-dist/sha256sums.txt.sig

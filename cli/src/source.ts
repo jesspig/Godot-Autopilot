@@ -1,8 +1,14 @@
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
 import { CliError, ExitCode } from "./errors";
+import {
+  MANIFEST_FILE,
+  SIGNATURE_FILE,
+  TrustError,
+  verifyAssetBytes,
+  verifySignedManifest,
+} from "./trust";
 
 export type AssetSourceName = "github";
 
@@ -17,7 +23,6 @@ export interface DownloadedAsset {
 }
 
 const DEFAULT_GITHUB_BASE = "https://github.com/jesspig/Godot-Autopilot/releases";
-const SUMS_FILE = "sha256sums.txt";
 
 export function assetSources(): AssetSource[] {
   return [{ name: "github", base: process.env.GDA_GITHUB_BASE ?? DEFAULT_GITHUB_BASE }];
@@ -33,29 +38,31 @@ export function assetUrl(base: string, tag: string, asset: string): string {
   return `${base.replace(/\/+$/, "")}/download/${tag}/${asset}`;
 }
 
-function sha256(filePath: string): string {
-  return createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");
-}
-
-function expectedDigest(sums: string, asset: string): string | null {
-  for (const line of sums.split(/\r?\n/)) {
-    const parts = line.trim().split(/\s+/);
-    if (parts.length >= 2 && parts[0] === asset) return parts[1].toLowerCase();
-    if (parts.length >= 2 && parts[1] === asset) return parts[0].toLowerCase();
-  }
-  return null;
-}
-
-async function fetchText(url: string, timeoutMs: number): Promise<string> {
+async function fetchBytes(url: string, timeoutMs: number): Promise<Uint8Array> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(url, { signal: controller.signal });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return await response.text();
+    return new Uint8Array(await response.arrayBuffer());
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function fetchSignedManifest(base: string, tag: string, timeoutMs: number) {
+  const manifestBytes = await fetchBytes(assetUrl(base, tag, MANIFEST_FILE), timeoutMs);
+  let signature: Uint8Array;
+  try {
+    signature = await fetchBytes(assetUrl(base, tag, SIGNATURE_FILE), timeoutMs);
+  } catch (error) {
+    throw new TrustError(
+      `no detached signature is available for ${tag}`,
+      "missing_signature",
+      "Use an official signed release or explicitly allow an untrusted source.",
+    );
+  }
+  return verifySignedManifest(manifestBytes, signature);
 }
 
 async function downloadFile(url: string, target: string, timeoutMs: number): Promise<void> {
@@ -76,6 +83,7 @@ export async function downloadAsset(
   version: string,
   destDir: string,
   timeoutMs = 60_000,
+  options: { allowUntrustedSource?: boolean } = {},
 ): Promise<DownloadedAsset> {
   const failures: string[] = [];
   const tags = assetTags(version);
@@ -86,15 +94,9 @@ export async function downloadAsset(
     for (const tag of tags) {
       const target = path.join(destDir, asset);
       try {
+        const manifest = await fetchSignedManifest(source.base, tag, timeoutMs);
         await downloadFile(assetUrl(source.base, tag, asset), target, timeoutMs);
-        const sumsText = await fetchText(assetUrl(source.base, tag, SUMS_FILE), timeoutMs);
-        const expected = expectedDigest(sumsText, asset);
-        if (expected === null) {
-          throw new Error(`${asset} is not listed in ${SUMS_FILE}`);
-        }
-        if (sha256(target) !== expected) {
-          throw new Error(`checksum mismatch for ${asset}`);
-        }
+        verifyAssetBytes(new Uint8Array(fs.readFileSync(target)), manifest, asset);
         return { path: target, source: source.name };
       } catch (error) {
         fs.rmSync(target, { force: true });
