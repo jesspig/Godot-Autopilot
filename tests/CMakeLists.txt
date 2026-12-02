@@ -242,9 +242,13 @@ add_test(NAME source_manifest_guard_self_test
 add_test(NAME no_mcp_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/no_mcp_guard.ts"
             --root "${CMAKE_SOURCE_DIR}" --strict)
+add_test(NAME no_mcp_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/no_mcp_guard.ts" --self-test)
 add_test(NAME no_mcp_json_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/no_mcp_json_guard.ts"
             --root "${CMAKE_SOURCE_DIR}" --strict)
+add_test(NAME no_mcp_json_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/no_mcp_json_guard.ts" --self-test)
 
 # ── ctest 注册: 工具域守卫（零依赖，读源码断言域规格与实现同名前缀） ──
 # 断言 src/tools/<X>_tools.hpp 存在同前缀 <X>_ops.cpp / <X>_*_ops.cpp，
@@ -266,6 +270,8 @@ add_test(NAME install_script_guard_self_test
 
 add_test(NAME zip_layout_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/zip_layout_guard.ts")
+add_test(NAME zip_layout_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/zip_layout_guard.ts" --self-test)
 
 # ── ctest 注册: 知识库漂移守卫（现行 wiki 页与技能书的路径引用 + 数值核算总表）──
 add_test(NAME wiki_guard
@@ -349,7 +355,9 @@ set_tests_properties(
     source_manifest_guard
     source_manifest_guard_self_test
     no_mcp_guard
+    no_mcp_guard_self_test
     no_mcp_json_guard
+    no_mcp_json_guard_self_test
     tool_domain_guard
     tool_metadata_guard
     install_docs_guard
@@ -358,6 +366,7 @@ set_tests_properties(
     install_script_guard_self_test
     tool_metadata_guard_self_test
     zip_layout_guard
+    zip_layout_guard_self_test
     wiki_guard
     wiki_guard_self_test
     migration_guard_self_test
