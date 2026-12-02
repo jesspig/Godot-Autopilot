@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "core/control/catalog_service.hpp"
+#include "core/control/request_ledger.hpp"
 #include "core/control/confirmation_service.hpp"
 #include "core/control/control_types.hpp"
 #include "core/control/job_service.hpp"
@@ -94,6 +95,7 @@ struct InvocationRequest {
   std::string traceparent;
   std::int64_t deadline_ms = 30000;
   bool deferred = false;
+  std::uint64_t connection_id = 0;
 };
 
 struct InvocationResult {
@@ -130,6 +132,7 @@ struct InvocationDeps {
   JobService *jobs = nullptr;
   bool desensitize = true;
   std::int64_t confirmation_ttl_ms = 60000;
+  RequestLedger *ledger = nullptr;
 };
 
 class InvocationService {
@@ -155,6 +158,9 @@ public:
   std::int64_t consume_new_errors(const std::string &request_id);
   void clear_errors();
 
+  void set_ledger(RequestLedger *ledger);
+  RequestLedger &ledger();
+
 private:
   std::int64_t now_ms() const;
   std::string resolve_tool(const std::string &tool) const;
@@ -164,7 +170,8 @@ private:
   void finalize(InvocationResult &result, const std::string &request_id);
 
   InvocationDeps deps_;
-  std::map<std::string, std::int64_t> errors_;
+  RequestLedger *ledger_ = nullptr;
+  RequestLedger owned_ledger_;
 };
 
 } // namespace control

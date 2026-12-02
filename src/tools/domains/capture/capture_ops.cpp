@@ -1,4 +1,5 @@
 #include "tools/domains/capture/capture_ops.hpp"
+#include "tools/base/job_wait.hpp"
 #include "tools/domains/capture/capture_retention.hpp"
 #include "util/error_util.hpp"
 #include "util/scene_path.hpp"
@@ -622,9 +623,9 @@ godot_autopilot::util::JsonValue save_capture_bytes(const godot::PackedByteArray
 
 godot_autopilot::util::JsonValue with_capture_save_options(godot_autopilot::util::JsonValue pending,
                                          const CaptureSaveOptions &options) {
-  if (!options.save || !pending.IsObject() ||
-      pending.Find("__gda_pending") == nullptr)
+  if (!options.save || !job_wait::is_deferred(pending)) {
     return pending;
+  }
   pending["save"] = godot_autopilot::util::JsonValue(true);
   if (!options.save_dir.empty())
     pending["save_dir"] = godot_autopilot::util::JsonValue(options.save_dir);
@@ -636,17 +637,16 @@ bool is_pending_subcall_response(const godot_autopilot::util::JsonValue &respons
                                  int64_t *out_timeout_ms) {
   if (!response.IsObject())
     return false;
-  const godot_autopilot::util::JsonValue *pending = response.Find("__gda_pending");
-  if (pending == nullptr || !pending->IsInt())
+  if (!job_wait::is_deferred(response)) {
     return false;
-  if (out_request_id != nullptr)
-    *out_request_id = pending->GetInt();
-  int64_t timeout_ms = GDA_DEFAULT_TIMEOUT_MS;
-  if (const godot_autopilot::util::JsonValue *timeout = response.Find("timeout_ms");
-      timeout != nullptr && timeout->IsInt() && timeout->GetInt() > 0)
-    timeout_ms = timeout->GetInt();
-  if (out_timeout_ms != nullptr)
-    *out_timeout_ms = timeout_ms;
+  }
+  const int64_t request_id = job_wait::request_id_of(response);
+  if (out_request_id != nullptr) {
+    *out_request_id = request_id;
+  }
+  if (out_timeout_ms != nullptr) {
+    *out_timeout_ms = job_wait::timeout_of(response, GDA_DEFAULT_TIMEOUT_MS);
+  }
   return true;
 }
 

@@ -1,7 +1,9 @@
 #ifndef GODOT_AUTOPILOT_PROJECT_STORE_HPP
 #define GODOT_AUTOPILOT_PROJECT_STORE_HPP
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace godot_autopilot {
 
@@ -24,6 +26,10 @@ struct IpcEndpointEntry {
   std::string framing{"length-prefixed-json"};
   std::string auth{"token"};
   int version{1};
+  std::uint64_t dev{0};
+  std::uint64_t ino{0};
+  int pid{0};
+  std::int64_t created_at{0};
   bool present{false};
 };
 
@@ -40,7 +46,7 @@ public:
                                  const std::string &project_path);
   static std::string global_config_path();
   static std::string project_config_path(const std::string &project_path);
-  static std::string instances_index_path();
+  static std::vector<std::string> instance_file_paths();
   static std::string instance_dir(const std::string &project_path);
 
   static std::string project_dir_name(const std::string &project_name,

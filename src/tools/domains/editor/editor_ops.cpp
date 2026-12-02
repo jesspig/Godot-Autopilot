@@ -1,4 +1,5 @@
 #include "tools/domains/editor/editor_ops.hpp"
+#include "tools/base/job_wait.hpp"
 #include "tools/domains/editor/editor_safety.hpp"
 #include "tools/domains/editor/editor_ui_ops.hpp"
 #include "tools/domains/editor/save_write_receipt.hpp"
@@ -1432,8 +1433,11 @@ godot_autopilot::util::JsonValue handle_new_scene(const godot_autopilot::util::J
   wait_obj["kind"] = godot_autopilot::util::JsonValue("editor_scene_switch");
   wait_obj["id"] = godot_autopilot::util::JsonValue(watch_id);
   wait_obj["timeout_ms"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(timeout_ms));
-  godot_autopilot::util::JsonValue marker(godot_autopilot::util::JsonValue::object_tag);
-  marker["__gda_wait"] = std::move(wait_obj);
+  const std::string task_id = job_wait::start(
+      "editor_scene_switch", 0, static_cast<int64_t>(timeout_ms),
+      wait_obj.Dump());
+  godot_autopilot::util::JsonValue marker =
+      job_wait::mark(task_id, 0, static_cast<int64_t>(timeout_ms));
   LogSystem::instance().log_detailed(
       LogLevel::Info, LogCategory::Tools,
       "create_editor_scene handed the scene switch to the transport thread",

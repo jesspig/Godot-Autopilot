@@ -88,6 +88,8 @@ public:
   void stop();
   bool is_listening() const;
   const std::string &bound_path() const;
+  std::uint64_t bound_dev() const;
+  std::uint64_t bound_ino() const;
   const std::string &kind() const;
   const std::string &host() const;
   int port() const;
@@ -101,7 +103,10 @@ public:
 
   using LineHandler = std::function<void(std::uint64_t connection_id,
                                          const std::string &line)>;
+  using ConnectionCloseHandler =
+      std::function<void(std::uint64_t connection_id)>;
   void set_line_handler(LineHandler handler);
+  void set_connection_close_handler(ConnectionCloseHandler handler);
   void queue_line(std::uint64_t connection_id, std::string text);
 
 private:
@@ -130,6 +135,8 @@ private:
 
   socket_handle listen_handle_{kInvalidSocket};
   std::string bound_path_;
+  std::uint64_t bound_dev_{0};
+  std::uint64_t bound_ino_{0};
   std::string kind_;
   std::string host_;
   int bound_port_{0};
@@ -138,6 +145,7 @@ private:
   std::uint64_t next_connection_id_{1};
   IpcConnectionStats stats_;
   LineHandler line_handler_;
+  ConnectionCloseHandler close_handler_;
   std::mutex outbox_mutex_;
   std::vector<std::pair<std::uint64_t, std::string>> outbox_;
   std::atomic<std::size_t> in_flight_{0};

@@ -1,4 +1,5 @@
 #include "tools/base/runtime_ops.hpp"
+#include "tools/base/job_wait.hpp"
 
 #include "core/config.hpp"
 #include "core/observability/log_system.hpp"
@@ -164,17 +165,21 @@ int64_t steady_game_now_ms() {
 void expire_stale_game_jobs(int64_t now_ms) {
   std::vector<std::pair<int64_t, int64_t>> stale_jobs;
   {
-    std::lock_guard<std::mutex> lock(game_jobs_mutex());
-    GameJobTable &table = game_jobs();
-    for (auto it = table.jobs.begin(); it != table.jobs.end();) {
-      if ((now_ms - it->second.started_ms) >
-          (it->second.timeout_ms + GameJobTable::kExpiryGraceMs)) {
-        stale_jobs.emplace_back(it->second.job_id, it->second.request_id);
-        it = table.jobs.erase(it);
-      } else {
-        ++it;
+    std::lock_guard<std::mutex> lock(job_wait::mutex());
+    const std::vector<gda::control::TaskRecord> records =
+        job_wait::service().list(job_wait::kOwner, 0);
+    for (const gda::control::TaskRecord &record : records) {
+      if (record.kind != "game" || record.deadline_ms <= 0 ||
+          now_ms <= record.deadline_ms) {
+        continue;
+      }
+      const std::optional<int64_t> job_id =
+          job_wait::game_id_of(record.key.task_id);
+      if (job_id.has_value()) {
+        stale_jobs.emplace_back(*job_id, record.request_id);
       }
     }
+    job_wait::service().expire(now_ms);
   }
   for (const auto &stale : stale_jobs) {
     std::string stale_detail;
@@ -190,13 +195,10 @@ void expire_stale_game_jobs(int64_t now_ms) {
 }
 
 int64_t erase_game_job(int64_t job_id) {
-  std::lock_guard<std::mutex> lock(game_jobs_mutex());
-  auto &jobs = game_jobs().jobs;
-  auto it = jobs.find(job_id);
-  if (it == jobs.end())
-    return 0;
-  int64_t request_id = it->second.request_id;
-  jobs.erase(it);
+  const std::optional<job_wait::GameInfo> info =
+      job_wait::game_info(job_id);
+  const int64_t request_id = info.has_value() ? info->request_id : 0;
+  job_wait::release(job_wait::game_task_id(job_id));
   return request_id;
 }
 
@@ -912,18 +914,22 @@ godot_autopilot::util::JsonValue handle_game_job_start(const godot_autopilot::ut
 
   int64_t job_id = -1;
   {
-    std::lock_guard<std::mutex> lock(game_jobs_mutex());
-    job_id = game_jobs().register_job(0, op, timeout_ms, now_ms);
+    const int64_t candidate = job_wait::next_game_id();
+    const std::string task_id = job_wait::start(
+        "game", 0, timeout_ms, op, job_wait::game_task_id(candidate));
+    if (!task_id.empty()) {
+      job_id = candidate;
+    }
   }
   if (job_id < 0) {
     LogSystem::instance().log_detailed(
         LogLevel::Warning, LogCategory::Tools,
         "start_game_job rejected before send: job table full",
-        "jobs=" + std::to_string(GameJobTable::kMaxJobs) + " op=" + op +
+        "jobs=" + std::to_string(job_wait::kMaxConcurrent) + " op=" + op +
             " timeout_ms=" + std::to_string(timeout_ms));
     return util::error_detail(
-        "game job table is full (" + std::to_string(GameJobTable::kMaxJobs) +
-            " jobs)",
+        "game job table is full (" +
+            std::to_string(job_wait::kMaxConcurrent) + " jobs)",
         "start_game_job",
         "a free job slot in the game job table",
         "collect or cancel earlier jobs with get_game_job first, then retry "
@@ -936,24 +942,17 @@ godot_autopilot::util::JsonValue handle_game_job_start(const godot_autopilot::ut
     sent = start_pending_op(op, *params_p, suppress, &request_id, wait_ready,
                             session_id);
   } catch (...) {
-    std::lock_guard<std::mutex> lock(game_jobs_mutex());
-    game_jobs().release_job(job_id);
+    job_wait::release(job_wait::game_task_id(job_id));
     throw;
   }
   if (sent.Contains("error")) {
-    {
-      std::lock_guard<std::mutex> lock(game_jobs_mutex());
-      game_jobs().release_job(job_id);
-    }
+    job_wait::release(job_wait::game_task_id(job_id));
     append_runtime_degradation_hint(sent);
     return sent;
   }
 
-  bool bound = false;
-  {
-    std::lock_guard<std::mutex> lock(game_jobs_mutex());
-    bound = game_jobs().bind_request(job_id, request_id);
-  }
+  const bool bound =
+      job_wait::bind(job_wait::game_task_id(job_id), request_id);
   if (!bound) {
     cancel_game_op_request(request_id);
     std::string discard_detail;
@@ -1013,16 +1012,13 @@ godot_autopilot::util::JsonValue handle_game_job_get(const godot_autopilot::util
   int64_t started_ms = 0;
   int64_t job_timeout_ms = 0;
   bool found = false;
-  {
-    std::lock_guard<std::mutex> lock(game_jobs_mutex());
-    auto &jobs = game_jobs().jobs;
-    auto it = jobs.find(job_id);
-    if (it != jobs.end()) {
-      found = true;
-      request_id = it->second.request_id;
-      started_ms = it->second.started_ms;
-      job_timeout_ms = it->second.timeout_ms;
-    }
+  const std::optional<job_wait::GameInfo> info =
+      job_wait::game_info(job_id);
+  if (info.has_value()) {
+    found = true;
+    request_id = info->request_id;
+    started_ms = info->started_ms;
+    job_timeout_ms = info->timeout_ms;
   }
   if (!found) {
     return util::error_detail(
@@ -1059,7 +1055,7 @@ godot_autopilot::util::JsonValue handle_game_job_get(const godot_autopilot::util
   }
   const int64_t now_ms = steady_game_now_ms();
   const int64_t expiry_ms =
-      started_ms + job_timeout_ms + GameJobTable::kExpiryGraceMs;
+      started_ms + job_timeout_ms + job_wait::kExpiryGraceMs;
   if (now_ms > expiry_ms) {
     erase_game_job(job_id);
     std::string discard_detail;
@@ -1089,11 +1085,8 @@ godot_autopilot::util::JsonValue handle_game_job_get(const godot_autopilot::util
   const int64_t wait_ms = remaining_expiry_ms < remaining_budget_ms
                               ? remaining_expiry_ms
                               : remaining_budget_ms;
-  JV marker(JV::object_tag);
-  marker["__gda_pending"] = JV(request_id);
-  marker["__gda_job"] = JV(job_id);
-  marker["timeout_ms"] = JV(wait_ms > 0 ? wait_ms : 1);
-  return marker;
+  return job_wait::mark(job_wait::game_task_id(job_id), request_id,
+                        wait_ms > 0 ? wait_ms : 1);
 }
 
 godot_autopilot::util::JsonValue wait_game_job(int64_t job_id, int64_t timeout_ms) {
@@ -1107,16 +1100,13 @@ godot_autopilot::util::JsonValue wait_game_job(int64_t job_id, int64_t timeout_m
   int64_t started_ms = 0;
   int64_t job_timeout_ms = 0;
   bool found = false;
-  {
-    std::lock_guard<std::mutex> lock(game_jobs_mutex());
-    auto &jobs = game_jobs().jobs;
-    auto it = jobs.find(job_id);
-    if (it != jobs.end()) {
-      found = true;
-      request_id = it->second.request_id;
-      started_ms = it->second.started_ms;
-      job_timeout_ms = it->second.timeout_ms;
-    }
+  const std::optional<job_wait::GameInfo> info =
+      job_wait::game_info(job_id);
+  if (info.has_value()) {
+    found = true;
+    request_id = info->request_id;
+    started_ms = info->started_ms;
+    job_timeout_ms = info->timeout_ms;
   }
   if (!found) {
     return util::error_detail(
@@ -1141,7 +1131,7 @@ godot_autopilot::util::JsonValue wait_game_job(int64_t job_id, int64_t timeout_m
   }
   const int64_t now_ms = steady_game_now_ms();
   if ((now_ms - started_ms) >
-      (job_timeout_ms + GameJobTable::kExpiryGraceMs)) {
+      (job_timeout_ms + job_wait::kExpiryGraceMs)) {
     erase_game_job(job_id);
     std::string discard_detail;
     discard_pending(request_id, discard_detail);

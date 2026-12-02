@@ -94,21 +94,12 @@ TEST(ToolVerdictTest, NonObjectResultIsSuccess) {
   EXPECT_TRUE(v.error_code.empty());
 }
 
-TEST(ToolVerdictTest, DeferredMarkerIsDetectedByPendingId) {
+TEST(ToolVerdictTest, DeferredJobTaskIsDetected) {
   std::string key;
   const bool deferred = godot_autopilot::spec_detail::deferred_key_of(
-      parse(R"({"__gda_pending":7,"timeout_ms":8020})"), &key);
+      parse(R"({"__gda_job_task":"task-12","timeout_ms":5000})"), &key);
   EXPECT_TRUE(deferred);
-  EXPECT_EQ(key, "pending:7");
-}
-
-TEST(ToolVerdictTest, DeferredMarkerIsDetectedByWaitKindAndId) {
-  std::string key;
-  const bool deferred = godot_autopilot::spec_detail::deferred_key_of(
-      parse(R"({"__gda_wait":{"kind":"os_process","id":12,"timeout_ms":5000}})"),
-      &key);
-  EXPECT_TRUE(deferred);
-  EXPECT_EQ(key, "wait:os_process:12");
+  EXPECT_EQ(key, "job:task-12");
 }
 
 TEST(ToolVerdictTest, PlainResultHasNoDeferredKey) {

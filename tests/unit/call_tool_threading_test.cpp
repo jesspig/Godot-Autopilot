@@ -6,6 +6,7 @@
 
 #include "core/command_queue.hpp"
 #include "tools/base/dispatch.hpp"
+#include "tools/base/job_wait.hpp"
 #include "tools/base/dynamic_spec_store.hpp"
 #include "tools/base/register_all.hpp"
 #include "tools/base/runtime_ops.hpp"
@@ -61,10 +62,9 @@ protected:
 
 TEST_F(DirectToolThreadingFixture, DirectToolKeepsDeferredMarkerForTransportThread) {
   add_dynamic("direct_threading_pending", [](const JsonValue &) {
-    JsonValue marker(JsonValue::object_tag);
-    marker["__gda_pending"] = JsonValue(4242);
-    marker["timeout_ms"] = JsonValue(100);
-    return marker;
+    const std::string task_id =
+        godot_autopilot::job_wait::start("pending", 4242, 100, std::string());
+    return godot_autopilot::job_wait::mark(task_id, 4242, 100);
   });
   godot_autopilot::refresh_dynamic_tools();
 
@@ -74,7 +74,7 @@ TEST_F(DirectToolThreadingFixture, DirectToolKeepsDeferredMarkerForTransportThre
       "direct_threading_pending", args, godot_autopilot::dispatch::capture_depth_context());
 
   ASSERT_TRUE(result.IsObject());
-  EXPECT_NE(result.Find("__gda_pending"), nullptr);
+  EXPECT_NE(result.Find("__gda_job_task"), nullptr);
   EXPECT_EQ(result.Dump().find("pending request not found"), std::string::npos);
 }
 

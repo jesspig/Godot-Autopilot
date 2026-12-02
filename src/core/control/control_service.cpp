@@ -7,7 +7,14 @@ ControlService::ControlService()
     : risk_probe_(&catalog_),
       invocation_(InvocationDeps{&clock_, &export_probe_, &risk_probe_, nullptr,
                                  nullptr, &confirmation_, &catalog_, &jobs_,
-                                 true, 60000}) {}
+                                 true, 60000}) {
+  events_.set_ledger(&ledger_);
+  invocation_.set_ledger(&ledger_);
+}
+
+RequestLedger &ControlService::ledger() { return ledger_; }
+
+const RequestLedger &ControlService::ledger() const { return ledger_; }
 
 ConfirmationService &ControlService::confirmation() { return confirmation_; }
 

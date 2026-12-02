@@ -1,3 +1,4 @@
+import { writePluginInstances } from "./support/plugin-instances";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import net from "node:net";
@@ -64,8 +65,7 @@ async function serveNative(handler: (request: Record<string, unknown>) => unknow
 function writePluginIndex(tmp: string, port: number, instanceId = "native-1"): void {
   const dir = path.join(tmp, ".godot-autopilot");
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
-    instances: [{
+  writePluginInstances(tmp, [{
       instance_id: instanceId,
       port,
       pid: process.pid,
@@ -76,8 +76,7 @@ function writePluginIndex(tmp: string, port: number, instanceId = "native-1"): v
       started_at: Date.now(),
       version: "0.3.5",
       port_source: "persisted",
-    }],
-  }));
+    }]);
 }
 
 function capture(): { stdout(): string; restore(): void } {
