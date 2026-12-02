@@ -8,6 +8,7 @@
 
 #include "tools/base/runtime_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace runtime_ops {
@@ -186,166 +187,211 @@ inline godot_autopilot::util::JsonValue game_alias_rename(const godot_autopilot:
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(9);
-  v.push_back(make_spec_tool(ToolSpec{
-      "get_game_state",
-      "Read running-game state over the runtime debug channel in one action tool. action='status' returns engine version, current scene, node count, FPS, paused and physics_frame plus healthy/last_activity_ms; action='session' returns the editor-side game session summary (playing, active_sessions, ready_sessions, scene_ready_sessions, breaked_sessions) without contacting the game; action='input' queries one InputMap action (input_action required) and returns pressed/just_pressed/just_released plus paused and physics_frame; action='job' polls a job started with game_script action=start_job (job_id, optional cancel, timeout_ms where 0 polls without waiting). Read-only; no confirmation is required. Requires a game launched from the editor whose project loads the godot-autopilot extension for status/input.",
-      "Game", {"game", "runtime", "state", "status", "session", "input", "job", "debug", "get_game_status", "get_game_input_status", "get_game_job"}, SideEffect::None, tool_flags::kLongBlocking,
-      kGetGameStateParams, runtime_ops::handle_game_state_bundle,
-      schema::build_action_schema(kGetGameStateActions, kGetGameStateParams,
-                                  "Game state to read: status|session|input|job"),
-      {
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("get_game_state")
+      .desc("Read running-game state over the runtime debug channel in one action tool. action='status' returns engine version, current scene, node count, FPS, paused and physics_frame plus healthy/last_activity_ms; action='session' returns the editor-side game session summary (playing, active_sessions, ready_sessions, scene_ready_sessions, breaked_sessions) without contacting the game; action='input' queries one InputMap action (input_action required) and returns pressed/just_pressed/just_released plus paused and physics_frame; action='job' polls a job started with game_script action=start_job (job_id, optional cancel, timeout_ms where 0 polls without waiting). Read-only; no confirmation is required. Requires a game launched from the editor whose project loads the godot-autopilot extension for status/input.")
+      .category("Game")
+      .tags({"game", "runtime", "state", "status", "session", "input", "job", "debug", "get_game_status", "get_game_input_status", "get_game_job"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kLongBlocking)
+      .params(kGetGameStateParams)
+      .handler(runtime_ops::handle_game_state_bundle)
+      .raw_schema(schema::build_action_schema(kGetGameStateActions, kGetGameStateParams,
+                                  "Game state to read: status|session|input|job"))
+      .aliases({
           ToolAlias{"get_game_status", "get_game_state",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return game_alias_action(args, "status");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"get_game_input_status", "get_game_state",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return game_alias_rename(args, "action", "input_action",
                                                "input");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"get_game_job", "get_game_state",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return game_alias_action(args, "job");
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"status\"}", "{\"action\":\"input\",\"input_action\":\"ui_accept\"}",
-       "{\"action\":\"job\",\"job_id\":1,\"timeout_ms\":2000}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "get_game_ui",
-      "Enumerate interactive UI nodes (every Control-derived node) in the running game's scene tree over the runtime debug channel before click automation. action='elements' returns per element: path, type, visible, text (when the control has a text property), mouse_filter (STOP, PASS or IGNORE — IGNORE controls do not receive mouse button events, so they cannot be clicked), z_index (the control's own CanvasItem z_index; combine it with ancestors' z_index and z_as_relative to reason about draw order), global_rect in viewport coordinates, window_rect, window_center and window_approx. Optional filter (case-insensitive over path/type/text), types (1-32 exact class names) and visible_only narrow the enumeration before max_elements caps it; truncated=true signals more matches. Read-only; use click_game_ui_element with the returned path or text to act.",
-      "Game", {"game", "runtime", "ui", "tree", "elements", "get_game_ui_elements"}, SideEffect::None, tool_flags::kNone,
-      kGetGameUiParams, runtime_ops::handle_game_ui_bundle,
-      schema::build_action_schema(kGetGameUiActions, kGetGameUiParams,
-                                  "Game UI data to read: elements"),
-      {
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"status\"}", "{\"action\":\"input\",\"input_action\":\"ui_accept\"}",
+       "{\"action\":\"job\",\"job_id\":1,\"timeout_ms\":2000}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("get_game_ui")
+      .desc("Enumerate interactive UI nodes (every Control-derived node) in the running game's scene tree over the runtime debug channel before click automation. action='elements' returns per element: path, type, visible, text (when the control has a text property), mouse_filter (STOP, PASS or IGNORE — IGNORE controls do not receive mouse button events, so they cannot be clicked), z_index (the control's own CanvasItem z_index; combine it with ancestors' z_index and z_as_relative to reason about draw order), global_rect in viewport coordinates, window_rect, window_center and window_approx. Optional filter (case-insensitive over path/type/text), types (1-32 exact class names) and visible_only narrow the enumeration before max_elements caps it; truncated=true signals more matches. Read-only; use click_game_ui_element with the returned path or text to act.")
+      .category("Game")
+      .tags({"game", "runtime", "ui", "tree", "elements", "get_game_ui_elements"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kGetGameUiParams)
+      .handler(runtime_ops::handle_game_ui_bundle)
+      .raw_schema(schema::build_action_schema(kGetGameUiActions, kGetGameUiParams,
+                                  "Game UI data to read: elements"))
+      .aliases({
           ToolAlias{"get_game_ui_elements", "get_game_ui",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return game_alias_action(args, "elements");
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"elements\",\"filter\":\"Start\",\"visible_only\":true}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "get_game_evidence",
-      "Collect read-only evidence from the running game over the runtime debug channel in one action tool. action='sample' samples node_path/property over frames process frames (optional interval_frames); action='collect' bundles game status, a screenshot and recent errors in one round trip (optional include_status/include_capture/include_errors, limit, region, max_dimension, scale); action='validate' scans the Control tree for zero-size, out-of-view and possibly-occluded controls (optional max_elements, ignore_paths, ignore_classes, min_area, bounds_margin, occlude_ratio); controls are compared in effective z_index order and a control with mouse_filter=IGNORE never counts as an occluder, possibly-occluded entries carry occluder_path and occluder_mouse_filter, and the response adds possibly_occluded_count as a scalar total. Each section fails in isolation; no automatic verdict and no confirmation. Requires a game launched from the editor whose project loads the godot-autopilot extension.",
-      "Game", {"game", "runtime", "evidence", "sample", "collect", "validate", "debug", "sample_game_property", "collect_game_evidence", "validate_game_ui_layout"}, SideEffect::None, tool_flags::kNone,
-      kGetGameEvidenceParams, runtime_ops::handle_game_evidence_bundle,
-      schema::build_action_schema(kGetGameEvidenceActions,
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"elements\",\"filter\":\"Start\",\"visible_only\":true}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("get_game_evidence")
+      .desc("Collect read-only evidence from the running game over the runtime debug channel in one action tool. action='sample' samples node_path/property over frames process frames (optional interval_frames); action='collect' bundles game status, a screenshot and recent errors in one round trip (optional include_status/include_capture/include_errors, limit, region, max_dimension, scale); action='validate' scans the Control tree for zero-size, out-of-view and possibly-occluded controls (optional max_elements, ignore_paths, ignore_classes, min_area, bounds_margin, occlude_ratio); controls are compared in effective z_index order and a control with mouse_filter=IGNORE never counts as an occluder, possibly-occluded entries carry occluder_path and occluder_mouse_filter, and the response adds possibly_occluded_count as a scalar total. Each section fails in isolation; no automatic verdict and no confirmation. Requires a game launched from the editor whose project loads the godot-autopilot extension.")
+      .category("Game")
+      .tags({"game", "runtime", "evidence", "sample", "collect", "validate", "debug", "sample_game_property", "collect_game_evidence", "validate_game_ui_layout"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kGetGameEvidenceParams)
+      .handler(runtime_ops::handle_game_evidence_bundle)
+      .raw_schema(schema::build_action_schema(kGetGameEvidenceActions,
                                   kGetGameEvidenceParams,
-                                  "Evidence action: sample|collect|validate"),
-      {
+                                  "Evidence action: sample|collect|validate"))
+      .aliases({
           ToolAlias{"sample_game_property", "get_game_evidence",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return game_alias_action(args, "sample");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"collect_game_evidence", "get_game_evidence",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return game_alias_action(args, "collect");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"validate_game_ui_layout", "get_game_evidence",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return game_alias_action(args, "validate");
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"sample\",\"node_path\":\"/root/Main/Player\",\"property\":\"position\",\"frames\":10}",
-       "{\"action\":\"collect\"}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "game_script",
-      "Run code or inspect/modify state inside the running game process over the runtime debug channel; requires a game launched from the editor whose project loads the godot-autopilot extension and confirm=true (GameRuntime). action='execute' runs script_action: 'script' (complete GDScript defining func _run() or bare statements auto-wrapped; an explicit return is needed for a value), 'get_property', 'set_property' or 'call_method' on node_path. Execution context for 'script': the host wraps bare statements into @tool extends Node + func _run(), attaches the script to a temporary Node and adds it directly under /root (the root window), outside the current scene; relative get_node paths resolve from that temporary node (its parent is /root), so reach scene nodes with absolute paths such as /root/<SceneRoot>/Player or ../. After the call — including timeout and cancel — the node is removed and freed unless persist=true, which keeps it under /root/__gda_runtime (named persist_name, default eval_<request_id>; a duplicate name errors) and returns its node_path. assert attaches a sandboxed expression verdict. After a (force) restart, wait for the scene to be ready before the first call: wait_ready=true (default) queues the request until the game reports gda:ready with scene_ready. action='start_job' submits op='eval' with params (same fields as execute) for asynchronous execution and returns a job_id immediately; poll it with get_game_state action=job. timeout_ms bounds the in-game execution (default 5000, max 25000).",
-      "Game", {"game", "runtime", "eval", "script", "job", "async", "debug", "execute_game_script", "start_game_job"}, SideEffect::GameRuntime, tool_flags::kMutating,
-      kGameScriptParams, runtime_ops::handle_game_script_bundle,
-      schema::build_action_schema(kGameScriptActions, kGameScriptParams,
-                                  "Script action: execute|start_job"),
-      {
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"sample\",\"node_path\":\"/root/Main/Player\",\"property\":\"position\",\"frames\":10}",
+       "{\"action\":\"collect\"}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("game_script")
+      .desc("Run code or inspect/modify state inside the running game process over the runtime debug channel; requires a game launched from the editor whose project loads the godot-autopilot extension and confirm=true (GameRuntime). action='execute' runs script_action: 'script' (complete GDScript defining func _run() or bare statements auto-wrapped; an explicit return is needed for a value), 'get_property', 'set_property' or 'call_method' on node_path. Execution context for 'script': the host wraps bare statements into @tool extends Node + func _run(), attaches the script to a temporary Node and adds it directly under /root (the root window), outside the current scene; relative get_node paths resolve from that temporary node (its parent is /root), so reach scene nodes with absolute paths such as /root/<SceneRoot>/Player or ../. After the call — including timeout and cancel — the node is removed and freed unless persist=true, which keeps it under /root/__gda_runtime (named persist_name, default eval_<request_id>; a duplicate name errors) and returns its node_path. assert attaches a sandboxed expression verdict. After a (force) restart, wait for the scene to be ready before the first call: wait_ready=true (default) queues the request until the game reports gda:ready with scene_ready. action='start_job' submits op='eval' with params (same fields as execute) for asynchronous execution and returns a job_id immediately; poll it with get_game_state action=job. timeout_ms bounds the in-game execution (default 5000, max 25000).")
+      .category("Game")
+      .tags({"game", "runtime", "eval", "script", "job", "async", "debug", "execute_game_script", "start_game_job"})
+      .side_effect(SideEffect::GameRuntime)
+      .flags(tool_flags::kNone)
+      .params(kGameScriptParams)
+      .handler(runtime_ops::handle_game_script_bundle)
+      .raw_schema(schema::build_action_schema(kGameScriptActions, kGameScriptParams,
+                                  "Script action: execute|start_job"))
+      .aliases({
           ToolAlias{"execute_game_script", "game_script",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return game_alias_rename(args, "action", "script_action",
                                                "execute");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"start_game_job", "game_script",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return game_alias_action(args, "start_job");
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"execute\",\"script_action\":\"script\",\"source_code\":\"return 1\"}",
-       "{\"action\":\"start_job\",\"op\":\"eval\",\"params\":{\"action\":\"script\",\"source_code\":\"return 1\"}}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "game_input",
-      "Simulate input inside the running game process over the runtime debug channel; requires a game launched from the editor whose project loads the godot-autopilot extension and confirm=true (GameRuntime). action='queue' injects one event (type is key/mouse_button/wheel/mouse_motion/action; mode event/api/hold; optional click pairing, wheel direction/amount, coord_space). mode='hold' re-presses the input every physics frame and auto-releases it when duration_ms expires: a readback (get_game_state action=input) must land inside that hold window to observe pressed=true — after the auto-release the transient state is gone, while persistent effects such as accumulated movement remain; mode='event' with duration_ms=0 (or absent) presses without scheduling any release. Injection uses Input.parse_input_event and does not route events to _unhandled_input; poll Input.is_action_pressed in _process instead. action='wait' waits for a transient InputMap state on input_action (optional inject runs the input in the same call); action='sequence' schedules a timeline of up to 256 items on exact physics frames. Transient states are visible only in the next physics frame; use get_game_state action=input to diagnose. Input.is_action_just_pressed is true only on the single physics frame the injected event is processed and false again afterwards; a cross-process readback after a queue/inject call lands in a later frame and misses that one-frame transient state. To capture just_pressed, use action='wait' with state='just_pressed' on input_action (it returns within the same frame the state becomes true) or read get_game_state action=input in that same frame. Recommended pattern: issue the wait with state='just_pressed' (optionally with an inline inject in the same call) and sample/assert just_pressed there — do not queue the event and then make a separate get_game_state call, which races the one-frame window.",
-      "Game", {"game", "runtime", "input", "queue", "wait", "sequence", "simulate", "debug", "queue_game_input", "wait_game_input", "sequence_game_inputs"}, SideEffect::GameRuntime, tool_flags::kMutating,
-      kGameInputParams, runtime_ops::handle_game_input_bundle,
-      schema::build_action_schema(kGameInputActions, kGameInputParams,
-                                  "Input action: queue|wait|sequence"),
-      {
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"execute\",\"script_action\":\"script\",\"source_code\":\"return 1\"}",
+       "{\"action\":\"start_job\",\"op\":\"eval\",\"params\":{\"action\":\"script\",\"source_code\":\"return 1\"}}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("game_input")
+      .desc("Simulate input inside the running game process over the runtime debug channel; requires a game launched from the editor whose project loads the godot-autopilot extension and confirm=true (GameRuntime). action='queue' injects one event (type is key/mouse_button/wheel/mouse_motion/action; mode event/api/hold; optional click pairing, wheel direction/amount, coord_space). mode='hold' re-presses the input every physics frame and auto-releases it when duration_ms expires: a readback (get_game_state action=input) must land inside that hold window to observe pressed=true — after the auto-release the transient state is gone, while persistent effects such as accumulated movement remain; mode='event' with duration_ms=0 (or absent) presses without scheduling any release. Injection uses Input.parse_input_event and does not route events to _unhandled_input; poll Input.is_action_pressed in _process instead. action='wait' waits for a transient InputMap state on input_action (optional inject runs the input in the same call); action='sequence' schedules a timeline of up to 256 items on exact physics frames. Transient states are visible only in the next physics frame; use get_game_state action=input to diagnose. Input.is_action_just_pressed is true only on the single physics frame the injected event is processed and false again afterwards; a cross-process readback after a queue/inject call lands in a later frame and misses that one-frame transient state. To capture just_pressed, use action='wait' with state='just_pressed' on input_action (it returns within the same frame the state becomes true) or read get_game_state action=input in that same frame. Recommended pattern: issue the wait with state='just_pressed' (optionally with an inline inject in the same call) and sample/assert just_pressed there — do not queue the event and then make a separate get_game_state call, which races the one-frame window.")
+      .category("Game")
+      .tags({"game", "runtime", "input", "queue", "wait", "sequence", "simulate", "debug", "queue_game_input", "wait_game_input", "sequence_game_inputs"})
+      .side_effect(SideEffect::GameRuntime)
+      .flags(tool_flags::kNone)
+      .params(kGameInputParams)
+      .handler(runtime_ops::handle_game_input_bundle)
+      .raw_schema(schema::build_action_schema(kGameInputActions, kGameInputParams,
+                                  "Input action: queue|wait|sequence"))
+      .aliases({
           ToolAlias{"queue_game_input", "game_input",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return game_alias_rename(args, "action", "input_action",
                                                "queue");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"wait_game_input", "game_input",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return game_alias_rename(args, "action", "input_action",
                                                "wait");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"sequence_game_inputs", "game_input",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return game_alias_action(args, "sequence");
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"queue\",\"type\":\"key\",\"keycode\":\"A\"}",
-       "{\"action\":\"wait\",\"input_action\":\"ui_accept\",\"state\":\"just_pressed\"}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "click_game_ui_element",
-      "Click a UI element in the running game process by node path or visible text over the runtime debug channel: the game enumerates its Control tree, resolves path (exact match first, otherwise a node path ending with '/'+path) or text (exact match over visible elements first, then substring) and injects a same-coordinate mouse_motion (mode 'event') first to refresh the game's hover state, then a mouse_button press/release pair at the element's global_rect centre through the same path as game_input action=queue. Requires a game launched from the editor whose project loads the godot-autopilot extension and confirm=true (GameRuntime). path (from get_game_ui) or text selects the element — pass one of them, path wins when both are given; text matches visible elements exactly first, then by substring, and text_index picks the nth match when several match. button_index (1=left default, 2=right, 3=middle) and double_click (default false, adds a second press/release pair) are optional. After injecting, the game compares the viewport hovered control with the resolved element: hit_path is the hovered control's node path (empty when nothing is hovered) and hit_mismatch is true when the hovered control is neither the resolved element nor one of its descendants. A mismatch is not an error by default: the call succeeds, the result carries hit_path and hit_mismatch, and warning explains the mismatch. strict_hit (default false) instead fails the call with structured_error.code click_occluded (carrying target_path, hit_path and target_mouse_filter). max_elements caps the enumeration (default 1000, max 1000); timeout_ms defaults to 5000 (max 25000).",
-      "Game", {"game", "runtime", "input", "click", "ui", "debug"}, SideEffect::GameRuntime, tool_flags::kMutating,
-      kClickGameUiElementParams, runtime_ops::handle_click_game_ui_element}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "reload_game_scripts",
-      "Reload GDScript files in the running game process over the runtime debug channel without restarting the game; engine soft reload keeps instance state where possible. Requires a game launched from the editor whose project loads the godot-autopilot extension and confirm=true (GameRuntime). paths is a non-empty array of res:// script paths (pass multiple files in one call). The reload request is sent to the game and applied during its next idle poll; no confirmation is returned — verify with get_game_log_entries or get_game_state action=status. Workflow after editing a script file: call reload_game_scripts first, then reload_current_scene (or retry the failed operation) — reloading the scene alone does not guarantee the on-disk version is re-read (CACHE_MODE_REUSE).",
-      "Game", {"game", "runtime", "reload", "script", "debug"}, SideEffect::GameRuntime, tool_flags::kMutating,
-      kReloadGameScriptsParams, runtime_ops::handle_game_reload_scripts}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "set_game_locale",
-      "Set the game locale on the TranslationServer singleton. Requires locale in en or en_US format (e.g. en_US, zh_CN); other formats are rejected without changing state. Returns result ok plus the applied locale. Requires confirm=true (GameRuntime); read the current locale with get_game_localization action=locale.",
-      "Game", {"game", "locale", "i18n"}, SideEffect::GameRuntime, tool_flags::kMutating,
-      kSetGameLocaleParams, runtime_ops::handle_set_game_locale}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "get_game_localization",
-      "Read game localization state in one action tool. action='locale' returns the current TranslationServer locale (e.g. en_US); action='list' returns the locales with loaded translations (same set as get_loaded_locales); action='translate' translates key under the current locale and returns the text plus key and locale (unknown keys fail instead of echoing). All actions are read-only; switch the locale with set_game_locale.",
-      "Game", {"game", "locale", "i18n", "translation", "get_game_locale", "get_translation_list", "translate_text"}, SideEffect::None, tool_flags::kNone,
-      kGetGameLocalizationParams, runtime_ops::handle_game_localization_bundle,
-      schema::build_action_schema(kGetGameLocalizationActions,
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"queue\",\"type\":\"key\",\"keycode\":\"A\"}",
+       "{\"action\":\"wait\",\"input_action\":\"ui_accept\",\"state\":\"just_pressed\"}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("click_game_ui_element")
+      .desc("Click a UI element in the running game process by node path or visible text over the runtime debug channel: the game enumerates its Control tree, resolves path (exact match first, otherwise a node path ending with '/'+path) or text (exact match over visible elements first, then substring) and injects a same-coordinate mouse_motion (mode 'event') first to refresh the game's hover state, then a mouse_button press/release pair at the element's global_rect centre through the same path as game_input action=queue. Requires a game launched from the editor whose project loads the godot-autopilot extension and confirm=true (GameRuntime). path (from get_game_ui) or text selects the element — pass one of them, path wins when both are given; text matches visible elements exactly first, then by substring, and text_index picks the nth match when several match. button_index (1=left default, 2=right, 3=middle) and double_click (default false, adds a second press/release pair) are optional. After injecting, the game compares the viewport hovered control with the resolved element: hit_path is the hovered control's node path (empty when nothing is hovered) and hit_mismatch is true when the hovered control is neither the resolved element nor one of its descendants. A mismatch is not an error by default: the call succeeds, the result carries hit_path and hit_mismatch, and warning explains the mismatch. strict_hit (default false) instead fails the call with structured_error.code click_occluded (carrying target_path, hit_path and target_mouse_filter). max_elements caps the enumeration (default 1000, max 1000); timeout_ms defaults to 5000 (max 25000).")
+      .category("Game")
+      .tags({"game", "runtime", "input", "click", "ui", "debug"})
+      .side_effect(SideEffect::GameRuntime)
+      .flags(tool_flags::kNone)
+      .params(kClickGameUiElementParams)
+      .handler(runtime_ops::handle_click_game_ui_element)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("reload_game_scripts")
+      .desc("Reload GDScript files in the running game process over the runtime debug channel without restarting the game; engine soft reload keeps instance state where possible. Requires a game launched from the editor whose project loads the godot-autopilot extension and confirm=true (GameRuntime). paths is a non-empty array of res:// script paths (pass multiple files in one call). The reload request is sent to the game and applied during its next idle poll; no confirmation is returned — verify with get_game_log_entries or get_game_state action=status. Workflow after editing a script file: call reload_game_scripts first, then reload_current_scene (or retry the failed operation) — reloading the scene alone does not guarantee the on-disk version is re-read (CACHE_MODE_REUSE).")
+      .category("Game")
+      .tags({"game", "runtime", "reload", "script", "debug"})
+      .side_effect(SideEffect::GameRuntime)
+      .flags(tool_flags::kNone)
+      .params(kReloadGameScriptsParams)
+      .handler(runtime_ops::handle_game_reload_scripts)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("set_game_locale")
+      .desc("Set the game locale on the TranslationServer singleton. Requires locale in en or en_US format (e.g. en_US, zh_CN); other formats are rejected without changing state. Returns result ok plus the applied locale. Requires confirm=true (GameRuntime); read the current locale with get_game_localization action=locale.")
+      .category("Game")
+      .tags({"game", "locale", "i18n"})
+      .side_effect(SideEffect::GameRuntime)
+      .flags(tool_flags::kNone)
+      .params(kSetGameLocaleParams)
+      .handler(runtime_ops::handle_set_game_locale)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("get_game_localization")
+      .desc("Read game localization state in one action tool. action='locale' returns the current TranslationServer locale (e.g. en_US); action='list' returns the locales with loaded translations (same set as get_loaded_locales); action='translate' translates key under the current locale and returns the text plus key and locale (unknown keys fail instead of echoing). All actions are read-only; switch the locale with set_game_locale.")
+      .category("Game")
+      .tags({"game", "locale", "i18n", "translation", "get_game_locale", "get_translation_list", "translate_text"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kGetGameLocalizationParams)
+      .handler(runtime_ops::handle_game_localization_bundle)
+      .raw_schema(schema::build_action_schema(kGetGameLocalizationActions,
                                   kGetGameLocalizationParams,
-                                  "Localization data to read: locale|list|translate"),
-      {
+                                  "Localization data to read: locale|list|translate"))
+      .aliases({
           ToolAlias{"get_game_locale", "get_game_localization",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return game_alias_action(args, "locale");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"get_translation_list", "get_game_localization",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return game_alias_action(args, "list");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"translate_text", "get_game_localization",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return game_alias_action(args, "translate");
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"locale\"}", "{\"action\":\"translate\",\"key\":\"HELLO\"}"}}));
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"locale\"}", "{\"action\":\"translate\",\"key\":\"HELLO\"}"})
+      .build()));
   return v;
 }
 

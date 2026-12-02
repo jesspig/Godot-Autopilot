@@ -1,4 +1,6 @@
 #include "core/control/gcp_tool_arguments.hpp"
+#include "tools/base/tool_registry.hpp"
+#include "tools/base/tool_spec.hpp"
 
 #include <gtest/gtest.h>
 
@@ -75,6 +77,37 @@ TEST(GcpToolArgumentsTest, RestoresSixDeclaredTypes) {
   EXPECT_TRUE(enabled->GetBool());
 }
 
+class RegistryToolDirectory final : public gda::control::ToolDirectory {
+public:
+  explicit RegistryToolDirectory(const godot_autopilot::ToolRegistry &registry)
+      : registry_(registry) {}
+
+  std::vector<gda::control::ToolDescription> descriptions() const override {
+    std::vector<gda::control::ToolDescription> descriptions;
+    for (const std::shared_ptr<godot_autopilot::ToolBase> &tool :
+         registry_.all_any()) {
+      gda::control::ToolDescription description;
+      description.name = tool->meta().name;
+      const auto *spec_tool =
+          dynamic_cast<const godot_autopilot::SpecTool *>(tool.get());
+      if (spec_tool != nullptr) {
+        for (const godot_autopilot::ParamSpec &param : spec_tool->spec().params) {
+          description.param_types[param.name] = param.type;
+        }
+      }
+      descriptions.push_back(std::move(description));
+    }
+    return descriptions;
+  }
+
+  std::vector<gda::control::CatalogEntry> catalog_entries() const override {
+    return {};
+  }
+
+private:
+  const godot_autopilot::ToolRegistry &registry_;
+};
+
 TEST(GcpToolArgumentsTest, IntegralNumberLiteralKeepsIsIntForHandlers) {
   const gda::gcp::Params params = {{"shape", "3"}};
   const std::map<std::string, std::string> types = {{"shape", "number"}};
@@ -102,9 +135,10 @@ TEST(GcpToolArgumentsTest, IntegerReachesDeclaredHandlerAsNativeInt) {
   godot_autopilot::ToolRegistry registry;
   registry.add(godot_autopilot::make_spec_tool(std::move(spec)));
 
+  const RegistryToolDirectory directory(registry);
   const std::map<std::string, std::string> types =
-      godot_autopilot::control::gcp_declared_param_types(&registry,
-                                                         "demo_scene_tree");
+      godot_autopilot::control::gcp_declared_param_types(
+          &directory, "demo_scene_tree");
   ASSERT_EQ(types.size(), 1U);
   ASSERT_EQ(types.at("max_depth"), "integer");
 

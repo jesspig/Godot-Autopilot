@@ -138,6 +138,41 @@ export function isNativeOutcome(value: unknown): value is NativeCallOutcome {
   return "status" in record && "payload" in record && !("result" in record);
 }
 
+export interface ToolOutcomeLike {
+  ok: boolean;
+  code: number;
+  message: string;
+  retryable: boolean;
+  payload?: unknown;
+}
+
+function errorEnvelope(code: number, message: string): JsonRpcResponse {
+  return { id: 1, error: { code: code === 0 ? -32000 : code, message } };
+}
+
+export function toolOutcomeExitCode(outcome: ToolOutcomeLike): number {
+  if (outcome.ok) return ExitCode.Success;
+  return outcome.code === 0 ? ExitCode.ToolFailure : exitCodeForGcpError(outcome.code);
+}
+
+export function toolOutcomeEnvelope(outcome: ToolOutcomeLike): JsonRpcResponse {
+  if (!outcome.ok) {
+    return errorEnvelope(outcome.code, outcome.message === "" ? `tool failure (code ${String(outcome.code)})` : outcome.message);
+  }
+  const native: NativeCallOutcome = {
+    ok: true,
+    status: "ok",
+    payload: outcome.payload ?? null,
+    task_id: "",
+    request_id: "",
+    artifact_id: "",
+    digest: "",
+    error_code: 0,
+    error_message: "",
+  };
+  return nativeResultEnvelope(native);
+}
+
 export function nativeResultEnvelope(outcome: NativeCallOutcome): JsonRpcResponse {
   if (outcome.ok) {
     const payload = outcome.payload;
@@ -152,24 +187,10 @@ export function nativeResultEnvelope(outcome: NativeCallOutcome): JsonRpcRespons
       },
     };
   }
-  if (outcome.status === "needs_confirmation") {
-    return {
-      id: 1,
-      result: {
-        content: [{
-          type: "text",
-          text: JSON.stringify({ needs_confirmation: true, challenge: outcome.challenge ?? null }),
-        }],
-      },
-    };
-  }
   const message = outcome.error_message === ""
     ? `native call failed (code ${String(outcome.error_code)})`
     : outcome.error_message;
-  return {
-    id: 1,
-    error: { code: outcome.error_code === 0 ? -32000 : outcome.error_code, message },
-  };
+  return errorEnvelope(outcome.error_code, message);
 }
 
 export function nativeExitCode(outcome: NativeCallOutcome): number {

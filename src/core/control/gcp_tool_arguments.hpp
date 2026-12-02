@@ -11,9 +11,8 @@
 #include <system_error>
 #include <utility>
 
+#include "core/control/tool_interfaces.hpp"
 #include "core/protocol/gcp_envelope.hpp"
-#include "tools/base/tool_registry.hpp"
-#include "tools/base/tool_spec.hpp"
 #include "util/input_guards.hpp"
 #include "util/json_value.hpp"
 
@@ -33,21 +32,16 @@ inline bool gcp_reserved_param_key(const std::string &key) {
          key == "deferred" || key == "await_async" || key == "_meta";
 }
 inline std::map<std::string, std::string>
-gcp_declared_param_types(const ToolRegistry *registry, const std::string &tool) {
+gcp_declared_param_types(const gda::control::ToolDirectory *directory,
+                         const std::string &tool) {
   std::map<std::string, std::string> types;
-  if (registry == nullptr) {
+  if (directory == nullptr) {
     return types;
   }
-  const std::shared_ptr<ToolBase> target = registry->find_any(tool);
-  if (target == nullptr) {
-    return types;
-  }
-  const auto *spec_tool = dynamic_cast<const SpecTool *>(target.get());
-  if (spec_tool == nullptr) {
-    return types;
-  }
-  for (const ParamSpec &param : spec_tool->spec().params) {
-    types[param.name] = param.type;
+  for (const gda::control::ToolDescription &description : directory->descriptions()) {
+    if (description.name == tool) {
+      return gda::control::param_types_of(description);
+    }
   }
   return types;
 }

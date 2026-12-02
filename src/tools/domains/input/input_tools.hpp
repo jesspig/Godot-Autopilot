@@ -12,6 +12,7 @@
 #include "tools/domains/input/input_click_ops.hpp"
 #include "tools/domains/input/input_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace input_tools {
@@ -121,8 +122,8 @@ inline ToolAlias input_alias(const char *name, const char *canonical,
   alias.adapt_args = [action](const godot_autopilot::util::JsonValue &args) {
     return input_args_with_action(args, action);
   };
-  alias.deprecated_since = "0.4.0";
-  alias.removal_version = "0.6.0";
+  alias.deprecated_since = tool_lifecycle::kDeprecatedSince;
+  alias.removal_version = tool_lifecycle::kRemovalVersion;
   return alias;
 }
 
@@ -133,16 +134,17 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   v.reserve(6);
   v.push_back(make_spec_tool(with_aliases(
       input_action_spec(
-          ToolSpec{
-              "get_input_state",
-              "Read input action state in the editor process, actions: action_pressed (true while the action is held down) and action_just_pressed (true only on the single frame in which the press is injected). name is the input action, e.g. 'ui_accept'. A running game is a separate process with its own input state. Returns a boolean in result. Deprecated aliases: is_input_action_pressed, is_input_action_just_pressed.",
-              "Input",
-              {"input", "action", "pressed", "just_pressed",
-               "is_input_action_pressed", "is_input_action_just_pressed"},
-              SideEffect::None,
-              tool_flags::kNone,
-              kGetInputStateParams,
-              input_ops::handle_get_input_state},
+          ToolSpec::builder()
+              .name("get_input_state")
+              .desc("Read input action state in the editor process, actions: action_pressed (true while the action is held down) and action_just_pressed (true only on the single frame in which the press is injected). name is the input action, e.g. 'ui_accept'. A running game is a separate process with its own input state. Returns a boolean in result. Deprecated aliases: is_input_action_pressed, is_input_action_just_pressed.")
+              .category("Input")
+              .tags({"input", "action", "pressed", "just_pressed",
+               "is_input_action_pressed", "is_input_action_just_pressed"})
+              .side_effect(SideEffect::None)
+              .flags(tool_flags::kNone)
+              .params(kGetInputStateParams)
+              .handler(input_ops::handle_get_input_state)
+              .build(),
           {"action_pressed", "action_just_pressed"},
           {"{\"action\":\"action_pressed\",\"name\":\"ui_accept\"}",
            "{\"action\":\"action_just_pressed\",\"name\":\"ui_accept\"}"}),
@@ -164,16 +166,17 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       input_action_spec(
-          ToolSpec{
-              "input_action",
-              "Press or release an input action in the editor process by injecting events through the Input singleton, actions: press (holds the action down; strength sets the analog value and defaults to 1.0) and release (the action stays pressed until released, so pair it with press). Pressing or releasing an undefined action is harmless. name is the input action, e.g. 'ui_accept'. A running game is a separate process and will not receive these events. Returns 'result' set to 'ok'. Deprecated aliases: press_input_action, release_input_action.",
-              "Input",
-              {"input", "action", "press", "release", "press_input_action",
-               "release_input_action"},
-              SideEffect::ModifiesWindow,
-              tool_flags::kMutating,
-              kInputActionParams,
-              input_ops::handle_input_action},
+          ToolSpec::builder()
+              .name("input_action")
+              .desc("Press or release an input action in the editor process by injecting events through the Input singleton, actions: press (holds the action down; strength sets the analog value and defaults to 1.0) and release (the action stays pressed until released, so pair it with press). Pressing or releasing an undefined action is harmless. name is the input action, e.g. 'ui_accept'. A running game is a separate process and will not receive these events. Returns 'result' set to 'ok'. Deprecated aliases: press_input_action, release_input_action.")
+              .category("Input")
+              .tags({"input", "action", "press", "release", "press_input_action",
+               "release_input_action"})
+              .side_effect(SideEffect::ModifiesWindow)
+              .flags(tool_flags::kNone)
+              .params(kInputActionParams)
+              .handler(input_ops::handle_input_action)
+              .build(),
           {"press", "release"},
           {"{\"action\":\"press\",\"name\":\"ui_accept\",\"strength\":1.0}",
            "{\"action\":\"release\",\"name\":\"ui_accept\"}"}),
@@ -193,16 +196,17 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       input_action_spec(
-          ToolSpec{
-              "input_key",
-              "Inject raw key events into the editor process, actions: press and release. key accepts a single character A-Z or 0-9, or one of SPACE, ENTER, ESCAPE, SHIFT, CTRL, CONTROL, ALT, TAB, BACKSPACE, DELETE, LEFT, RIGHT, UP and DOWN; any other value returns 'invalid key'. A running game is a separate process and will not receive these events. Returns 'result' set to 'ok'. Deprecated aliases: press_input_key, release_input_key.",
-              "Input",
-              {"input", "key", "press", "release", "press_input_key",
-               "release_input_key"},
-              SideEffect::ModifiesWindow,
-              tool_flags::kMutating,
-              kInputKeyParams,
-              input_ops::handle_input_key},
+          ToolSpec::builder()
+              .name("input_key")
+              .desc("Inject raw key events into the editor process, actions: press and release. key accepts a single character A-Z or 0-9, or one of SPACE, ENTER, ESCAPE, SHIFT, CTRL, CONTROL, ALT, TAB, BACKSPACE, DELETE, LEFT, RIGHT, UP and DOWN; any other value returns 'invalid key'. A running game is a separate process and will not receive these events. Returns 'result' set to 'ok'. Deprecated aliases: press_input_key, release_input_key.")
+              .category("Input")
+              .tags({"input", "key", "press", "release", "press_input_key",
+               "release_input_key"})
+              .side_effect(SideEffect::ModifiesWindow)
+              .flags(tool_flags::kNone)
+              .params(kInputKeyParams)
+              .handler(input_ops::handle_input_key)
+              .build(),
           {"press", "release"},
           {"{\"action\":\"press\",\"key\":\"SPACE\"}",
            "{\"action\":\"release\",\"key\":\"SPACE\"}"}),
@@ -212,19 +216,20 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       input_action_spec(
-          ToolSpec{
-              "input_mouse",
-              "Inject mouse input into the editor process, actions: move (motion event at position with optional relative delta), press and release (button state at position; many editor controls act on the press itself, so pair press and release), click (complete sequence in one call: optional warp, motion, press, release and a second pair when double_click is true), scroll (wheel detents at position; direction up/down/left/right, amount 1-10) and drag (optional warp to from, motion, press, steps interpolated motions and release at to; steps 1-64). Positions are pixels relative to the client area of the focused window, not desktop or viewport coordinates; click, scroll and drag also accept observe=true to append a fresh editor viewport capture (the canonical tool carries the observe and capture-image flags, and may settle on the next frame). A running game is a separate process and will not receive these events. Results are {result:{ok:true}} for click/scroll/drag and {result:'ok'} for move/press/release. Deprecated aliases: move_input_mouse, press_input_mouse_button, release_input_mouse_button, click_input_mouse, scroll_input_mouse, drag_input_mouse.",
-              "Input",
-              {"input", "mouse", "move", "press", "release", "click",
+          ToolSpec::builder()
+              .name("input_mouse")
+              .desc("Inject mouse input into the editor process, actions: move (motion event at position with optional relative delta), press and release (button state at position; many editor controls act on the press itself, so pair press and release), click (complete sequence in one call: optional warp, motion, press, release and a second pair when double_click is true), scroll (wheel detents at position; direction up/down/left/right, amount 1-10) and drag (optional warp to from, motion, press, steps interpolated motions and release at to; steps 1-64). Positions are pixels relative to the client area of the focused window, not desktop or viewport coordinates; click, scroll and drag also accept observe=true to append a fresh editor viewport capture (the canonical tool carries the observe and capture-image flags, and may settle on the next frame). A running game is a separate process and will not receive these events. Results are {result:{ok:true}} for click/scroll/drag and {result:'ok'} for move/press/release. Deprecated aliases: move_input_mouse, press_input_mouse_button, release_input_mouse_button, click_input_mouse, scroll_input_mouse, drag_input_mouse.")
+              .category("Input")
+              .tags({"input", "mouse", "move", "press", "release", "click",
                "scroll", "drag", "move_input_mouse",
                "press_input_mouse_button", "release_input_mouse_button",
-               "click_input_mouse", "scroll_input_mouse", "drag_input_mouse"},
-              SideEffect::ModifiesWindow,
-              tool_flags::kMutating | tool_flags::kObserve |
-                  tool_flags::kCaptureImage,
-              kInputMouseParams,
-              input_click_ops::handle_input_mouse},
+               "click_input_mouse", "scroll_input_mouse", "drag_input_mouse"})
+              .side_effect(SideEffect::ModifiesWindow)
+              .flags(tool_flags::kObserve |
+                  tool_flags::kCaptureImage)
+              .params(kInputMouseParams)
+              .handler(input_click_ops::handle_input_mouse)
+              .build(),
           {"move", "press", "release", "click", "scroll", "drag"},
           {"{\"action\":\"move\",\"position\":{\"x\":200,\"y\":120}}",
            "{\"action\":\"press\",\"button\":\"left\",\"position\":{\"x\":200,\"y\":120}}",
@@ -242,16 +247,17 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       input_action_spec(
-          ToolSpec{
-              "input_text",
-              "Write text into the control that currently has keyboard focus in the editor process by pushing the whole string as one text-input event, not by simulating individual key presses, actions: type (text is required and may contain any UTF-8 text; submit=true appends an Enter key press and release; observe=true appends a fresh editor viewport capture). Focus the target first with input_mouse action='click' or click_editor_element; typing while a dock has no focus does nothing. A running game is a separate process and will not receive this input. Returns {result:{ok:true, length}}. Deprecated alias: type_input_text.",
-              "Input",
-              {"input", "text", "type", "type_input_text"},
-              SideEffect::ModifiesWindow,
-              tool_flags::kMutating | tool_flags::kObserve |
-                  tool_flags::kCaptureImage,
-              kInputTextParams,
-              input_click_ops::handle_input_text},
+          ToolSpec::builder()
+              .name("input_text")
+              .desc("Write text into the control that currently has keyboard focus in the editor process by pushing the whole string as one text-input event, not by simulating individual key presses, actions: type (text is required and may contain any UTF-8 text; submit=true appends an Enter key press and release; observe=true appends a fresh editor viewport capture). Focus the target first with input_mouse action='click' or click_editor_element; typing while a dock has no focus does nothing. A running game is a separate process and will not receive this input. Returns {result:{ok:true, length}}. Deprecated alias: type_input_text.")
+              .category("Input")
+              .tags({"input", "text", "type", "type_input_text"})
+              .side_effect(SideEffect::ModifiesWindow)
+              .flags(tool_flags::kObserve |
+                  tool_flags::kCaptureImage)
+              .params(kInputTextParams)
+              .handler(input_click_ops::handle_input_text)
+              .build(),
           {"type"},
           {"{\"action\":\"type\",\"text\":\"Player\",\"submit\":true}"}),
       {
@@ -259,17 +265,18 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       input_action_spec(
-          ToolSpec{
-              "input_gamepad",
-              "Control gamepad vibration on a device connected to the editor process, actions: start_vibration (device defaults to 0; weak and strong set the two motor magnitudes 0.0-1.0 and default to 0.5; duration is in seconds, 0 vibrates indefinitely) and stop_vibration (device defaults to 0). A running game is a separate process and is not affected. Returns 'result' set to 'ok'. Deprecated aliases: start_input_gamepad_vibration, stop_input_gamepad_vibration.",
-              "Input",
-              {"input", "gamepad", "vibration",
+          ToolSpec::builder()
+              .name("input_gamepad")
+              .desc("Control gamepad vibration on a device connected to the editor process, actions: start_vibration (device defaults to 0; weak and strong set the two motor magnitudes 0.0-1.0 and default to 0.5; duration is in seconds, 0 vibrates indefinitely) and stop_vibration (device defaults to 0). A running game is a separate process and is not affected. Returns 'result' set to 'ok'. Deprecated aliases: start_input_gamepad_vibration, stop_input_gamepad_vibration.")
+              .category("Input")
+              .tags({"input", "gamepad", "vibration",
                "start_input_gamepad_vibration",
-               "stop_input_gamepad_vibration"},
-              SideEffect::ModifiesWindow,
-              tool_flags::kMutating,
-              kInputGamepadParams,
-              input_ops::handle_input_gamepad},
+               "stop_input_gamepad_vibration"})
+              .side_effect(SideEffect::ModifiesWindow)
+              .flags(tool_flags::kNone)
+              .params(kInputGamepadParams)
+              .handler(input_ops::handle_input_gamepad)
+              .build(),
           {"start_vibration", "stop_vibration"},
           {"{\"action\":\"start_vibration\",\"device\":0,\"weak\":0.5,\"strong\":0.5,\"duration\":1.0}",
            "{\"action\":\"stop_vibration\",\"device\":0}"}),

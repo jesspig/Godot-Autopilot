@@ -3,9 +3,8 @@
 #include "core/observability/log_system.hpp"
 #include "plugin_config.hpp"
 #include <version.hpp>
-#include "tools/base/register_all.hpp"
-#include "tools/base/dispatch.hpp"
-#include "tools/base/tool_catalog.hpp"
+#include "core/control/tool_interfaces.hpp"
+#include "util/tool_outcome.hpp"
 #include "util/bm25_index.hpp"
 #include "core/observability/monitor.hpp"
 #include <cstdlib>
@@ -73,45 +72,23 @@ int64_t now_epoch_ms() {
       .count();
 }
 
-void populate_gcp_catalog(const ToolCatalog &source,
-                          gda::control::CatalogService &destination) {
-  const std::shared_ptr<ToolRegistry> registry = get_active_registry();
-  const std::vector<std::string> aliases = source.alias_names();
-  for (const ToolInfo &info : source.get_all_tools()) {
-    SideEffect effect = SideEffect::None;
-    if (registry != nullptr) {
-      const std::shared_ptr<ToolBase> target = registry->find_any(info.name);
-      if (target != nullptr) {
-        effect = side_effect_of(*target);
-      }
-    }
-    gda::control::CatalogEntry entry;
-    entry.name = info.name;
-    entry.description = info.description;
-    entry.category = info.category;
-    entry.tags = info.tags;
-    for (const std::string &alias : aliases) {
-      std::optional<ToolAlias> resolved;
-      if (registry != nullptr) {
-        resolved = registry->resolve_alias(alias);
-      }
-      if (resolved.has_value() && resolved->canonical == info.name) {
-        entry.aliases.push_back(alias);
-      }
-    }
-    entry.mutating = info.mutating;
-    entry.high_risk = confirmation::required_for(effect);
-    destination.add(entry);
+void populate_gcp_catalog(gda::control::CatalogService &destination,
+                          const std::shared_ptr<gda::control::ToolRuntime> &runtime) {
+  if (!runtime) {
+    return;
   }
+  destination.replace(runtime->catalog_entries());
 }
 
 class GcpInvocationSink final : public gda::control::InvocationSink {
 public:
-  GcpInvocationSink(IpcWaiterSet *waiters, CommandQueue *queue,
+  GcpInvocationSink(std::shared_ptr<gda::control::ToolRuntime> runtime,
+                    IpcWaiterSet *waiters, CommandQueue *queue,
                     gda::control::JobService *jobs,
                     std::function<void()> release_in_flight,
                     std::string instance_id)
-      : waiters_(waiters),
+      : runtime_(std::move(runtime)),
+        waiters_(waiters),
         queue_(queue),
         jobs_(jobs),
         release_in_flight_(std::move(release_in_flight)),
@@ -126,9 +103,8 @@ public:
       result.error_message = "GCP dispatch sink unavailable";
       return result;
     }
-    const std::shared_ptr<ToolRegistry> registry = get_active_registry();
-    const std::map<std::string, std::string> declared_types =
-        godot_autopilot::control::gcp_declared_param_types(registry.get(),
+    std::map<std::string, std::string> declared_types =
+        godot_autopilot::control::gcp_declared_param_types(runtime_.get(),
                                                            request.tool);
     const godot_autopilot::control::GcpArgumentBuildResult assembled =
         godot_autopilot::control::build_gcp_tool_arguments(request.params,
@@ -190,19 +166,13 @@ public:
     try {
       spawned = waiters_->spawn(
           [tool, arguments, traceparent, deadline_ms, queue = queue_,
-           jobs = jobs_, task_id, instance_id, generation, release_once](
+           jobs = jobs_, runtime = runtime_, task_id, instance_id, generation, release_once](
               const auto &cancelled) {
             (void)traceparent;
             (void)deadline_ms;
             JsonValue payload(JsonValue::object_tag);
             try {
-              payload = godot_autopilot::dispatch::call_handler(
-                  tool, arguments,
-                  godot_autopilot::dispatch::capture_depth_context());
-              if (godot_autopilot::dispatch::has_deferred_marker(payload)) {
-                payload = godot_autopilot::dispatch::resolve_deferred_wait(
-                    tool, std::move(payload));
-              }
+              payload = runtime->invoke(tool, arguments);
             } catch (const std::exception &error) {
               payload = JsonValue(JsonValue::object_tag);
               payload["error"] = JsonValue(std::string(error.what()));
@@ -216,14 +186,20 @@ public:
               release_once();
               return;
             }
+            const godot_autopilot::util::ToolOutcome outcome =
+                godot_autopilot::util::ToolOutcome::from_json(payload);
             gda::control::InvocationResult final;
-            if (godot_autopilot::tool_result_is_error(payload)) {
+            if (!outcome.ok) {
               final.status = gda::gcp::Status::error;
-              final.error = gda::gcp::ErrorCode::result_unknown;
-              final.error_message = payload.Dump();
+              const gda::gcp::ErrorCode mapped = gda::gcp::error_from_numeric(
+                  godot_autopilot::util::to_gcp(outcome.code));
+              final.error = mapped == gda::gcp::ErrorCode::none
+                                ? gda::gcp::ErrorCode::result_unknown
+                                : mapped;
+              final.error_message = outcome.to_json().Dump();
             } else {
               final.status = gda::gcp::Status::ok;
-              final.payload = payload.Dump();
+              final.payload = outcome.to_json().Dump();
             }
             final.task_id = task_id;
             queue->submit([jobs, task_id, instance_id, generation,
@@ -258,6 +234,7 @@ public:
   }
 
 private:
+  std::shared_ptr<gda::control::ToolRuntime> runtime_;
   IpcWaiterSet *waiters_;
   CommandQueue *queue_;
   gda::control::JobService *jobs_;
@@ -296,10 +273,7 @@ std::string ServerContext::resolve_host() {
   return "127.0.0.1";
 }
 
-ServerContext::ServerContext(CommandQueue &queue)
-    : queue_(queue),
-      catalog_(std::make_unique<ToolCatalog>()),
-      bm25_index_(std::make_unique<Bm25Index>()) {
+ServerContext::ServerContext(CommandQueue &queue) : queue_(queue) {
   const int explicit_port = resolve_explicit_port();
   const int preferred_port =
       explicit_port > 0 ? 0 : resolve_preferred_port();
@@ -446,9 +420,11 @@ bool ServerContext::start() {
     gcp_instance_id_ =
         "gda-gcp-" + std::to_string(util::api_host_process_id());
     gcp_control_ = std::make_unique<gda::control::ControlService>();
-    populate_gcp_catalog(*catalog_, gcp_control_->catalog());
+    if (tool_runtime_) {
+      populate_gcp_catalog(gcp_control_->catalog(), tool_runtime_);
+    }
     gcp_sink_ = std::make_unique<GcpInvocationSink>(
-        &ipc_waiters_, &queue_, &gcp_control_->jobs(),
+        tool_runtime_, &ipc_waiters_, &queue_, &gcp_control_->jobs(),
         []() {
           ipc_transport::ipc_transport_instance().release_in_flight();
         },
@@ -535,7 +511,9 @@ bool ServerContext::start() {
         });
 
     register_tools();
-    populate_gcp_catalog(*catalog_, gcp_control_->catalog());
+    if (tool_runtime_) {
+      populate_gcp_catalog(gcp_control_->catalog(), tool_runtime_);
+    }
 
     if (!InstanceGuard::multi_instance_allowed()) {
       cleanup_stale_instance_records();
@@ -602,8 +580,9 @@ void ServerContext::rollback_start() {
   gcp_dispatcher_.reset();
   gcp_sink_.reset();
   gcp_control_.reset();
-  dispatch::clear_handlers();
-  clear_active_registry();
+  if (tool_runtime_) {
+    tool_runtime_->clear();
+  }
   remove_instance_record();
   ipc_token_.clear();
 }
@@ -678,8 +657,9 @@ void ServerContext::stop() {
   gcp_dispatcher_.reset();
   gcp_sink_.reset();
   gcp_control_.reset();
-  dispatch::clear_handlers();
-  clear_active_registry();
+  if (tool_runtime_) {
+    tool_runtime_->clear();
+  }
   remove_instance_record();
   ipc_token_.clear();
   LogSystem::instance().log(LogLevel::Info, LogCategory::Transport,
@@ -695,13 +675,18 @@ const std::string &ServerContext::get_host() const { return host_; }
 
 bool ServerContext::is_running() const { return running_; }
 
+void ServerContext::set_tool_runtime(
+    std::shared_ptr<gda::control::ToolRuntime> runtime) {
+  tool_runtime_ = std::move(runtime);
+}
+
 void ServerContext::register_tools() {
-  const ToolSurface surface = resolve_tool_surface();
-  install_tool_handlers(queue_, *catalog_, *bm25_index_, port_, surface);
-  monitor::lifecycle(
-      "tool_surface",
-      monitor::build_attrs(
-          {{"surface", surface == ToolSurface::Full ? "full" : "meta"}}));
+  if (tool_runtime_) {
+    tool_runtime_->install(queue_, port_);
+    monitor::lifecycle(
+        "tool_surface",
+        monitor::build_attrs({{"surface", tool_runtime_->surface_label()}}));
+  }
 }
 
 } // namespace godot_autopilot

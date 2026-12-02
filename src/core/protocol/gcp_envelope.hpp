@@ -60,13 +60,6 @@ struct TraceContext {
   std::string traceparent;
 };
 
-struct Challenge {
-  std::int64_t ttl_ms = 0;
-  std::int64_t issued_at_ms = 0;
-  std::string param_digest;
-  std::string nonce;
-};
-
 struct GcpEnvelope {
   int v = kEnvelopeVersion;
   Kind kind = Kind::request;
@@ -80,7 +73,6 @@ struct GcpEnvelope {
   Status status = Status::pending;
   ErrorCode error = ErrorCode::none;
   std::string error_message;
-  Challenge confirmation;
   std::uint64_t seq = 0;
   std::string event_type;
   std::optional<std::string> task_id;
@@ -127,12 +119,6 @@ bool has_feature(const CapabilitySet &set, const std::string &feature);
 
 const std::string *find_param(const Params &params, const std::string &key);
 std::string param_digest(const Params &params);
-Challenge make_challenge(const Params &params, std::int64_t ttl_ms,
-                         std::int64_t issued_at_ms, const std::string &nonce);
-bool challenge_fresh(const Challenge &challenge, std::int64_t now_ms);
-bool challenge_matches(const Challenge &challenge, const Params &params,
-                       const std::string &nonce);
-
 bool is_terminal_status(Status status);
 bool is_terminal_task(TaskState state);
 bool can_transition(TaskState from, TaskState to);

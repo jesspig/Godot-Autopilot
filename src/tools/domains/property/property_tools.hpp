@@ -8,6 +8,7 @@
 
 #include "tools/domains/property/property_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace property_tools {
@@ -99,48 +100,77 @@ inline ToolSpec make_set_node_transform_spec();
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(6);
-  v.push_back(make_spec_tool(ToolSpec{
-      "property_get",
-      "Read a single property value from a scene node. Requires 'path' and 'property'; errors with candidate suggestions when the node or property does not exist (use property_get_list to see valid names). Returns the exact serialized value — unlike get_scene_tree's include_properties summary, which returns up to 20 filtered properties in one snapshot. Optional 'properties' (array of 1-32 non-empty names, mutually exclusive with 'property') reads many properties in one round trip and returns {name: value} plus 'missing' for absent names instead of failing the batch. Properties starting with 'metadata/' read node metadata via has_meta/get_meta and report absent keys in 'missing' (single reads report 'meta not found').",
-      "Properties", {"property", "get"}, SideEffect::None, tool_flags::kNone,
-      kPropertyGetParams, property_ops::handle_get}));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "property_set",
-      "Set properties on a scene node. Color values must be objects {r, g, b, a} with 0-1 components (a optional), e.g. {\"r\":1.0,\"g\":0.5,\"b\":0.5,\"a\":1.0}, not [r,g,b,a] arrays. Single form requires 'path', 'property' and 'value'; batch form passes 'properties' as an object map instead (mutually exclusive, max 32, object-typed entries first then the rest, mirroring create_scene_node). Batch form accepts optional 'atomic' to select all-or-nothing rollback versus best-effort partial success. Property names accept dot paths (a.b.c) into sub-resources with full-path errors and candidates. Omit 'type_hint' to infer the Variant type from metadata (single form only). Resource values resolve via {\"path\": \"res://...\"}; object-typed properties accept inline {\"type\": \"RectangleShape2D\", \"properties\": {...}} (nesting limit 4, echoed in 'inline_resources'). Dictionary properties take JSON objects; SpriteFrames 'animations' accepts an engine array or a dict mapping names to {frames, speed, loop} assembled into the engine array form. memory:// rejected on nodes. Returns 'ok' with undo info and editor undo registration (undoable:false for object values). Script global-class typed arrays validate each element by script identity and build script-typed arrays (failures carry 'element_script_loaded'). Properties starting with 'metadata/' address node metadata: keys must be non-empty without spaces, :, (), [], / or .., values are stored directly from JSON without type checks via set_meta with editor undo (set_meta/remove_meta) and echo 'meta_old'/'meta_new'.",
-      "Properties", {"property", "set"}, SideEffect::WritesScene, tool_flags::kNone | tool_flags::kSceneTarget | tool_flags::kUndoable,
-      kPropertySetParams, property_ops::handle_set},
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("property_get")
+      .desc("Read a single property value from a scene node. Requires 'path' and 'property'; errors with candidate suggestions when the node or property does not exist (use property_get_list to see valid names). Returns the exact serialized value — unlike get_scene_tree's include_properties summary, which returns up to 20 filtered properties in one snapshot. Optional 'properties' (array of 1-32 non-empty names, mutually exclusive with 'property') reads many properties in one round trip and returns {name: value} plus 'missing' for absent names instead of failing the batch. Properties starting with 'metadata/' read node metadata via has_meta/get_meta and report absent keys in 'missing' (single reads report 'meta not found').")
+      .category("Properties")
+      .tags({"property", "get"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kPropertyGetParams)
+      .handler(property_ops::handle_get)
+      .build()));
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("property_set")
+      .desc("Set properties on a scene node. Color values must be objects {r, g, b, a} with 0-1 components (a optional), e.g. {\"r\":1.0,\"g\":0.5,\"b\":0.5,\"a\":1.0}, not [r,g,b,a] arrays. Single form requires 'path', 'property' and 'value'; batch form passes 'properties' as an object map instead (mutually exclusive, max 32, object-typed entries first then the rest, mirroring create_scene_node). Batch form accepts optional 'atomic' to select all-or-nothing rollback versus best-effort partial success. Property names accept dot paths (a.b.c) into sub-resources with full-path errors and candidates. Omit 'type_hint' to infer the Variant type from metadata (single form only). Resource values resolve via {\"path\": \"res://...\"}; object-typed properties accept inline {\"type\": \"RectangleShape2D\", \"properties\": {...}} (nesting limit 4, echoed in 'inline_resources'). Dictionary properties take JSON objects; SpriteFrames 'animations' accepts an engine array or a dict mapping names to {frames, speed, loop} assembled into the engine array form. memory:// rejected on nodes. Returns 'ok' with undo info and editor undo registration (undoable:false for object values). Script global-class typed arrays validate each element by script identity and build script-typed arrays (failures carry 'element_script_loaded'). Properties starting with 'metadata/' address node metadata: keys must be non-empty without spaces, :, (), [], / or .., values are stored directly from JSON without type checks via set_meta with editor undo (set_meta/remove_meta) and echo 'meta_old'/'meta_new'.")
+      .category("Properties")
+      .tags({"property", "set"})
+      .side_effect(SideEffect::WritesScene)
+      .flags(tool_flags::kNone | tool_flags::kSceneTarget)
+      .params(kPropertySetParams)
+      .handler(property_ops::handle_set)
+      .build(),
       {
           ToolAlias{
               "set_properties_batch", "property_set",
-              set_properties_batch_args, {}, "0.4.0", "0.6.0",
+              set_properties_batch_args, {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion,
               validate_set_properties_batch},
       })));
-  v.push_back(make_spec_tool(ToolSpec{
-      "property_get_list",
-      "List every property of a scene node with its metadata. Requires 'path'; returns an array of entries with name, type (Variant type name and id), hint (property hint name), hint_string, usage flags and class_name. Use it to discover valid property names and enum ordering before property_get or property_set.",
-      "Properties", {"property", "list"}, SideEffect::None, tool_flags::kNone,
-      kPropertyGetListParams, property_ops::handle_get_list}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "signal_connect",
-      "Connect a signal on 'source_path' to a method on 'target_path'; requires 'source_path', 'signal', 'target_path', 'method'. 'persist' (default true) uses CONNECT_PERSIST, saving the connection with the scene and making every instantiation inherit it; set false for a runtime-only connection that is not saved. Returns 'connected', or 'already_connected' when the pair already exists (use signal_disconnect to remove it), plus 'persisted' and a note.",
-      "Properties", {"signal", "connect"}, SideEffect::WritesScene, tool_flags::kNone,
-      kSignalConnectParams, property_ops::handle_signal_connect}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "signal_disconnect",
-      "Remove a signal connection previously created by signal_connect. Requires the same four parameters: 'source_path', 'signal', 'target_path', 'method'. Returns 'disconnected', or 'not_connected' when the signal+callable pair does not exist (idempotent — repeated calls are safe). Persistent connections removed here stop being saved with the scene.",
-      "Properties", {"signal", "disconnect"}, SideEffect::WritesScene, tool_flags::kNone,
-      kSignalDisconnectParams, property_ops::handle_signal_disconnect}));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("property_get_list")
+      .desc("List every property of a scene node with its metadata. Requires 'path'; returns an array of entries with name, type (Variant type name and id), hint (property hint name), hint_string, usage flags and class_name. Use it to discover valid property names and enum ordering before property_get or property_set.")
+      .category("Properties")
+      .tags({"property", "list"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kPropertyGetListParams)
+      .handler(property_ops::handle_get_list)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("signal_connect")
+      .desc("Connect a signal on 'source_path' to a method on 'target_path'; requires 'source_path', 'signal', 'target_path', 'method'. 'persist' (default true) uses CONNECT_PERSIST, saving the connection with the scene and making every instantiation inherit it; set false for a runtime-only connection that is not saved. Returns 'connected', or 'already_connected' when the pair already exists (use signal_disconnect to remove it), plus 'persisted' and a note.")
+      .category("Properties")
+      .tags({"signal", "connect"})
+      .side_effect(SideEffect::WritesScene)
+      .flags(tool_flags::kNone)
+      .params(kSignalConnectParams)
+      .handler(property_ops::handle_signal_connect)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("signal_disconnect")
+      .desc("Remove a signal connection previously created by signal_connect. Requires the same four parameters: 'source_path', 'signal', 'target_path', 'method'. Returns 'disconnected', or 'not_connected' when the signal+callable pair does not exist (idempotent — repeated calls are safe). Persistent connections removed here stop being saved with the scene.")
+      .category("Properties")
+      .tags({"signal", "disconnect"})
+      .side_effect(SideEffect::WritesScene)
+      .flags(tool_flags::kNone)
+      .params(kSignalDisconnectParams)
+      .handler(property_ops::handle_signal_disconnect)
+      .build()));
   v.push_back(make_spec_tool(make_set_node_transform_spec()));
   return v;
 }
 
 inline ToolSpec make_set_node_transform_spec() {
-  return ToolSpec{
-      "set_node_transform",
-      "Set the transform of a scene node in a single undo step. Requires 'path' plus at least one of 'position', 'rotation', 'scale'. 2D nodes (Node2D, Control) take position as {x, y}, rotation as a radians number (or {radians: n}) and scale as {x, y}; Node3D takes position as {x, y, z}, rotation as euler angles {x, y, z} in radians and scale as {x, y, z}. Rotation is always radians: a 'degrees' field is rejected with the conversion formula. 'space' selects 'local' (default, values written directly) or 'global' (values interpreted in world space and converted to local via the parent global transform). Values flow through the same strict conversion and readback chain as set_properties_batch with one shared editor undo action. Returns applied_properties, space, failed (empty on success), property_warnings only when the engine adjusted a value, undo entries plus scene_path and scene_unsaved.",
-      "Properties", {"property", "transform"}, SideEffect::WritesScene,
-      tool_flags::kMutating | tool_flags::kSceneTarget | tool_flags::kUndoable,
-      kSetNodeTransformParams, property_ops::handle_set_transform};
+  return ToolSpec::builder()
+      .name("set_node_transform")
+      .desc("Set the transform of a scene node in a single undo step. Requires 'path' plus at least one of 'position', 'rotation', 'scale'. 2D nodes (Node2D, Control) take position as {x, y}, rotation as a radians number (or {radians: n}) and scale as {x, y}; Node3D takes position as {x, y, z}, rotation as euler angles {x, y, z} in radians and scale as {x, y, z}. Rotation is always radians: a 'degrees' field is rejected with the conversion formula. 'space' selects 'local' (default, values written directly) or 'global' (values interpreted in world space and converted to local via the parent global transform). Values flow through the same strict conversion and readback chain as set_properties_batch with one shared editor undo action. Returns applied_properties, space, failed (empty on success), property_warnings only when the engine adjusted a value, undo entries plus scene_path and scene_unsaved.")
+      .category("Properties")
+      .tags({"property", "transform"})
+      .side_effect(SideEffect::WritesScene)
+      .flags(tool_flags::kSceneTarget)
+      .params(kSetNodeTransformParams)
+      .handler(property_ops::handle_set_transform)
+      .build();
 }
 
 } // namespace property_tools

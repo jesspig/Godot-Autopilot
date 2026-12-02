@@ -9,6 +9,7 @@
 
 #include "tools/domains/nav/nav_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace nav_tools {
@@ -196,132 +197,200 @@ inline godot_autopilot::util::JsonValue nav_query_path_alias_project(
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(15);
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_nav_2d_map",
-      "Create a 2D navigation map on NavigationServer2D. Optional 'active' (default false) marks the map for pathfinding use. Returns the map RID as 'rid' — keep it and pass it to create_nav_2d_region and nav_query mode=path_query (deprecated alias get_nav_2d_map_path). RIDs exist only in the running process; they are never persisted to scene files.",
-      "Navigation", {"nav", "2d", "map", "create"}, SideEffect::None, tool_flags::kNone,
-      kCreateNav2dMapParams, nav_ops::handle_2d_map_create}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_nav_2d_region",
-      "Create a 2D navigation region attached to a map created by create_nav_2d_map. Requires 'map_rid'; optional 'enabled' (default true) and 'navigation_layers' bitmask (default 1). Returns the region RID as 'rid'. Regions define the walkable area — a map with no region yields an empty path.",
-      "Navigation", {"nav", "2d", "region", "create"}, SideEffect::None, tool_flags::kNone,
-      kCreateNav2dRegionParams, nav_ops::handle_2d_region_create}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_nav_2d_agent",
-      "Create a 2D navigation agent on a map for avoidance-based movement. Requires 'map_rid' and 'position' ({x,y}); optional 'radius', 'max_speed' and 'avoidance_enabled' (default false). Returns the agent RID as 'rid'. Drive it each frame with set_nav_2d_agent_velocity; avoidance only steers while avoidance_enabled is true.",
-      "Navigation", {"nav", "2d", "agent", "create"}, SideEffect::None, tool_flags::kNone,
-      kCreateNav2dAgentParams, nav_ops::handle_2d_agent_create}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "set_nav_2d_agent_velocity",
-      "Set the desired velocity of a 2D navigation agent created by create_nav_2d_agent. Requires 'agent_rid' and 'velocity' ({x,y}). Call this every frame to drive avoidance — the agent adjusts the velocity around obstacles before it is used for movement. Returns true.",
-      "Navigation", {"nav", "2d", "agent", "target"}, SideEffect::None, tool_flags::kNone,
-      kSetNav2dAgentVelocityParams, nav_ops::handle_2d_agent_set_target}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_nav_3d_map",
-      "Create a 3D navigation map on NavigationServer3D. Optional 'active' (default false), 'cell_size' (meters), 'cell_height' (meters) and 'up' ({x,y,z} direction, default Vector3.UP). Returns the map RID as 'rid' — pass it to create_nav_3d_region and nav_query mode=path_query (deprecated alias get_nav_3d_map_path). RIDs exist only in the running process; they are never persisted to scene files.",
-      "Navigation", {"nav", "3d", "map", "create"}, SideEffect::None, tool_flags::kNone,
-      kCreateNav3dMapParams, nav_ops::handle_3d_map_create}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "set_nav_3d_map_cell_size",
-      "Set the cell size (in meters) of a 3D navigation map created by create_nav_3d_map. Requires 'map_rid' and 'cell_size'. The cell size controls the granularity of the pathfinding grid; smaller values increase precision. Match it with the cell_size baked into region NavigationMeshes. Returns true on success.",
-      "Navigation", {"nav", "3d", "map", "cell"}, SideEffect::None, tool_flags::kNone,
-      kSetNav3dMapCellSizeParams, nav_ops::handle_3d_map_set_cell_size}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_nav_3d_region",
-      "Create a 3D navigation region attached to a map created by create_nav_3d_map. Requires 'map_rid'; optional 'enabled' (default true) and 'navigation_layers' bitmask (default 1). Returns the region RID as 'rid'. Assign a navigation mesh with set_nav_3d_region_navigation_mesh before querying paths. A disabled region is ignored by pathfinding.",
-      "Navigation", {"nav", "3d", "region", "create"}, SideEffect::None, tool_flags::kNone,
-      kCreateNav3dRegionParams, nav_ops::handle_3d_region_create}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "set_nav_3d_region_navigation_mesh",
-      "Assign a NavigationMesh resource to a 3D navigation region (created by create_nav_3d_region) so the map can build paths over it. Requires 'region_rid' and 'mesh_path' — a res:// path to a NavigationMesh (.tres or .obj). Errors if loading fails or the resource is not a NavigationMesh. Returns true.",
-      "Navigation", {"nav", "3d", "region", "navmesh"}, SideEffect::None, tool_flags::kNone,
-      kSetNav3dRegionNavigationMeshParams, nav_ops::handle_3d_region_set_nav_mesh}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_nav_3d_agent",
-      "Create a 3D navigation agent on a map for avoidance-based movement. Requires 'map_rid' and 'position' ({x,y,z}); optional 'radius', 'height', 'max_speed' and 'use_3d_avoidance' (default false). Returns the agent RID as 'rid'. Feed it a desired velocity each frame with set_nav_3d_agent_velocity. Read its state back with nav_query mode=agent_state (deprecated alias get_nav_3d_agent_state).",
-      "Navigation", {"nav", "3d", "agent", "create"}, SideEffect::None, tool_flags::kNone,
-      kCreateNav3dAgentParams, nav_ops::handle_3d_agent_create}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "set_nav_3d_agent_velocity",
-      "Set the desired velocity of a 3D navigation agent created by create_nav_3d_agent. Requires 'agent_rid' and 'velocity' ({x,y,z}). Call every frame: the agent computes an avoidance-adjusted velocity around obstacles (from create_nav_3d_obstacle) when avoidance is enabled. The stored value is readable via nav_query mode=agent_state. Returns true.",
-      "Navigation", {"nav", "3d", "agent", "velocity"}, SideEffect::None, tool_flags::kNone,
-      kSetNav3dAgentVelocityParams, nav_ops::handle_3d_agent_set_velocity}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_nav_3d_obstacle",
-      "Create a 3D navigation obstacle on a map so avoidance agents steer around it. Requires 'map_rid' and 'position' ({x,y,z}); optional 'radius' and 'height' (meters). Returns the obstacle RID as 'rid'. Obstacles only affect agents with avoidance enabled; the RID stays valid until the process exits.",
-      "Navigation", {"nav", "3d", "obstacle", "create"}, SideEffect::None, tool_flags::kNone,
-      kCreateNav3dObstacleParams, nav_ops::handle_3d_obstacle_create}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "nav_query",
-      "Query a 2D or 3D navigation map in one mode-based tool. 'dimension' (required) selects NavigationServer2D (2) or NavigationServer3D (3); 'map_rid' comes from create_nav_2d_map/create_nav_3d_map. mode='path_query' runs NavigationServer.query_path with NavigationPathQueryParameters/Result: 'origin' and 'destination' are {x,y} or {x,y,z}, optional 'metadata' (default false) adds path_types, path_rids and path_owner_ids, 'navigation_layers' (default 1) filters region layers, 'excluded_regions' is an array of region RID integers, 'simplify' (default true) and 'simplify_epsilon' tune simplification, and 'path_postprocessing' selects corridorfunnel|edgecentered|none; the result carries 'path' and 'path_length'. mode='closest_point' returns the map point closest to 'point'; 'closest_point_normal' (dimension=3 only) returns its normal; 'closest_point_owner' returns owner_rid and valid. mode='closest_point_to_segment' (dimension=3 only) returns the point closest to the 'start'/'end' segment, with optional 'use_collision'. mode='regions', 'agents' and 'links' return the RIDs registered on the map; mode='iteration' returns the map iteration id; mode='force_update' synchronously updates the map; mode='agent_state' returns the registered 'position' and 'velocity' of 'agent_rid'. Read-only except force_update, which only advances the map. Deprecated aliases: get_nav_2d_map_path (mode=path_query, dimension=2), get_nav_3d_map_path (mode=path_query, dimension=3), get_nav_3d_map_closest_point_to_segment (mode=closest_point_to_segment), get_nav_3d_agent_state (mode=agent_state).",
-      "Navigation", {"nav", "query", "path", "closest_point", "closest_point_normal",
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_nav_2d_map")
+      .desc("Create a 2D navigation map on NavigationServer2D. Optional 'active' (default false) marks the map for pathfinding use. Returns the map RID as 'rid' — keep it and pass it to create_nav_2d_region and nav_query mode=path_query (deprecated alias get_nav_2d_map_path). RIDs exist only in the running process; they are never persisted to scene files.")
+      .category("Navigation")
+      .tags({"nav", "2d", "map", "create"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kCreateNav2dMapParams)
+      .handler(nav_ops::handle_2d_map_create)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_nav_2d_region")
+      .desc("Create a 2D navigation region attached to a map created by create_nav_2d_map. Requires 'map_rid'; optional 'enabled' (default true) and 'navigation_layers' bitmask (default 1). Returns the region RID as 'rid'. Regions define the walkable area — a map with no region yields an empty path.")
+      .category("Navigation")
+      .tags({"nav", "2d", "region", "create"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kCreateNav2dRegionParams)
+      .handler(nav_ops::handle_2d_region_create)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_nav_2d_agent")
+      .desc("Create a 2D navigation agent on a map for avoidance-based movement. Requires 'map_rid' and 'position' ({x,y}); optional 'radius', 'max_speed' and 'avoidance_enabled' (default false). Returns the agent RID as 'rid'. Drive it each frame with set_nav_2d_agent_velocity; avoidance only steers while avoidance_enabled is true.")
+      .category("Navigation")
+      .tags({"nav", "2d", "agent", "create"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kCreateNav2dAgentParams)
+      .handler(nav_ops::handle_2d_agent_create)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("set_nav_2d_agent_velocity")
+      .desc("Set the desired velocity of a 2D navigation agent created by create_nav_2d_agent. Requires 'agent_rid' and 'velocity' ({x,y}). Call this every frame to drive avoidance — the agent adjusts the velocity around obstacles before it is used for movement. Returns true.")
+      .category("Navigation")
+      .tags({"nav", "2d", "agent", "target"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kSetNav2dAgentVelocityParams)
+      .handler(nav_ops::handle_2d_agent_set_target)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_nav_3d_map")
+      .desc("Create a 3D navigation map on NavigationServer3D. Optional 'active' (default false), 'cell_size' (meters), 'cell_height' (meters) and 'up' ({x,y,z} direction, default Vector3.UP). Returns the map RID as 'rid' — pass it to create_nav_3d_region and nav_query mode=path_query (deprecated alias get_nav_3d_map_path). RIDs exist only in the running process; they are never persisted to scene files.")
+      .category("Navigation")
+      .tags({"nav", "3d", "map", "create"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kCreateNav3dMapParams)
+      .handler(nav_ops::handle_3d_map_create)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("set_nav_3d_map_cell_size")
+      .desc("Set the cell size (in meters) of a 3D navigation map created by create_nav_3d_map. Requires 'map_rid' and 'cell_size'. The cell size controls the granularity of the pathfinding grid; smaller values increase precision. Match it with the cell_size baked into region NavigationMeshes. Returns true on success.")
+      .category("Navigation")
+      .tags({"nav", "3d", "map", "cell"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kSetNav3dMapCellSizeParams)
+      .handler(nav_ops::handle_3d_map_set_cell_size)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_nav_3d_region")
+      .desc("Create a 3D navigation region attached to a map created by create_nav_3d_map. Requires 'map_rid'; optional 'enabled' (default true) and 'navigation_layers' bitmask (default 1). Returns the region RID as 'rid'. Assign a navigation mesh with set_nav_3d_region_navigation_mesh before querying paths. A disabled region is ignored by pathfinding.")
+      .category("Navigation")
+      .tags({"nav", "3d", "region", "create"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kCreateNav3dRegionParams)
+      .handler(nav_ops::handle_3d_region_create)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("set_nav_3d_region_navigation_mesh")
+      .desc("Assign a NavigationMesh resource to a 3D navigation region (created by create_nav_3d_region) so the map can build paths over it. Requires 'region_rid' and 'mesh_path' — a res:// path to a NavigationMesh (.tres or .obj). Errors if loading fails or the resource is not a NavigationMesh. Returns true.")
+      .category("Navigation")
+      .tags({"nav", "3d", "region", "navmesh"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kSetNav3dRegionNavigationMeshParams)
+      .handler(nav_ops::handle_3d_region_set_nav_mesh)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_nav_3d_agent")
+      .desc("Create a 3D navigation agent on a map for avoidance-based movement. Requires 'map_rid' and 'position' ({x,y,z}); optional 'radius', 'height', 'max_speed' and 'use_3d_avoidance' (default false). Returns the agent RID as 'rid'. Feed it a desired velocity each frame with set_nav_3d_agent_velocity. Read its state back with nav_query mode=agent_state (deprecated alias get_nav_3d_agent_state).")
+      .category("Navigation")
+      .tags({"nav", "3d", "agent", "create"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kCreateNav3dAgentParams)
+      .handler(nav_ops::handle_3d_agent_create)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("set_nav_3d_agent_velocity")
+      .desc("Set the desired velocity of a 3D navigation agent created by create_nav_3d_agent. Requires 'agent_rid' and 'velocity' ({x,y,z}). Call every frame: the agent computes an avoidance-adjusted velocity around obstacles (from create_nav_3d_obstacle) when avoidance is enabled. The stored value is readable via nav_query mode=agent_state. Returns true.")
+      .category("Navigation")
+      .tags({"nav", "3d", "agent", "velocity"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kSetNav3dAgentVelocityParams)
+      .handler(nav_ops::handle_3d_agent_set_velocity)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_nav_3d_obstacle")
+      .desc("Create a 3D navigation obstacle on a map so avoidance agents steer around it. Requires 'map_rid' and 'position' ({x,y,z}); optional 'radius' and 'height' (meters). Returns the obstacle RID as 'rid'. Obstacles only affect agents with avoidance enabled; the RID stays valid until the process exits.")
+      .category("Navigation")
+      .tags({"nav", "3d", "obstacle", "create"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kCreateNav3dObstacleParams)
+      .handler(nav_ops::handle_3d_obstacle_create)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("nav_query")
+      .desc("Query a 2D or 3D navigation map in one mode-based tool. 'dimension' (required) selects NavigationServer2D (2) or NavigationServer3D (3); 'map_rid' comes from create_nav_2d_map/create_nav_3d_map. mode='path_query' runs NavigationServer.query_path with NavigationPathQueryParameters/Result: 'origin' and 'destination' are {x,y} or {x,y,z}, optional 'metadata' (default false) adds path_types, path_rids and path_owner_ids, 'navigation_layers' (default 1) filters region layers, 'excluded_regions' is an array of region RID integers, 'simplify' (default true) and 'simplify_epsilon' tune simplification, and 'path_postprocessing' selects corridorfunnel|edgecentered|none; the result carries 'path' and 'path_length'. mode='closest_point' returns the map point closest to 'point'; 'closest_point_normal' (dimension=3 only) returns its normal; 'closest_point_owner' returns owner_rid and valid. mode='closest_point_to_segment' (dimension=3 only) returns the point closest to the 'start'/'end' segment, with optional 'use_collision'. mode='regions', 'agents' and 'links' return the RIDs registered on the map; mode='iteration' returns the map iteration id; mode='force_update' synchronously updates the map; mode='agent_state' returns the registered 'position' and 'velocity' of 'agent_rid'. Read-only except force_update, which only advances the map. Deprecated aliases: get_nav_2d_map_path (mode=path_query, dimension=2), get_nav_3d_map_path (mode=path_query, dimension=3), get_nav_3d_map_closest_point_to_segment (mode=closest_point_to_segment), get_nav_3d_agent_state (mode=agent_state).")
+      .category("Navigation")
+      .tags({"nav", "query", "path", "closest_point", "closest_point_normal",
                      "closest_point_owner", "regions", "agents", "links",
                      "iteration", "force_update", "get_nav_2d_map_path",
                      "get_nav_3d_map_path",
                      "get_nav_3d_map_closest_point_to_segment",
-                     "get_nav_3d_agent_state"},
-      SideEffect::None, tool_flags::kNone,
-      kNavQueryParams, nav_ops::handle_nav_query,
-      nav_query_schema(
+                     "get_nav_3d_agent_state"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kNavQueryParams)
+      .handler(nav_ops::handle_nav_query)
+      .raw_schema(nav_query_schema(
           kNavQueryParams,
           {"path_query", "closest_point", "closest_point_normal",
            "closest_point_owner", "closest_point_to_segment", "regions",
            "agents", "links", "iteration", "force_update", "agent_state"},
-          "Query mode: path_query|closest_point|closest_point_normal|closest_point_owner|closest_point_to_segment|regions|agents|links|iteration|force_update|agent_state"),
-      {
+          "Query mode: path_query|closest_point|closest_point_normal|closest_point_owner|closest_point_to_segment|regions|agents|links|iteration|force_update|agent_state"))
+      .aliases({
           ToolAlias{"get_nav_2d_map_path", "nav_query",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return nav_query_path_alias_args(args, 2);
                     },
-                    nav_query_path_alias_project, "0.4.0", "0.6.0"},
+                    nav_query_path_alias_project, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"get_nav_3d_map_path", "nav_query",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return nav_query_path_alias_args(args, 3);
                     },
-                    nav_query_path_alias_project, "0.4.0", "0.6.0"},
+                    nav_query_path_alias_project, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"get_nav_3d_map_closest_point_to_segment", "nav_query",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return nav_query_alias_args(
                           args, "closest_point_to_segment", 3);
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"get_nav_3d_agent_state", "nav_query",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return nav_query_alias_args(args, "agent_state", 3);
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"mode\":\"path_query\",\"dimension\":3,\"map_rid\":1,\"origin\":{\"x\":0,\"y\":0,\"z\":0},\"destination\":{\"x\":10,\"y\":0,\"z\":5},\"simplify\":true}",
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"mode\":\"path_query\",\"dimension\":3,\"map_rid\":1,\"origin\":{\"x\":0,\"y\":0,\"z\":0},\"destination\":{\"x\":10,\"y\":0,\"z\":5},\"simplify\":true}",
        "{\"mode\":\"path_query\",\"dimension\":2,\"map_rid\":1,\"origin\":{\"x\":0,\"y\":0},\"destination\":{\"x\":10,\"y\":5},\"metadata\":true,\"excluded_regions\":[2]}",
        "{\"mode\":\"closest_point\",\"dimension\":2,\"map_rid\":1,\"point\":{\"x\":3,\"y\":4}}",
        "{\"mode\":\"regions\",\"dimension\":3,\"map_rid\":1}",
-       "{\"mode\":\"agent_state\",\"dimension\":3,\"agent_rid\":7}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "bake_navigation_mesh",
-      "Bake a NavigationMesh resource from the geometry under a scene node with NavigationMeshGenerator.bake(navigation_mesh, root_node). 'navmesh_path' is a required res:// path to a NavigationMesh resource; the loaded resource is baked in memory and is never saved by this tool (non-destructive). 'root_path' is the scene-relative node whose geometry is parsed (default: edited scene root). The call runs synchronously on the editor main thread and is flagged long-blocking; 'timeout_ms' (default 30000) is a post-bake budget — when the bake takes longer, the result is a structured_error with code bake_timeout carrying elapsed_ms, timeout_ms, vertices and polygons (the engine bake cannot be interrupted and the mesh is already updated). Returns navmesh_path, root_path, vertices, polygons, elapsed_ms and timeout_ms on success.",
-      "Navigation", {"nav", "bake", "navmesh", "navigation_mesh", "long_blocking"},
-      SideEffect::None, tool_flags::kLongBlocking,
-      kBakeNavigationMeshParams, nav_ops::handle_bake_navigation_mesh,
-      {}, {},
-      {"{\"navmesh_path\":\"res://navmesh/level.tres\",\"root_path\":\"Level\",\"timeout_ms\":60000}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "astar_path",
-      "Create and query in-memory AStar pathfinding structures in one action tool; nothing is saved to the scene. action='create' instantiates 'kind' (grid_2d = AStarGrid2D, 2d = AStar2D, 3d = AStar3D) and returns a 'handle' that keeps the object alive in a RefCounted registry; grid_2d create requires 'region' {x,y,width,height} or 'size' {x,y} plus optional 'cell_size', 'offset', 'diagonal_mode' and 'jumping_enabled'. action='free' releases a handle. grid_2d actions: 'set_region' and 'fill_solid_region' ('region', optional 'solid'), 'set_point_solid' ('point' {x,y}, optional 'solid'), 'get_id_path' and 'get_point_path' ('from'/'to' cell ids, optional 'allow_partial_path'). kind=2d/3d actions: 'add_point' ('id', 'position', optional 'weight_scale'), 'connect' and 'disconnect' ('from'/'to' integer point ids, optional 'bidirectional'), 'get_path' ('from'/'to', optional 'allow_partial_path'). Path actions return 'path' plus 'count'; create and add_point report the handle and point metadata. Handles live only in the running editor process.",
-      "Navigation", {"nav", "astar", "path", "grid", "pathfinding", "handle"},
-      SideEffect::None, tool_flags::kNone,
-      kAstarPathParams, nav_ops::handle_astar_path,
-      schema::build_action_schema(
+       "{\"mode\":\"agent_state\",\"dimension\":3,\"agent_rid\":7}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("bake_navigation_mesh")
+      .desc("Bake a NavigationMesh resource from the geometry under a scene node with NavigationMeshGenerator.bake(navigation_mesh, root_node). 'navmesh_path' is a required res:// path to a NavigationMesh resource; the loaded resource is baked in memory and is never saved by this tool (non-destructive). 'root_path' is the scene-relative node whose geometry is parsed (default: edited scene root). The call runs synchronously on the editor main thread and is flagged long-blocking; 'timeout_ms' (default 30000) is a post-bake budget — when the bake takes longer, the result is a structured_error with code bake_timeout carrying elapsed_ms, timeout_ms, vertices and polygons (the engine bake cannot be interrupted and the mesh is already updated). Returns navmesh_path, root_path, vertices, polygons, elapsed_ms and timeout_ms on success.")
+      .category("Navigation")
+      .tags({"nav", "bake", "navmesh", "navigation_mesh", "long_blocking"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kLongBlocking)
+      .params(kBakeNavigationMeshParams)
+      .handler(nav_ops::handle_bake_navigation_mesh)
+      .raw_schema({})
+      .aliases({})
+      .examples({"{\"navmesh_path\":\"res://navmesh/level.tres\",\"root_path\":\"Level\",\"timeout_ms\":60000}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("astar_path")
+      .desc("Create and query in-memory AStar pathfinding structures in one action tool; nothing is saved to the scene. action='create' instantiates 'kind' (grid_2d = AStarGrid2D, 2d = AStar2D, 3d = AStar3D) and returns a 'handle' that keeps the object alive in a RefCounted registry; grid_2d create requires 'region' {x,y,width,height} or 'size' {x,y} plus optional 'cell_size', 'offset', 'diagonal_mode' and 'jumping_enabled'. action='free' releases a handle. grid_2d actions: 'set_region' and 'fill_solid_region' ('region', optional 'solid'), 'set_point_solid' ('point' {x,y}, optional 'solid'), 'get_id_path' and 'get_point_path' ('from'/'to' cell ids, optional 'allow_partial_path'). kind=2d/3d actions: 'add_point' ('id', 'position', optional 'weight_scale'), 'connect' and 'disconnect' ('from'/'to' integer point ids, optional 'bidirectional'), 'get_path' ('from'/'to', optional 'allow_partial_path'). Path actions return 'path' plus 'count'; create and add_point report the handle and point metadata. Handles live only in the running editor process.")
+      .category("Navigation")
+      .tags({"nav", "astar", "path", "grid", "pathfinding", "handle"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kAstarPathParams)
+      .handler(nav_ops::handle_astar_path)
+      .raw_schema(schema::build_action_schema(
           kAstarPathActions, kAstarPathParams,
-          "AStar action: create|free|set_region|fill_solid_region|set_point_solid|get_id_path|get_point_path|add_point|connect|disconnect|get_path"),
-      {},
-      {"{\"action\":\"create\",\"kind\":\"grid_2d\",\"region\":{\"x\":0,\"y\":0,\"width\":16,\"height\":16},\"cell_size\":{\"x\":1,\"y\":1}}",
+          "AStar action: create|free|set_region|fill_solid_region|set_point_solid|get_id_path|get_point_path|add_point|connect|disconnect|get_path"))
+      .aliases({})
+      .examples({"{\"action\":\"create\",\"kind\":\"grid_2d\",\"region\":{\"x\":0,\"y\":0,\"width\":16,\"height\":16},\"cell_size\":{\"x\":1,\"y\":1}}",
        "{\"action\":\"fill_solid_region\",\"handle\":1,\"region\":{\"x\":4,\"y\":4,\"width\":2,\"height\":2}}",
        "{\"action\":\"get_id_path\",\"handle\":1,\"from\":{\"x\":0,\"y\":0},\"to\":{\"x\":15,\"y\":15}}",
        "{\"action\":\"create\",\"kind\":\"3d\"}",
        "{\"action\":\"add_point\",\"handle\":2,\"id\":1,\"position\":{\"x\":0,\"y\":0,\"z\":0}}",
        "{\"action\":\"connect\",\"handle\":2,\"from\":1,\"to\":2}",
        "{\"action\":\"get_path\",\"handle\":2,\"from\":1,\"to\":2}",
-       "{\"action\":\"free\",\"handle\":1}"}}));
+       "{\"action\":\"free\",\"handle\":1}"})
+      .build()));
   return v;
 }
 
