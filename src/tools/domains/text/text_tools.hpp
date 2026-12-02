@@ -8,6 +8,7 @@
 
 #include "tools/domains/text/text_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace text_tools {
@@ -67,107 +68,119 @@ inline godot_autopilot::util::JsonValue text_action_args(const godot_autopilot::
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(3);
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "font",
-      "Create and configure TextServer font objects in one tool. action selects the operation: 'create' returns a font RID id as result and must run first, every other action requires that id as font_rid; 'set_data' loads a font file (.ttf, .otf, .woff2) from data and assigns its bytes (action=system_path returns a path usable here); 'set_antialiasing' sets antialiasing 0=none, 1=gray, 2=grayscale, 3=subpixel (use 0 for pixel-art fonts); 'set_hinting' sets hinting 0=none, 1=light, 2=normal (apply after set_data); 'system_path' resolves a system-installed font to an absolute file path with optional weight (default 400), stretch (default 100) and italic. Returns the RID id, the resolved path, or 'ok' depending on the action. Example: {\"action\": \"create\"} then {\"action\": \"set_data\", \"font_rid\": 1, \"data\": \"res://fonts/ui.ttf\"}.",
-      "Text", {"text", "font", "rid", "antialiasing", "hinting"},
-      SideEffect::None, tool_flags::kNone,
-      kFontParams, text_ops::handle_font,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("font")
+      .desc("Create and configure TextServer font objects in one tool. action selects the operation: 'create' returns a font RID id as result and must run first, every other action requires that id as font_rid; 'set_data' loads a font file (.ttf, .otf, .woff2) from data and assigns its bytes (action=system_path returns a path usable here); 'set_antialiasing' sets antialiasing 0=none, 1=gray, 2=grayscale, 3=subpixel (use 0 for pixel-art fonts); 'set_hinting' sets hinting 0=none, 1=light, 2=normal (apply after set_data); 'system_path' resolves a system-installed font to an absolute file path with optional weight (default 400), stretch (default 100) and italic. Returns the RID id, the resolved path, or 'ok' depending on the action. Example: {\"action\": \"create\"} then {\"action\": \"set_data\", \"font_rid\": 1, \"data\": \"res://fonts/ui.ttf\"}.")
+      .category("Text")
+      .tags({"text", "font", "rid", "antialiasing", "hinting"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kFontParams)
+      .handler(text_ops::handle_font)
+      .raw_schema(schema::build_action_schema(
           kFontActions, kFontParams,
-          "create: new TextServer font, returns the RID id; set_data: load a font file into a font; set_antialiasing: set the antialiasing mode; set_hinting: set the hinting mode; system_path: resolve a system font name to a file path"),
-      {},
-      {"font action=create",
-       "font action=system_path font_name=Arial"}},
+          "create: new TextServer font, returns the RID id; set_data: load a font file into a font; set_antialiasing: set the antialiasing mode; set_hinting: set the hinting mode; system_path: resolve a system font name to a file path"))
+      .aliases({})
+      .examples({"font action=create",
+       "font action=system_path font_name=Arial"})
+      .build(),
       {
           ToolAlias{
               "create_text_font", "font",
               [](const godot_autopilot::util::JsonValue &args) {
                 return text_action_args(args, "create");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "set_text_font_data", "font",
               [](const godot_autopilot::util::JsonValue &args) {
                 return text_action_args(args, "set_data");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "set_text_font_antialiasing", "font",
               [](const godot_autopilot::util::JsonValue &args) {
                 return text_action_args(args, "set_antialiasing");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "set_text_font_hinting", "font",
               [](const godot_autopilot::util::JsonValue &args) {
                 return text_action_args(args, "set_hinting");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "get_text_font_system_path", "font",
               [](const godot_autopilot::util::JsonValue &args) {
                 return text_action_args(args, "system_path");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "shaped_text",
-      "Create and measure shaped text objects in one tool. action selects the operation: 'create' returns a shaped text RID id as result, with optional direction (0=auto, 1=ltr, 2=rtl) and orientation (0=horizontal, 1=vertical); 'add_string' adds a text string to that shaped text (requires shaped_rid, text, font_rid from font action=create configured with action=set_data, and size in pixels; optional language improves shaping) and returns true on success; 'get_size' measures the rendered size of the shaped text as {x, y} pixels and is only meaningful after add_string. Errors when the TextServer is unavailable. Example: {\"action\": \"create\", \"direction\": 1} then {\"action\": \"get_size\", \"shaped_rid\": 1}.",
-      "Text", {"text", "shaped", "rid", "measure", "size"},
-      SideEffect::None, tool_flags::kNone,
-      kShapedTextParams, text_ops::handle_shaped_text,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("shaped_text")
+      .desc("Create and measure shaped text objects in one tool. action selects the operation: 'create' returns a shaped text RID id as result, with optional direction (0=auto, 1=ltr, 2=rtl) and orientation (0=horizontal, 1=vertical); 'add_string' adds a text string to that shaped text (requires shaped_rid, text, font_rid from font action=create configured with action=set_data, and size in pixels; optional language improves shaping) and returns true on success; 'get_size' measures the rendered size of the shaped text as {x, y} pixels and is only meaningful after add_string. Errors when the TextServer is unavailable. Example: {\"action\": \"create\", \"direction\": 1} then {\"action\": \"get_size\", \"shaped_rid\": 1}.")
+      .category("Text")
+      .tags({"text", "shaped", "rid", "measure", "size"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kShapedTextParams)
+      .handler(text_ops::handle_shaped_text)
+      .raw_schema(schema::build_action_schema(
           kShapedTextActions, kShapedTextParams,
-          "create: new shaped text object, returns the RID id; add_string: add a string with a font and size; get_size: measure the rendered size"),
-      {},
-      {"shaped_text action=create direction=1",
-       "shaped_text action=get_size shaped_rid=1"}},
+          "create: new shaped text object, returns the RID id; add_string: add a string with a font and size; get_size: measure the rendered size"))
+      .aliases({})
+      .examples({"shaped_text action=create direction=1",
+       "shaped_text action=get_size shaped_rid=1"})
+      .build(),
       {
           ToolAlias{
               "create_shaped_text", "shaped_text",
               [](const godot_autopilot::util::JsonValue &args) {
                 return text_action_args(args, "create");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "add_shaped_text_string", "shaped_text",
               [](const godot_autopilot::util::JsonValue &args) {
                 return text_action_args(args, "add_string");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "get_shaped_text_size", "shaped_text",
               [](const godot_autopilot::util::JsonValue &args) {
                 return text_action_args(args, "get_size");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "text_query",
-      "Query the active TextServer in one tool. action selects the question: 'has_feature' checks whether a layout or shaping feature is supported and requires feature, a TextServer.Feature enum value (1=simple_layout, 2=bidi_layout, 4=shaped, 8=kerning, 16=ligatures, and more listed in the schema); 'locale_right_to_left' checks whether a locale uses right-to-left text direction and requires a BCP-47 locale code (e.g. 'ar', 'he', 'en'). Both return true or false as result. Example: {\"action\": \"has_feature\", \"feature\": 4} or {\"action\": \"locale_right_to_left\", \"locale\": \"ar\"}.",
-      "Text", {"text", "feature", "locale", "query"},
-      SideEffect::None, tool_flags::kNone,
-      kTextQueryParams, text_ops::handle_text_query,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("text_query")
+      .desc("Query the active TextServer in one tool. action selects the question: 'has_feature' checks whether a layout or shaping feature is supported and requires feature, a TextServer.Feature enum value (1=simple_layout, 2=bidi_layout, 4=shaped, 8=kerning, 16=ligatures, and more listed in the schema); 'locale_right_to_left' checks whether a locale uses right-to-left text direction and requires a BCP-47 locale code (e.g. 'ar', 'he', 'en'). Both return true or false as result. Example: {\"action\": \"has_feature\", \"feature\": 4} or {\"action\": \"locale_right_to_left\", \"locale\": \"ar\"}.")
+      .category("Text")
+      .tags({"text", "feature", "locale", "query"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kTextQueryParams)
+      .handler(text_ops::handle_text_query)
+      .raw_schema(schema::build_action_schema(
           kTextQueryActions, kTextQueryParams,
-          "has_feature: whether the TextServer supports a feature flag; locale_right_to_left: whether a locale is right-to-left"),
-      {},
-      {"text_query action=has_feature feature=4",
-       "text_query action=locale_right_to_left locale=ar"}},
+          "has_feature: whether the TextServer supports a feature flag; locale_right_to_left: whether a locale is right-to-left"))
+      .aliases({})
+      .examples({"text_query action=has_feature feature=4",
+       "text_query action=locale_right_to_left locale=ar"})
+      .build(),
       {
           ToolAlias{
               "has_text_feature", "text_query",
               [](const godot_autopilot::util::JsonValue &args) {
                 return text_action_args(args, "has_feature");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "is_text_locale_right_to_left", "text_query",
               [](const godot_autopilot::util::JsonValue &args) {
                 return text_action_args(args, "locale_right_to_left");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
       })));
   return v;
 }

@@ -256,6 +256,9 @@ add_test(NAME no_mcp_json_guard
 add_test(NAME tool_domain_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/tool_domain_guard.ts")
 
+add_test(NAME tool_metadata_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/tool_metadata_guard.ts")
+
 add_test(NAME install_docs_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/install_docs_guard.ts")
 add_test(NAME install_docs_guard_self_test
@@ -331,6 +334,9 @@ add_test(NAME main_thread_guard_self_test
 add_test(NAME tool_domain_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/tool_domain_guard.ts" --self-test)
 
+add_test(NAME tool_metadata_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/tool_metadata_guard.ts" --self-test)
+
 add_test(NAME test_inventory_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/test_inventory_guard.ts")
 set_tests_properties(test_inventory_guard PROPERTIES
@@ -354,6 +360,7 @@ set_tests_properties(
     no_mcp_guard
     no_mcp_json_guard
     tool_domain_guard
+    tool_metadata_guard
     install_docs_guard
     install_docs_guard_self_test
     zip_layout_guard

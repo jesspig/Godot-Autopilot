@@ -5,7 +5,9 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <memory>
+#include <stdexcept>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -23,6 +25,7 @@
 #include <tools/base/runtime_ops.hpp>
 #include <tools/base/schema_builder.hpp>
 #include <tools/base/confirmation.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 #include <tools/base/tool_args.hpp>
 #include <tools/base/tool_base.hpp>
 #include <tools/base/tool_invoke.hpp>
@@ -56,7 +59,20 @@ struct ToolAlias {
       project_result_with_args;
 };
 
+enum class ToolRisk { kNone, kLow, kHigh };
+
+inline ToolRisk risk_of(SideEffect effect) {
+  if (confirmation::required_for(effect)) {
+    return ToolRisk::kHigh;
+  }
+  return effect == SideEffect::None ? ToolRisk::kNone : ToolRisk::kLow;
+}
+
 struct ToolSpec {
+  class Builder;
+
+  static Builder builder();
+
   std::string name;
   std::string description;
   std::string category;
@@ -68,7 +84,124 @@ struct ToolSpec {
   godot_autopilot::util::JsonValue raw_schema;
   std::vector<ToolAlias> aliases;
   std::vector<std::string> examples;
+  ToolRisk risk = ToolRisk::kNone;
 };
+
+class ToolSpec::Builder {
+public:
+  Builder &name(std::string value) {
+    spec_.name = std::move(value);
+    return *this;
+  }
+
+  Builder &desc(std::string value) {
+    spec_.description = std::move(value);
+    return *this;
+  }
+
+  Builder &category(std::string value) {
+    spec_.category = std::move(value);
+    return *this;
+  }
+
+  Builder &tags(std::initializer_list<const char *> values) {
+    spec_.tags.assign(values.begin(), values.end());
+    return *this;
+  }
+
+  Builder &tags(std::vector<std::string> values) {
+    spec_.tags = std::move(values);
+    return *this;
+  }
+
+  Builder &side_effect(SideEffect value) {
+    spec_.side_effect = value;
+    return *this;
+  }
+
+  Builder &params(std::vector<ParamSpec> values) {
+    spec_.params = std::move(values);
+    return *this;
+  }
+
+  Builder &params(std::initializer_list<ParamSpec> values) {
+    spec_.params.assign(values.begin(), values.end());
+    return *this;
+  }
+
+  Builder &handler(std::function<godot_autopilot::util::JsonValue(const godot_autopilot::util::JsonValue &)> value) {
+    spec_.handler = std::move(value);
+    return *this;
+  }
+
+  Builder &raw_schema(godot_autopilot::util::JsonValue value) {
+    spec_.raw_schema = std::move(value);
+    return *this;
+  }
+
+  Builder &aliases(std::vector<ToolAlias> values) {
+    spec_.aliases = std::move(values);
+    return *this;
+  }
+
+  Builder &aliases(std::initializer_list<ToolAlias> values) {
+    spec_.aliases.assign(values.begin(), values.end());
+    return *this;
+  }
+
+  Builder &examples(std::initializer_list<const char *> values) {
+    spec_.examples.assign(values.begin(), values.end());
+    return *this;
+  }
+
+  Builder &examples(std::vector<std::string> values) {
+    spec_.examples = std::move(values);
+    return *this;
+  }
+
+  Builder &flags(uint32_t value) {
+    constexpr uint32_t kAllowed = tool_flags::kMeta | tool_flags::kDynamic |
+                                  tool_flags::kObserve | tool_flags::kCaptureImage |
+                                  tool_flags::kSceneTarget | tool_flags::kHealthProbe |
+                                  tool_flags::kLongBlocking;
+    if ((value & ~kAllowed) != 0) {
+      throw std::invalid_argument("ToolSpec::Builder flags contain derived bits");
+    }
+    explicit_flags_ = value;
+    return *this;
+  }
+
+  Builder &risk(ToolRisk value) {
+    risk_ = value;
+    has_risk_ = true;
+    return *this;
+  }
+
+  ToolSpec build() const {
+    ToolSpec result = spec_;
+    const bool mutating = result.side_effect != SideEffect::None;
+    const bool undoable = result.side_effect == SideEffect::WritesScene;
+    uint32_t derived = mutating ? tool_flags::kMutating : tool_flags::kNone;
+    if (undoable) {
+      derived |= tool_flags::kUndoable;
+    }
+    result.flags = explicit_flags_ | derived;
+    const ToolRisk derived_risk = risk_of(result.side_effect);
+    if (has_risk_ && risk_ != derived_risk) {
+      throw std::invalid_argument("ToolSpec::Builder risk disagrees with side_effect");
+    }
+    result.risk = derived_risk;
+    return result;
+  }
+
+private:
+  ToolSpec spec_;
+  uint32_t explicit_flags_ = tool_flags::kNone;
+  ToolRisk risk_ = ToolRisk::kNone;
+  bool has_risk_ = false;
+};
+
+inline ToolSpec::Builder ToolSpec::builder() { return Builder(); }
 
 namespace spec_detail {
 

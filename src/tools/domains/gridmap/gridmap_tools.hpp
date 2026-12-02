@@ -8,6 +8,7 @@
 
 #include "tools/domains/gridmap/gridmap_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace gridmap_tools {
@@ -112,34 +113,48 @@ inline godot_autopilot::util::JsonValue project_gridmap_cell_result(
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(4);
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_gridmap",
-      "Create a GridMap node in the edited scene with the given cell size. Optional name (default GridMap), cell_size {x, y, z} in meters (default 1,1,1; every component must be > 0) and parent_path (omit to add at the scene root). Attach a MeshLibrary later with property_set, or build items with create_meshlibrary_item. Returns class, name, path and object_id.",
-      "TileMap", {"gridmap", "create"}, SideEffect::WritesScene, tool_flags::kMutating | tool_flags::kSceneTarget | tool_flags::kUndoable,
-      kCreateGridmapParams, gridmap_ops::handle_create}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_meshlibrary_item",
-      "Add an item with a mesh to a MeshLibrary created by create_resource (type MeshLibrary). Requires library (the memory:// reference name), item_id (>= 0, must be unused) and mesh (a Mesh resource reference: res:// or memory:// string or {\"path\": \"res://...\"} / {\"resource\": \"memory://...\"}); optional item_name display name. The item id is then usable as item in set_gridmap_cells. Returns result, item_id, item_name and mesh_class.",
-      "TileMap", {"meshlibrary", "mesh", "create"}, SideEffect::None, tool_flags::kMutating | tool_flags::kSceneTarget | tool_flags::kUndoable,
-      kCreateMeshLibraryItemParams, gridmap_ops::handle_create_library_item}));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "set_gridmap_cells",
-      "Set GridMap cells in one call, in single-cell, batch-box or fill forms. Requires node_path plus from and to {x, y, z} corner cells (both inclusive; the corner order does not matter; a single cell uses the same position for both). Pass item and optional orientation 0-23 (default 0) to place one item in every cell, or erase=true to clear the box instead (item and orientation are then ignored). The box is capped at 100000 cells per call, so split bigger volumes into chunks. Implemented as a per-cell set_cell_item loop: it saves round trips and produces a single undo action, but does not make the fill itself faster. Returns set_count, from, to, size_x, size_y, size_z and undo. Example: {\"node_path\": \"GridMap\", \"from\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"to\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"item\": 0} or {\"node_path\": \"GridMap\", \"from\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"to\": {\"x\": 9, \"y\": 0, \"z\": 9}, \"item\": 0, \"orientation\": 0}.",
-      "TileMap", {"gridmap", "cell", "set", "fill", "box", "batch", "single"},
-      SideEffect::WritesScene, tool_flags::kMutating | tool_flags::kSceneTarget | tool_flags::kUndoable,
-      kSetGridmapCellsParams, gridmap_ops::handle_fill_box,
-      {},
-      {},
-      {"{\"node_path\": \"GridMap\", \"from\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"to\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"item\": 0}",
-       "{\"node_path\": \"GridMap\", \"from\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"to\": {\"x\": 9, \"y\": 0, \"z\": 9}, \"item\": 0}"}},
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_gridmap")
+      .desc("Create a GridMap node in the edited scene with the given cell size. Optional name (default GridMap), cell_size {x, y, z} in meters (default 1,1,1; every component must be > 0) and parent_path (omit to add at the scene root). Attach a MeshLibrary later with property_set, or build items with create_meshlibrary_item. Returns class, name, path and object_id.")
+      .category("TileMap")
+      .tags({"gridmap", "create"})
+      .side_effect(SideEffect::WritesScene)
+      .flags(tool_flags::kSceneTarget)
+      .params(kCreateGridmapParams)
+      .handler(gridmap_ops::handle_create)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_meshlibrary_item")
+      .desc("Add an item with a mesh to a MeshLibrary created by create_resource (type MeshLibrary). Requires library (the memory:// reference name), item_id (>= 0, must be unused) and mesh (a Mesh resource reference: res:// or memory:// string or {\"path\": \"res://...\"} / {\"resource\": \"memory://...\"}); optional item_name display name. The item id is then usable as item in set_gridmap_cells. Returns result, item_id, item_name and mesh_class.")
+      .category("TileMap")
+      .tags({"meshlibrary", "mesh", "create"})
+      .side_effect(SideEffect::WritesFile)
+      .flags(tool_flags::kSceneTarget)
+      .params(kCreateMeshLibraryItemParams)
+      .handler(gridmap_ops::handle_create_library_item)
+      .build()));
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("set_gridmap_cells")
+      .desc("Set GridMap cells in one call, in single-cell, batch-box or fill forms. Requires node_path plus from and to {x, y, z} corner cells (both inclusive; the corner order does not matter; a single cell uses the same position for both). Pass item and optional orientation 0-23 (default 0) to place one item in every cell, or erase=true to clear the box instead (item and orientation are then ignored). The box is capped at 100000 cells per call, so split bigger volumes into chunks. Implemented as a per-cell set_cell_item loop: it saves round trips and produces a single undo action, but does not make the fill itself faster. Returns set_count, from, to, size_x, size_y, size_z and undo. Example: {\"node_path\": \"GridMap\", \"from\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"to\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"item\": 0} or {\"node_path\": \"GridMap\", \"from\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"to\": {\"x\": 9, \"y\": 0, \"z\": 9}, \"item\": 0, \"orientation\": 0}.")
+      .category("TileMap")
+      .tags({"gridmap", "cell", "set", "fill", "box", "batch", "single"})
+      .side_effect(SideEffect::WritesScene)
+      .flags(tool_flags::kSceneTarget)
+      .params(kSetGridmapCellsParams)
+      .handler(gridmap_ops::handle_fill_box)
+      .raw_schema({})
+      .aliases({})
+      .examples({"{\"node_path\": \"GridMap\", \"from\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"to\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"item\": 0}",
+       "{\"node_path\": \"GridMap\", \"from\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"to\": {\"x\": 9, \"y\": 0, \"z\": 9}, \"item\": 0}"})
+      .build(),
       {
           ToolAlias{
               "set_gridmap_cell", "set_gridmap_cells",
-              gridmap_cell_args, project_gridmap_cell_result, "0.4.0", "0.6.0",
+              gridmap_cell_args, project_gridmap_cell_result, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion,
               validate_gridmap_cell_args},
           ToolAlias{
               "fill_gridmap_box", "set_gridmap_cells",
-              {}, {}, "0.4.0", "0.6.0",
+              {}, {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion,
               [](const godot_autopilot::util::JsonValue &args) {
                 const godot_autopilot::util::JsonValue *path = args.Find("node_path");
                 const godot_autopilot::util::JsonValue *from = args.Find("from");
@@ -165,11 +180,16 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
                 return godot_autopilot::util::JsonValue();
               }},
       })));
-  v.push_back(make_spec_tool(ToolSpec{
-      "get_gridmap_used_cells",
-      "List the used cells of a GridMap node. Requires node_path; optional by_item limits the result to cells holding that MeshLibrary item id. Returns cells (each with position {x, y, z}, item and orientation) and count.",
-      "TileMap", {"gridmap", "cell", "get", "used"}, SideEffect::None, tool_flags::kMutating | tool_flags::kSceneTarget | tool_flags::kUndoable,
-      kGetGridmapUsedCellsParams, gridmap_ops::handle_get_used_cells}));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("get_gridmap_used_cells")
+      .desc("List the used cells of a GridMap node. Requires node_path; optional by_item limits the result to cells holding that MeshLibrary item id. Returns cells (each with position {x, y, z}, item and orientation) and count.")
+      .category("TileMap")
+      .tags({"gridmap", "cell", "get", "used"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kSceneTarget)
+      .params(kGetGridmapUsedCellsParams)
+      .handler(gridmap_ops::handle_get_used_cells)
+      .build()));
   return v;
 }
 

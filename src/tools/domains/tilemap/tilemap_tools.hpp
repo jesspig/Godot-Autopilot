@@ -8,6 +8,7 @@
 
 #include "tools/domains/tilemap/tilemap_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace tilemap_tools {
@@ -104,29 +105,38 @@ inline godot_autopilot::util::JsonValue project_tilemap_cell_result(const godot_
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(5);
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_tilemap",
-      "Create a TileMap node in the edited scene and attach a default TileSet with the given tile size. Optional name (default TileMap), tile_size in pixels (default 16), format (cell quadrant size, default 16) and parent_path (omit to add at the scene root). Returns class, name, path and object_id.",
-      "TileMap", {"tilemap", "create"}, SideEffect::WritesScene, tool_flags::kNone | tool_flags::kSceneTarget,
-      kCreateTilemapParams, tilemap_ops::handle_create}));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "set_tilemap_cells",
-      "Set cells on a TileMap or TileMapLayer node in one call, in three forms. Single or batch: pass 'cells', an array of explicit cells. Rect: pass 'from' and 'to' inclusive corner cells (order does not matter) plus source_id/atlas_coords/alternative, or erase=true to clear the rect; the rect is capped at 100000 cells per call, so split bigger areas into chunks. Single cell: a cells array with one entry. An entry or rect with source_id -1 / erase clears cells. Invalid cell entries are skipped and reported via error plus warnings. Keep batches reasonably sized; generate big layouts programmatically with execute_script or code_execute. Returns set_count and layer for the cells form, or the rect metadata (set_count, from, to, width, height, undo) for the from/to form. Example: {\"node_path\": \"TileMap\", \"cells\": [{\"x\": 0, \"y\": 0, \"source_id\": 0, \"atlas_coords\": {\"x\": 0, \"y\": 0}}]} or {\"node_path\": \"TileMap\", \"from\": {\"x\": 0, \"y\": 0}, \"to\": {\"x\": 9, \"y\": 9}, \"source_id\": 0, \"atlas_coords\": {\"x\": 0, \"y\": 0}}.",
-      "TileMap", {"tilemap", "cell", "set", "batch", "fill", "rect", "single"},
-      SideEffect::WritesScene, tool_flags::kNone | tool_flags::kSceneTarget,
-      kSetTilemapCellsParams, tilemap_ops::handle_set_cells,
-      {},
-      {},
-      {"{\"node_path\": \"TileMap\", \"cells\": [{\"x\": 0, \"y\": 0, \"source_id\": 0}]}",
-       "{\"node_path\": \"TileMap\", \"from\": {\"x\": 0, \"y\": 0}, \"to\": {\"x\": 9, \"y\": 9}, \"source_id\": 0, \"atlas_coords\": {\"x\": 0, \"y\": 0}}"}},
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_tilemap")
+      .desc("Create a TileMap node in the edited scene and attach a default TileSet with the given tile size. Optional name (default TileMap), tile_size in pixels (default 16), format (cell quadrant size, default 16) and parent_path (omit to add at the scene root). Returns class, name, path and object_id.")
+      .category("TileMap")
+      .tags({"tilemap", "create"})
+      .side_effect(SideEffect::WritesScene)
+      .flags(tool_flags::kNone | tool_flags::kSceneTarget)
+      .params(kCreateTilemapParams)
+      .handler(tilemap_ops::handle_create)
+      .build()));
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("set_tilemap_cells")
+      .desc("Set cells on a TileMap or TileMapLayer node in one call, in three forms. Single or batch: pass 'cells', an array of explicit cells. Rect: pass 'from' and 'to' inclusive corner cells (order does not matter) plus source_id/atlas_coords/alternative, or erase=true to clear the rect; the rect is capped at 100000 cells per call, so split bigger areas into chunks. Single cell: a cells array with one entry. An entry or rect with source_id -1 / erase clears cells. Invalid cell entries are skipped and reported via error plus warnings. Keep batches reasonably sized; generate big layouts programmatically with execute_script or code_execute. Returns set_count and layer for the cells form, or the rect metadata (set_count, from, to, width, height, undo) for the from/to form. Example: {\"node_path\": \"TileMap\", \"cells\": [{\"x\": 0, \"y\": 0, \"source_id\": 0, \"atlas_coords\": {\"x\": 0, \"y\": 0}}]} or {\"node_path\": \"TileMap\", \"from\": {\"x\": 0, \"y\": 0}, \"to\": {\"x\": 9, \"y\": 9}, \"source_id\": 0, \"atlas_coords\": {\"x\": 0, \"y\": 0}}.")
+      .category("TileMap")
+      .tags({"tilemap", "cell", "set", "batch", "fill", "rect", "single"})
+      .side_effect(SideEffect::WritesScene)
+      .flags(tool_flags::kNone | tool_flags::kSceneTarget)
+      .params(kSetTilemapCellsParams)
+      .handler(tilemap_ops::handle_set_cells)
+      .raw_schema({})
+      .aliases({})
+      .examples({"{\"node_path\": \"TileMap\", \"cells\": [{\"x\": 0, \"y\": 0, \"source_id\": 0}]}",
+       "{\"node_path\": \"TileMap\", \"from\": {\"x\": 0, \"y\": 0}, \"to\": {\"x\": 9, \"y\": 9}, \"source_id\": 0, \"atlas_coords\": {\"x\": 0, \"y\": 0}}"})
+      .build(),
       {
           ToolAlias{
               "set_tilemap_cell", "set_tilemap_cells",
-              tilemap_cell_args, project_tilemap_cell_result, "0.4.0", "0.6.0",
+              tilemap_cell_args, project_tilemap_cell_result, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion,
               validate_tilemap_cell_args},
           ToolAlias{
               "fill_tilemap_rect", "set_tilemap_cells",
-              {}, {}, "0.4.0", "0.6.0",
+              {}, {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion,
               [](const godot_autopilot::util::JsonValue &args) {
                 const godot_autopilot::util::JsonValue *path = args.Find("node_path");
                 const godot_autopilot::util::JsonValue *from = args.Find("from");
@@ -152,11 +162,16 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
                 return godot_autopilot::util::JsonValue();
               }},
       })));
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_tilemap_tileset",
-      "Create a TileSet resource in memory and register it as memory://<name>; nothing is written to disk. Optional name (default TileSet) and tile_size in pixels (default 16). update_tileset (actions add_atlas_source, add_physics_layer, set_tile_collision) references it by name. Returns class, name, path and object_id.",
-      "TileMap", {"tileset", "create"}, SideEffect::None, tool_flags::kNone,
-      kCreateTilemapTilesetParams, tilemap_ops::handle_tileset_create}));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_tilemap_tileset")
+      .desc("Create a TileSet resource in memory and register it as memory://<name>; nothing is written to disk. Optional name (default TileSet) and tile_size in pixels (default 16). update_tileset (actions add_atlas_source, add_physics_layer, set_tile_collision) references it by name. Returns class, name, path and object_id.")
+      .category("TileMap")
+      .tags({"tileset", "create"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kCreateTilemapTilesetParams)
+      .handler(tilemap_ops::handle_tileset_create)
+      .build()));
   return v;
 }
 
