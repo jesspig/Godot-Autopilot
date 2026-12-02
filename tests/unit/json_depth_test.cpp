@@ -77,3 +77,45 @@ TEST(JsonDepthTest, DeepObjectNestingAtLimit) {
   }
   EXPECT_EQ(current->At("a").GetInt(), int64_t{1});
 }
+
+namespace {
+
+godot_autopilot::util::ParseLimits SmallLimits() {
+  godot_autopilot::util::ParseLimits limits;
+  limits.max_nodes = 3;
+  limits.max_bytes = 64;
+  limits.max_depth = 4;
+  return limits;
+}
+
+} // namespace
+
+TEST(JsonDepthTest, ParseLimitsNodeQuotaRejected) {
+  EXPECT_THROW(
+      JsonValue::Parse("[1,2,3,4]", godot_autopilot::util::DuplicateKeyPolicy::compat,
+                       SmallLimits()),
+      JsonError);
+  EXPECT_NO_THROW(
+      JsonValue::Parse("[1,2,3]", godot_autopilot::util::DuplicateKeyPolicy::compat,
+                       SmallLimits()));
+}
+
+TEST(JsonDepthTest, ParseLimitsByteQuotaRejected) {
+  const std::string json = "\"" + std::string(100, 'q') + "\"";
+  EXPECT_THROW(
+      JsonValue::Parse(json, godot_autopilot::util::DuplicateKeyPolicy::compat,
+                       SmallLimits()),
+      JsonError);
+}
+
+TEST(JsonDepthTest, ParseLimitsDepthRejected) {
+  EXPECT_THROW(
+      JsonValue::Parse(MakeNestedArray(5),
+                       godot_autopilot::util::DuplicateKeyPolicy::compat,
+                       SmallLimits()),
+      JsonError);
+  EXPECT_NO_THROW(
+      JsonValue::Parse(MakeNestedArray(4),
+                       godot_autopilot::util::DuplicateKeyPolicy::compat,
+                       SmallLimits()));
+}

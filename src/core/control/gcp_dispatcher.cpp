@@ -204,13 +204,7 @@ void GcpDispatcher::set_instance_id(const std::string &instance_id) {
   instance_id_ = instance_id;
 }
 
-bool GcpDispatcher::looks_like_auth_frame(const std::string &text) {
-  JsonValue doc;
-  try {
-    doc = JsonValue::Parse(text, DuplicateKeyPolicy::strict);
-  } catch (...) {
-    return false;
-  }
+bool GcpDispatcher::looks_like_auth_frame(const JsonValue &doc) {
   if (!doc.IsObject()) {
     return false;
   }
@@ -237,13 +231,17 @@ bool GcpDispatcher::looks_like_auth_frame(const std::string &text) {
   return false;
 }
 
-bool GcpDispatcher::looks_like_gcp(const std::string &text) {
+bool GcpDispatcher::looks_like_auth_frame(const std::string &text) {
   JsonValue doc;
   try {
     doc = JsonValue::Parse(text, DuplicateKeyPolicy::strict);
   } catch (...) {
     return false;
   }
+  return looks_like_auth_frame(doc);
+}
+
+bool GcpDispatcher::looks_like_gcp(const JsonValue &doc) {
   if (!doc.IsObject()) {
     return false;
   }
@@ -251,6 +249,16 @@ bool GcpDispatcher::looks_like_gcp(const std::string &text) {
   const JsonValue *kind = doc.Find("kind");
   return version != nullptr && version->IsInt() && kind != nullptr &&
          kind->IsString();
+}
+
+bool GcpDispatcher::looks_like_gcp(const std::string &text) {
+  JsonValue doc;
+  try {
+    doc = JsonValue::Parse(text, DuplicateKeyPolicy::strict);
+  } catch (...) {
+    return false;
+  }
+  return looks_like_gcp(doc);
 }
 
 bool GcpDispatcher::encode(const gcp::GcpEnvelope &envelope, std::string &out) {
@@ -295,7 +303,6 @@ bool GcpDispatcher::encode(const gcp::GcpEnvelope &envelope, std::string &out) {
 
 bool GcpDispatcher::decode(const std::string &text, gcp::GcpEnvelope &out,
                            std::string &error) {
-  out = gcp::GcpEnvelope{};
   JsonValue doc;
   try {
     doc = JsonValue::Parse(text, DuplicateKeyPolicy::strict);
@@ -303,6 +310,12 @@ bool GcpDispatcher::decode(const std::string &text, gcp::GcpEnvelope &out,
     error = "malformed JSON text";
     return false;
   }
+  return decode(doc, out, error);
+}
+
+bool GcpDispatcher::decode(const JsonValue &doc, gcp::GcpEnvelope &out,
+                           std::string &error) {
+  out = gcp::GcpEnvelope{};
   if (!doc.IsObject()) {
     error = "envelope must be a JSON object";
     return false;
@@ -800,8 +813,25 @@ DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
 
 DispatchResult GcpDispatcher::handle_frame(std::uint64_t connection_id,
                                            const std::string &text) {
+  JsonValue doc;
+  try {
+    doc = JsonValue::Parse(text, DuplicateKeyPolicy::strict);
+  } catch (...) {
+    gcp::GcpEnvelope request;
+    DispatchResult result = fail(request, gcp::ErrorCode::result_unknown,
+                                 "malformed JSON text",
+                                 DispatchState::decode_failed);
+    result.connection_id = connection_id;
+    completed_.insert("decode-error");
+    return result;
+  }
+  return handle_frame(connection_id, doc);
+}
+
+DispatchResult GcpDispatcher::handle_frame(
+    std::uint64_t connection_id, const JsonValue &doc) {
   state_ = DispatchState::idle;
-  if (looks_like_auth_frame(text)) {
+  if (looks_like_auth_frame(doc)) {
     state_ = DispatchState::auth_ignored;
     DispatchResult result;
     result.state = state_;
@@ -810,7 +840,7 @@ DispatchResult GcpDispatcher::handle_frame(std::uint64_t connection_id,
   }
   gcp::GcpEnvelope request;
   std::string error;
-  if (!decode(text, request, error)) {
+  if (!decode(doc, request, error)) {
     DispatchResult result = fail(
         request, gcp::ErrorCode::result_unknown, error,
         DispatchState::decode_failed);

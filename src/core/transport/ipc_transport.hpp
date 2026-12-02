@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core/transport/ipc_framing.hpp"
+#include "util/json_value.hpp"
 
 namespace godot_autopilot {
 namespace ipc_transport {
@@ -24,6 +25,35 @@ constexpr std::size_t kMaxIpcConnectionBuffer = ipc_framing::max_wire_buffer_byt
 constexpr std::size_t kMaxIpcWriteBufferBytes = 1024 * 1024;
 constexpr std::size_t kMaxIpcOutboxBytes = 1024 * 1024;
 constexpr std::chrono::minutes kIpcIdleTimeout{10};
+constexpr std::chrono::milliseconds kIpcHandshakeTimeout{5000};
+constexpr std::size_t kMaxUnauthenticatedConnections{2};
+constexpr std::size_t kMaxAuthFailuresPerConnection{3};
+constexpr std::chrono::milliseconds kAuthFailureBackoff{1000};
+
+enum class ConnectionState {
+  kAccepted,
+  kHandshaking,
+  kAuthenticated,
+  kClosing,
+};
+
+bool load_admission_limits(std::size_t unauthenticated_connections,
+                           std::chrono::milliseconds handshake_timeout,
+                           std::size_t auth_failure_attempts,
+                           std::chrono::milliseconds auth_failure_backoff,
+                           std::string &error);
+std::size_t max_unauthenticated_connections();
+std::chrono::milliseconds handshake_timeout();
+std::size_t max_auth_failure_attempts();
+std::chrono::milliseconds auth_failure_backoff();
+
+inline util::ParseLimits ipc_parse_limits() {
+  util::ParseLimits limits;
+  limits.max_nodes = 10000;
+  limits.max_bytes = ipc_framing::kMaxFrameBytes;
+  limits.max_depth = 128;
+  return limits;
+}
 
 #ifdef _WIN32
 using socket_handle = std::uintptr_t;
@@ -38,6 +68,8 @@ struct IpcConnectionStats {
   std::uint64_t accepted{0};
   std::uint64_t closed{0};
   std::uint64_t bytes_read{0};
+  std::uint64_t unauthenticated_rejected{0};
+  std::uint64_t parse_attempts{0};
 };
 
 class IpcTransport {
@@ -62,6 +94,8 @@ public:
   void pump();
   std::size_t connection_count() const;
   const IpcConnectionStats &stats() const;
+  void note_parse_attempt();
+  static IpcTransport &parse_counter();
   bool acquire_in_flight();
   void release_in_flight();
 
@@ -76,7 +110,10 @@ private:
     std::uint64_t id{0};
     std::string buffer;
     std::string write_buffer;
-    bool authenticated{false};
+    ConnectionState state{ConnectionState::kAccepted};
+    std::size_t auth_failures{0};
+    std::chrono::steady_clock::time_point handshake_start{};
+    std::chrono::steady_clock::time_point auth_retry_at{};
     bool close_after_flush{false};
     std::chrono::steady_clock::time_point last_activity{};
   };
