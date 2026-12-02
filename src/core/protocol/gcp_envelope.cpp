@@ -299,6 +299,12 @@ std::string param_digest(const Params &params) {
     }
     hash ^= static_cast<unsigned char>('\n');
     hash *= prime;
+    for (char c : param->typed_value) {
+      hash ^= static_cast<unsigned char>(c);
+      hash *= prime;
+    }
+    hash ^= static_cast<unsigned char>('\n');
+    hash *= prime;
   }
   static const char hex[] = "0123456789abcdef";
   std::string out;

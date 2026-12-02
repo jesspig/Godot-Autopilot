@@ -23,12 +23,127 @@ afterEach(async () => {
 
 interface CapturedRequest {
   method: string;
+  gcpMethod?: string;
   params: unknown;
   id: number;
 }
 
 function envelope(value: Record<string, unknown>): Record<string, unknown> {
   return value;
+}
+
+function decodeGcpParams(value: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!Array.isArray(value)) return out;
+  for (const item of value) {
+    if (item === null || typeof item !== "object") continue;
+    const record = item as { key?: unknown; value?: unknown; typed_value?: unknown };
+    if (typeof record.key !== "string") continue;
+    let decoded: unknown = record.typed_value !== undefined ? record.typed_value : record.value;
+    if (typeof decoded === "string") {
+      if (/^-?\d+(\.\d+)?$/.test(decoded)) decoded = Number(decoded);
+      else if (decoded === "true") decoded = true;
+      else if (decoded === "false") decoded = false;
+      else if (record.key === "tags") decoded = decoded.split(",").filter((tag) => tag !== "");
+    }
+    out[record.key] = decoded;
+  }
+  return out;
+}
+
+const DIRECT_TOOLS = new Set(["ping", "search_tools", "list_categories", "get_tool_detail"]);
+
+function legacyRequest(message: Record<string, unknown>): CapturedRequest {
+  const method = typeof message.method === "string" ? message.method : "";
+  const decoded = decodeGcpParams(message.params);
+  const reserved = new Set(["limit", "tool", "request_id", "nonce", "generation", "wait", "deferred", "await_async", "_meta"]);
+  const args: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(decoded)) {
+    if (!reserved.has(key)) args[key] = value;
+  }
+  const id = Number(message.id);
+  if (method === "call.start") {
+    const tool = String(decoded.tool ?? "");
+    return DIRECT_TOOLS.has(tool)
+      ? { method: "tools/call", gcpMethod: method, params: { name: tool, arguments: args }, id }
+      : { method: "tools/call", gcpMethod: method, params: { name: "call_tool", arguments: { name: tool, arguments: args } }, id };
+  }
+  const name = method === "catalog.list" ? "list_categories"
+    : method === "catalog.search" ? "search_tools"
+      : method === "catalog.describe" ? "get_tool_detail" : method;
+  return { method: "tools/call", gcpMethod: method, params: { name, arguments: args }, id };
+}
+
+function gcpReply(message: Record<string, unknown>, envelope: Record<string, unknown>): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    v: 1,
+    kind: "response",
+    id: "r-" + String(message.id),
+    request_id: message.id,
+    instance_id: message.instance_id ?? "",
+    method: message.method ?? "",
+  };
+  const method = typeof message.method === "string" ? message.method : "";
+  if (method === "catalog.list" || method === "catalog.search" || method === "catalog.describe") {
+    return {
+      ...base,
+      status: "ok",
+      error: 0,
+      error_message: "",
+      params: [{ key: "result", value: JSON.stringify(envelope) }],
+    };
+  }
+  const error = envelope.error as { code?: unknown; message?: unknown } | undefined;
+  if (error !== undefined && error !== null) {
+    return {
+      ...base,
+      status: "error",
+      error: typeof error.code === "number" ? error.code : -32000,
+      error_message: typeof error.message === "string" ? error.message : "",
+      params: [],
+    };
+  }
+  const result = (envelope.result ?? {}) as { content?: unknown; isError?: unknown };
+  const content = Array.isArray(result.content) ? result.content : [];
+  if (content.length === 0) {
+    return { ...base, status: "ok", error: 0, error_message: "", params: [{ key: "result", value: "{\"content\":[]}" }] };
+  }
+  const parsed: unknown[] = [];
+  for (const item of content) {
+    if (item === null || typeof item !== "object" || (item as { type?: unknown }).type !== "text") {
+      parsed.push(item);
+      continue;
+    }
+    try {
+      parsed.push(JSON.parse(String((item as { text?: unknown }).text ?? "")));
+    } catch {
+      return {
+        ...base,
+        status: "error",
+        error: -32700,
+        error_message: "the business payload is not valid JSON.",
+        params: [],
+      };
+    }
+  }
+  const hasImage = content.some((item) => item !== null && typeof item === "object" && (item as { type?: unknown }).type === "image");
+  let payload: unknown;
+  if (hasImage) {
+    const textPart = parsed.find((item) => item !== null && typeof item === "object" && !Array.isArray(item)) as Record<string, unknown> | undefined;
+    payload = { ...(textPart ?? {}), content };
+  } else {
+    payload = parsed.length === 1 ? parsed[0] : parsed;
+  }
+  if (result.isError === true && payload !== null && typeof payload === "object" && !Array.isArray(payload)) {
+    payload = { ...(payload as Record<string, unknown>), error: (payload as { error?: unknown }).error ?? "boom" };
+  }
+  return {
+    ...base,
+    status: "ok",
+    error: 0,
+    error_message: "",
+    params: [{ key: "result", value: JSON.stringify({ payload, task_id: "", request_id: String(message.id) }) }],
+  };
 }
 
 async function recordingServer(
@@ -40,17 +155,10 @@ async function recordingServer(
       sendHandshake(message, send);
       return;
     }
-    if (message.kind === "notifications/initialized") return;
-    const params = message.params as Record<string, unknown> | undefined;
-    if (params !== undefined && typeof params === "object" && params !== null) {
-      const rest: Record<string, unknown> = { ...params };
-      delete rest._meta;
-      requests.push({ method: String(message.method), params: rest, id: Number(message.id) });
-    } else {
-      requests.push({ method: String(message.method), params: message.params ?? null, id: Number(message.id) });
-    }
-    const response = handler(requests[requests.length - 1]);
-    send({ ...response, id: message.id });
+    if (message.kind !== "request") return;
+    const captured = legacyRequest(message as Record<string, unknown>);
+    requests.push(captured);
+    send(gcpReply(message as Record<string, unknown>, handler(captured)));
   });
   servers.push(server);
   return { port: server.port, requests };
@@ -62,6 +170,10 @@ function okEnvelope(content: unknown[]): Record<string, unknown> {
 
 function textContent(text: string): unknown {
   return { type: "text", text };
+}
+
+function catalogEntry(name: string, category = "scene"): Record<string, unknown> {
+  return { name, category, description: "", tags: [] };
 }
 
 function captureOutput(): { stdout(): string; stderr(): string; restore(): void } {
@@ -131,37 +243,39 @@ describe("请求形状", () => {
     expect(statusJson.data.server).toEqual({ status: "ready" });
   });
 
-  test("categories 直达 list_categories", async () => {
-    const { port, requests } = await recordingServer(() => envelope(okEnvelope([textContent('{"categories":["scene"]}')])));
+  test("categories 直达 catalog.list 并投影 list_categories", async () => {
+    const { port, requests } = await recordingServer(() => [catalogEntry("mock_tool")]);
     const cap = captureOutput();
     const code = await categories([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
+    expect(requests[0].gcpMethod).toBe("catalog.list");
     expect(requests[0].params).toEqual({ name: "list_categories", arguments: {} });
+    expect(JSON.parse(cap.stdout()).data).toEqual({ categories: ["scene"] });
   });
 
-  test("search 直达 search_tools，args 含 query/category/tags", async () => {
-    const { port, requests } = await recordingServer(() => envelope(okEnvelope([textContent('{"results":[]}')])));
+  test("search 直达 catalog.search，args 含 query/category/tags", async () => {
+    const { port, requests } = await recordingServer(() => [catalogEntry("mock_tool")]);
     const cap = captureOutput();
     const code = await search(["spawn"], { id: "gda-test-native-" + String(port), category: "scene", tagsText: "a,,b" });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
+    expect(requests[0].gcpMethod).toBe("catalog.search");
     expect(requests[0].params).toEqual({
       name: "search_tools",
       arguments: { query: "spawn", category: "scene", tags: ["a", "b"] },
     });
   });
 
-  test("search 无 query 时改用 list_categories", async () => {
-    const { port, requests } = await recordingServer(() =>
-      envelope(okEnvelope([textContent('{"categories":[{"id":"Scene"}]}')])),
-    );
+  test("search 无 query 时改用 catalog.list/list_categories", async () => {
+    const { port, requests } = await recordingServer(() => [catalogEntry("mock_tool")]);
     const cap = captureOutput();
     const code = await search([], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
+    expect(requests[0].gcpMethod).toBe("catalog.list");
     expect(requests[0].params).toEqual({ name: "list_categories", arguments: {} });
-    expect(JSON.parse(cap.stdout()).data).toEqual({ categories: [{ id: "Scene" }] });
+    expect(JSON.parse(cap.stdout()).data).toEqual({ categories: ["scene"] });
   });
 
   test("call 忽略已删除的 --direct，仍经 call_tool 包装", async () => {
@@ -177,13 +291,15 @@ describe("请求形状", () => {
     });
   });
 
-  test("describe 直达 get_tool_detail", async () => {
-    const { port, requests } = await recordingServer(() => envelope(okEnvelope([textContent('{"name":"move_agent"}')])));
+  test("describe 直达 catalog.describe 并投影 get_tool_detail", async () => {
+    const { port, requests } = await recordingServer(() => catalogEntry("move_agent"));
     const cap = captureOutput();
     const code = await runDescribe(["move_agent"], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
+    expect(requests[0].gcpMethod).toBe("catalog.describe");
     expect(requests[0].params).toEqual({ name: "get_tool_detail", arguments: { name: "move_agent" } });
+    expect(JSON.parse(cap.stdout()).data).toEqual(catalogEntry("move_agent"));
   });
 
   test("call 元工具直达", async () => {
@@ -309,30 +425,35 @@ describe("载荷提取", () => {
     expect(envelope.data).toEqual({ a: 1 });
   });
 
-  test("--raw 输出脱敏信封", async () => {
+  test("--raw 输出原生信封且不泄漏图片数据", async () => {
     const png = Buffer.from("89504e470d0a1a0a", "hex");
     const { port } = await recordingServer(() =>
-      envelope({
-        jsonrpc: "2.0",
-        id: 42,
-        result: { content: [textContent('{"ok":true}'), { type: "image", mimeType: "image/png", data: png.toString("base64") }] },
-      }),
+      okEnvelope([
+        textContent(JSON.stringify({
+          content: [
+            textContent('{"ok":true}'),
+            { type: "image", mimeType: "image/png", data: "<redacted 8 bytes>" },
+          ],
+        })),
+      ]),
     );
     const cap = captureOutput();
     const code = await ping([], { id: "gda-test-native-" + String(port), raw: true });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
     const display = JSON.parse(cap.stdout()).data;
-    expect(typeof display.id).toBe("number");
-    expect(display.result.content[1].data).toBe("<redacted 8 bytes>");
+    expect(display.status).toBe("ok");
+    expect(display.payload.content[1].data).toBe("<redacted 8 bytes>");
     expect(cap.stdout()).not.toContain(png.toString("base64"));
   });
 
-  test("text 非 JSON 报传输错误", async () => {
+  test("text 非 JSON 转为服务端错误并以 exit 1 报出", async () => {
     const { port } = await recordingServer(() => envelope(okEnvelope([textContent("not-json")])));
-    const e = await catchCliError(ping([], { id: "gda-test-native-" + String(port) }));
-    expect(e.code).toBe(ExitCode.Transport);
-    expect(e.message).toContain("not valid JSON");
+    const cap = captureOutput();
+    const code = await ping([], { id: "gda-test-native-" + String(port) });
+    cap.restore();
+    expect(code).toBe(ExitCode.ToolFailure);
+    expect(cap.stderr()).toContain("not valid JSON");
   });
 
   test("content 为空报传输错误", async () => {
@@ -345,25 +466,17 @@ describe("载荷提取", () => {
 
 describe("search 投影", () => {
   test("query 输出 results 并只保留 name/score", async () => {
-    const { port } = await recordingServer(() =>
-      envelope(
-        okEnvelope([
-          textContent(
-            JSON.stringify({
-              results: [
-                { name: "move_agent", score: 0.9, extra: 1 },
-                { name: "ping", score: 0.1 },
-              ],
-            }),
-          ),
-        ]),
-      ),
-    );
+    const { port } = await recordingServer(() => [
+      { ...catalogEntry("move_agent"), score: 0.9, extra: 1 },
+      { ...catalogEntry("spawn_node"), score: 0.1 },
+    ]);
     const cap = captureOutput();
     const code = await search(["spawn"], { id: "gda-test-native-" + String(port) });
     cap.restore();
     expect(code).toBe(ExitCode.Success);
-    expect(JSON.parse(cap.stdout()).data).toEqual({ results: [{ name: "move_agent", score: 0.9 }] });
+    expect(JSON.parse(cap.stdout()).data).toEqual({
+      results: [{ name: "move_agent", score: 0.9 }, { name: "spawn_node", score: 0.1 }],
+    });
   });
 });
 

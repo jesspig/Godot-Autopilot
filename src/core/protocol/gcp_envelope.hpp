@@ -51,6 +51,7 @@ enum class Backpressure { none, soft, hard };
 struct Param {
   std::string key;
   std::string value;
+  std::string typed_value;
 };
 
 using Params = std::vector<Param>;
