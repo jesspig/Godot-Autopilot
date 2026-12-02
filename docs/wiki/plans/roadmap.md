@@ -39,7 +39,7 @@ resource: src/
 
 ## 已交付：P1 AI 易用性
 
-- **错误水印 doorbell**：所有 MCP 响应顶层附 `new_errors_since_last_call`（一次性消费）；编辑器侧计 error 结果、游戏侧计 runtime_error（`src/core/error_watermark.hpp`）
+- **错误水印 doorbell（已移除）**：原 MCP 响应顶层 `new_errors_since_last_call` 与编辑器/游戏侧错误计数已随错误水印模块删除；现行以 trace 事件与错误码为准
 - **undo 接入**：create/delete/rename/reparent 场景节点全走 `EditorUndoRedoManager`（响应带 `undoable` 字段）；`property_set` 可撤销（Object 型值降级 `undoable:false`）；`batch_execute` 新增 `rollback_on_error`（按 EditorUndoRedo version 差值整批撤销）
 - **readiness 门控**（`src/core/editor_readiness.{hpp,cpp}`）：导入/扫描进行中时 reimport 类调用返回 `retryable:true` 软错误（retry_after_ms=500），scan 幂等跳过
 - **`code_execute` timeout 上界与派发预算同源**（越界值直接报错而非静默接受；此前 schema 声称上限但实现未校验）——上界取 `min(GDA_CODE_EXEC_MAX_TIMEOUT_MS = 27000, 生效长阻塞派发预算)`，默认环境下 27000ms，由 `code_exec_ops::max_timeout_ms()` 单一来源给出

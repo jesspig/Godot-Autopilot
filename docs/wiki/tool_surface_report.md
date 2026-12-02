@@ -1,7 +1,7 @@
 ---
 type: 审计报告
 title: 工具面压缩审计报告
-description: 工具面审计：catalog 459→253、生产别名 317、能力矩阵 562 行 catalog 568 缺失 0、副作用分布（CodeExecute 5→6）、安全机制与未验证项
+description: 工具面审计：catalog 459→253、生产别名 317、能力矩阵 562 行 catalog 566 缺失 0、副作用分布（CodeExecute 5→6）、安全机制与未验证项
 tags:
   - 工具面
   - 审计
@@ -103,7 +103,7 @@ resource: devtools/commands/tool-audit.ts
 | 指标 | 数值 | 来源 |
 | --- | ---: | --- |
 | 矩阵域行 `row_count` | 561 | `capability_matrix.rows` |
-| 含系统/元的 catalog 行 | 568 | `catalog_row_count` |
+| 含系统/元的 catalog 行 | 566 | `catalog_row_count` |
 | `mapped` | 315 | 旧工具名 → canonical |
 | `kept` | 253 | 247 域行 + 6 系统/元行 |
 | `missing` | 0 | `catalog_row_count - mapped - kept` |

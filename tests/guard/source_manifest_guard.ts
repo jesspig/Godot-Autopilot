@@ -501,6 +501,10 @@ function runSelfTests(): number {
 function main(): number {
   const args = process.argv.slice(2);
   try {
+    if (args.length === 1 && args[0] === "--list") {
+      for (const item of [...scanRoot(ROOT).productionEntries].sort()) console.log(item);
+      return 0;
+    }
     if (args.length === 1 && args[0] === "--self-test") return runSelfTests();
     let root = ROOT;
     if (args.length === 2 && args[0] === "--root") {

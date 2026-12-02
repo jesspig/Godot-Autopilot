@@ -224,7 +224,8 @@ add_test(NAME layering_guard_self_test
 
 # ── ctest 注册: 版本号一致性守卫（零依赖，读源码断言，全部版本钉与 VERSION 同值） ──
 add_test(NAME version_sync_guard
-    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/version_sync_guard.ts")
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/version_sync_guard.ts"
+            --build-dir "${CMAKE_BINARY_DIR}")
 add_test(NAME version_sync_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/version_sync_guard.ts" --self-test)
 
@@ -327,7 +328,9 @@ add_test(NAME tool_metadata_guard_self_test
 
 add_test(NAME test_inventory_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/test_inventory_guard.ts")
-set_tests_properties(test_inventory_guard PROPERTIES
+add_test(NAME test_inventory_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/test_inventory_guard.ts" --self-test)
+set_tests_properties(test_inventory_guard test_inventory_guard_self_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     LABELS "guard")
 
@@ -351,6 +354,9 @@ set_tests_properties(
     tool_metadata_guard
     install_docs_guard
     install_docs_guard_self_test
+    install_script_guard
+    install_script_guard_self_test
+    tool_metadata_guard_self_test
     zip_layout_guard
     wiki_guard
     wiki_guard_self_test
