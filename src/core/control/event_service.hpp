@@ -31,6 +31,7 @@ public:
 
   explicit EventService(std::size_t soft_limit = 100,
                         std::size_t hard_limit = 1000);
+  void set_limits(std::size_t soft_limit, std::size_t hard_limit);
 
   EventRecord publish(const std::string &instance_id,
                       const std::string &event_type,

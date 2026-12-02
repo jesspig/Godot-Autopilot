@@ -17,7 +17,7 @@ function asRecord(value: unknown): Record<string, unknown> {
   return {};
 }
 
-function buildStatus(target: ResolvedTarget, payload: Record<string, unknown>): Record<string, unknown> {
+export function buildStatus(target: ResolvedTarget, payload: Record<string, unknown>): Record<string, unknown> {
   const pluginVersion =
     typeof payload.version === "string" ? payload.version : target.pluginVersion;
   const toolCount =

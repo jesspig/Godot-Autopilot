@@ -363,13 +363,15 @@ TEST(GcpDispatcherTest, EventsSubscribeAndResumeDeliverEnvelopes) {
   EXPECT_EQ(dispatcher.pending_events(), 2u);
 }
 
-TEST(GcpDispatcherTest, DISABLED_EventsResumeTruncatesUnderHardBackpressure) {
+TEST(GcpDispatcherTest, EventsResumeTruncatesUnderHardBackpressure) {
   ControlService service;
+  service.events().set_limits(2, 4);
   GcpDispatcher dispatcher(service, "inst-1");
   bool ok = false;
   const DispatchResult subscribed = dispatcher.handle_frame(
       21, fixture::make_request_json("events.subscribe", "sub-1", "inst-1",
-                                      {{"cursor", "0"}}));
+                                      {{"cursor", "0"},
+                                       {"event_type", "task.updated"}}));
   const gcp::GcpEnvelope sub_response = fixture::parse_response(subscribed.response_text, ok);
   ASSERT_TRUE(ok);
   ASSERT_EQ(sub_response.status, gcp::Status::ok);
@@ -380,19 +382,22 @@ TEST(GcpDispatcherTest, DISABLED_EventsResumeTruncatesUnderHardBackpressure) {
   const std::size_t end_quote = sub_body->find('"', marker);
   const std::string subscription_id = sub_body->substr(
       marker, end_quote == std::string::npos ? std::string::npos : end_quote - marker);
-  for (std::size_t index = 0; index < 1001; ++index) {
+  for (std::size_t index = 0; index < 6; ++index) {
     service.events().publish("inst-1", "task.updated", std::to_string(index));
   }
+  ASSERT_EQ(service.events().pending_for(subscription_id), 6u);
   const DispatchResult resumed = dispatcher.handle_frame(
       21, fixture::make_request_json(
               "events.resume", "resume-1", "inst-1",
-              {{"limit", "20"}, {"subscription_id", subscription_id}}));
+              {{"limit", "2"}, {"subscription_id", subscription_id}}));
   const gcp::GcpEnvelope resume_response = fixture::parse_response(resumed.response_text, ok);
   ASSERT_TRUE(ok);
+  EXPECT_EQ(resume_response.status, gcp::Status::ok);
   const std::string *resume_body = gcp::find_param(resume_response.params, "result");
   ASSERT_NE(resume_body, nullptr);
   EXPECT_NE(resume_body->find("backpressure_truncated"), std::string::npos);
-  EXPECT_GT(service.events().pending_for(subscription_id), 0u);
+  EXPECT_NE(resume_body->find("\"delivered\":2"), std::string::npos);
+  EXPECT_EQ(service.events().pending_for(subscription_id), 4u);
 }
 
 TEST(GcpDispatcherTest, EventsUnsubscribeReleasesSubscription) {

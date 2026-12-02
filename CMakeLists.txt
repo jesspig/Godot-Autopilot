@@ -65,6 +65,7 @@ include(skill_gen)
 # godot-autopilot — SHARED (GDExtension)
 # ====================================================================
 configure_file(src/core/version.hpp.in "${CMAKE_BINARY_DIR}/generated/version.hpp" @ONLY)
+configure_file(cli/src/version.ts.in "${CMAKE_CURRENT_SOURCE_DIR}/cli/src/version.ts" @ONLY)
 
 include(cmake/sources/gda_core.cmake)
 include(cmake/sources/api_contract.cmake)

@@ -5,7 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-import { run as runRestart } from "../src/commands/restart";
+import { restartPortNote, run as runRestart } from "../src/commands/restart";
 import { ExitCode } from "../src/errors";
 import { isAlive, spawnEditor } from "../src/process";
 import { loadRegistry, saveRegistry, type InstanceEntry } from "../src/registry";
@@ -358,4 +358,28 @@ describe.skip("restart", () => {
     expect(isAlive(pid)).toBe(false);
     expect(loadRegistry().instances).toHaveLength(1);
   }, TEST_TIMEOUT_MS);
+});
+
+
+describe("restart 覆盖恢复（注入式零等待）", () => {
+  test("未命中实例时返回传输错误且不写登记", async () => {
+    const { code, stdout, stderr } = await captureStdout(() => runRestart(["p99999999"], { noImport: true }));
+    expect(code).toBe(ExitCode.Transport);
+    expect(stdout.trim()).toBe("");
+    expect(stderr).not.toContain('"restarted":true');
+    expect(registeredInstances()).toHaveLength(0);
+  });
+
+  test("位置 id 与 --id 互斥时报用法错误", async () => {
+    const { code, stderr } = await captureStdout(() => runRestart(["p1"], { id: "p1", noImport: true }));
+    expect(code).toBe(ExitCode.Usage);
+    expect(stderr).toContain("use only one of");
+  });
+
+  test("端口说明函数保持同端口不提示、变端口提示插件决定", async () => {
+    expect(restartPortNote(9530, 9530)).toBeNull();
+    const note = restartPortNote(9530, 9531);
+    expect(note).toContain("9531");
+    expect(note).toContain("plugin");
+  });
 });

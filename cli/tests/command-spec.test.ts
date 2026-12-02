@@ -171,3 +171,24 @@ describe("alias 与补全", () => {
     expect(completionCandidates(["editor", "stop", "--f"])).not.toContain("--extends");
   });
 });
+
+describe("completionCandidates 空参", () => {
+  test("空 argv 返回顶层命令组候选", () => {
+    const candidates = completionCandidates([]);
+    expect(candidates).toContain("editor");
+    expect(candidates).toContain("cache");
+    expect(candidates.every((name) => !name.startsWith("--"))).toBe(true);
+  });
+
+  test("空字符串当前词只返回顶层候选", () => {
+    const candidates = completionCandidates([""]);
+    expect(candidates).toContain("commands");
+    expect(candidates).not.toContain("--help");
+  });
+
+  test("未知顶层词不返回命令组候选", () => {
+    const candidates = completionCandidates(["definitely-not-a-command"]);
+    expect(candidates).toEqual([]);
+    expect(candidates).not.toContain("editor");
+  });
+});

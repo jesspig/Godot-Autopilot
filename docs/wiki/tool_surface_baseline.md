@@ -35,7 +35,7 @@ resource: devtools/commands/tool-audit.ts
 | schema 非空 | 236 | `parameter_schema.non_empty` / `schema_non_empty` |
 | schema 空 | 17 | `parameter_schema.empty` / `schema_empty` |
 | 能力矩阵域行 | 562 | `capability_matrix.row_count` |
-| 含系统/元的 catalog 行 | 568 | `capability_matrix.catalog_row_count` |
+| 含系统/元的 catalog 行 | 566 | `capability_matrix.catalog_row_count` |
 | `mapped` | 315 | `capability_matrix.mapped_count` |
 | `kept` | 253 | `capability_matrix.kept_count` |
 | `missing` | 0 | `capability_matrix.missing_count` |

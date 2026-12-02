@@ -193,6 +193,36 @@ if(GDA_GCP_CONTRACT_TEST_SOURCES)
     gtest_discover_tests(gda_gcp_contract_tests PROPERTIES LABELS "gcp_contract")
 endif()
 
+# ====================================================================
+# gda_contract_server — 无 Godot 依赖的契约服务器 (GCP 核心 + IPC 传输)
+# ====================================================================
+set(GDA_CONTRACT_SERVER_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/contract/server.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/contract/control_shim.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/transport/ipc_transport.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/transport/ipc_framing.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/transport/api_token.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/observability/log_system.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/protocol/gcp_envelope.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/control/gcp_dispatcher.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/control/catalog_service.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/control/job_service.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/control/event_service.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/control/trace_service.cpp
+    ${CMAKE_SOURCE_DIR}/src/util/json_value.cpp)
+
+add_executable(gda_contract_server ${GDA_CONTRACT_SERVER_SOURCES})
+target_include_directories(gda_contract_server PRIVATE
+    ${CMAKE_SOURCE_DIR}/src ${CMAKE_BINARY_DIR}/generated)
+if(WIN32)
+    target_compile_definitions(gda_contract_server PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(gda_contract_server PRIVATE ws2_32)
+endif()
+target_link_libraries(gda_contract_server PRIVATE Threads::Threads)
+set_target_properties(gda_contract_server PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON)
+
 
 # ── ctest 注册: 迁移守卫（零依赖，读源码断言，无需构建产物） ──
 add_test(NAME migration_guard
@@ -224,7 +254,8 @@ add_test(NAME layering_guard_self_test
 
 # ── ctest 注册: 版本号一致性守卫（零依赖，读源码断言，全部版本钉与 VERSION 同值） ──
 add_test(NAME version_sync_guard
-    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/version_sync_guard.ts")
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/version_sync_guard.ts"
+            --build-dir "${CMAKE_BINARY_DIR}")
 add_test(NAME version_sync_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/version_sync_guard.ts" --self-test)
 
@@ -241,9 +272,13 @@ add_test(NAME source_manifest_guard_self_test
 add_test(NAME no_mcp_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/no_mcp_guard.ts"
             --root "${CMAKE_SOURCE_DIR}" --strict)
+add_test(NAME no_mcp_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/no_mcp_guard.ts" --self-test)
 add_test(NAME no_mcp_json_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/no_mcp_json_guard.ts"
             --root "${CMAKE_SOURCE_DIR}" --strict)
+add_test(NAME no_mcp_json_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/no_mcp_json_guard.ts" --self-test)
 
 # ── ctest 注册: 工具域守卫（零依赖，读源码断言域规格与实现同名前缀） ──
 # 断言 src/tools/<X>_tools.hpp 存在同前缀 <X>_ops.cpp / <X>_*_ops.cpp，
@@ -265,6 +300,8 @@ add_test(NAME install_script_guard_self_test
 
 add_test(NAME zip_layout_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/zip_layout_guard.ts")
+add_test(NAME zip_layout_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/zip_layout_guard.ts" --self-test)
 
 # ── ctest 注册: 知识库漂移守卫（现行 wiki 页与技能书的路径引用 + 数值核算总表）──
 add_test(NAME wiki_guard
@@ -280,6 +317,18 @@ set_tests_properties(cli_contract PROPERTIES
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     TIMEOUT 300)
 
+# ── ctest 注册: 契约夹具与端到端（无 Godot 依赖）──
+add_test(NAME contract_fixture_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/contract_fixture_guard.ts"
+            --root "${CMAKE_SOURCE_DIR}")
+add_test(NAME contract_fixture_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/contract_fixture_guard.ts" --self-test)
+add_test(NAME cli_contract_e2e
+    COMMAND "${GDA_BUN_EXECUTABLE}" test cli/tests/contract-e2e.test.ts)
+set_tests_properties(contract_fixture_guard contract_fixture_guard_self_test cli_contract_e2e PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    TIMEOUT 180
+    LABELS "gcp_contract")
 # ── ctest 注册: skills 契约守卫（Bun 直跑；失败输出文件:行号）──
 # 校验技能书旧关键词、gda 命令/参数与 status 字段契约；
 # 与 cli_unit 里的 skills_contract.test.ts 共享同一实现。
@@ -327,7 +376,9 @@ add_test(NAME tool_metadata_guard_self_test
 
 add_test(NAME test_inventory_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/test_inventory_guard.ts")
-set_tests_properties(test_inventory_guard PROPERTIES
+add_test(NAME test_inventory_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/test_inventory_guard.ts" --self-test)
+set_tests_properties(test_inventory_guard test_inventory_guard_self_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     LABELS "guard")
 
@@ -346,12 +397,18 @@ set_tests_properties(
     source_manifest_guard
     source_manifest_guard_self_test
     no_mcp_guard
+    no_mcp_guard_self_test
     no_mcp_json_guard
+    no_mcp_json_guard_self_test
     tool_domain_guard
     tool_metadata_guard
     install_docs_guard
     install_docs_guard_self_test
+    install_script_guard
+    install_script_guard_self_test
+    tool_metadata_guard_self_test
     zip_layout_guard
+    zip_layout_guard_self_test
     wiki_guard
     wiki_guard_self_test
     migration_guard_self_test
@@ -364,3 +421,20 @@ set_tests_properties(
     PROPERTIES LABELS "guard")
 
 set_tests_properties(cli_contract cli_unit PROPERTIES LABELS "cli")
+# engine 层在盘点中显式可见：设置 GDA_GODOT_BIN 时注册真实 smoke；
+# 未提供时保留一条禁用条目，提示 77 个引擎用例需手动执行。
+if(DEFINED ENV{GDA_GODOT_BIN})
+    add_test(NAME engine_smoke
+        COMMAND ${GDA_BUN_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/engine/smoke.ts
+            --godot $ENV{GDA_GODOT_BIN}
+            --cli ${GDA_BUN_EXECUTABLE}
+            --cli-runner ${CMAKE_SOURCE_DIR}/cli/bin/gda.ts
+            --project ${CMAKE_SOURCE_DIR}/tests/engine/project
+            --mode headless
+            --report ${CMAKE_BINARY_DIR}/engine-report.json)
+    set_tests_properties(engine_smoke PROPERTIES LABELS "engine;integration" TIMEOUT 900)
+else()
+    add_test(NAME engine_smoke_manual
+        COMMAND ${CMAKE_COMMAND} -E echo "[engine] skipped: set GDA_GODOT_BIN to run the real Godot smoke (77 manual cases)")
+    set_tests_properties(engine_smoke_manual PROPERTIES LABELS "engine;integration" DISABLED TRUE)
+endif()
