@@ -461,9 +461,9 @@ JV wait_os_process(int64_t op_id, int64_t timeout_ms) {
     const int64_t remaining_ms = deadline_ms - steady_now_ms();
     if (remaining_ms <= 0)
       break;
-    const JV slice = dispatch::run_main_thread_slice(
-        queue, "execute_os_process",
-        [op_id]() { return advance_os_process(op_id); }, remaining_ms);
+    const JV slice = dispatch::submit_with_budget(
+        queue, dispatch::make_submit_request("execute_os_process", remaining_ms),
+        [op_id]() { return advance_os_process(op_id); }).result;
     if (slice.Find("error") != nullptr)
       return slice;
     const auto *done_p = slice.Find("done");
@@ -482,9 +482,9 @@ JV wait_os_process(int64_t op_id, int64_t timeout_ms) {
       pid = state->pid;
   }
   bool termination_confirmed = false;
-  const JV kill_result = dispatch::run_main_thread_slice(
-      queue, "execute_os_process kill",
-      [op_id]() { return kill_os_process(op_id); }, kProcessKillBudgetMs);
+  const JV kill_result = dispatch::submit_with_budget(
+      queue, dispatch::make_submit_request("execute_os_process kill", kProcessKillBudgetMs),
+      [op_id]() { return kill_os_process(op_id); }).result;
   const JV *killed_p = kill_result.Find("killed");
   if (killed_p != nullptr && killed_p->IsBool()) {
     termination_confirmed = killed_p->GetBool();

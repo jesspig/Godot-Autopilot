@@ -410,12 +410,12 @@ TEST(RegisterAllSurfaceTest, RetiredMetaToolNamesAreUnknown) {
       task_queue, task_catalog, task_index, 9532);
   ASSERT_NE(registry, nullptr);
   godot_autopilot::runtime_ops::set_editor_queue(&task_queue);
+  task_queue.drain();
   for (const char *name : {"call_tool", "batch_execute"}) {
     EXPECT_EQ(registry->find_meta(name), nullptr) << name;
     EXPECT_FALSE(task_catalog.get_tool(name).has_value()) << name;
     godot_autopilot::util::JsonValue args(godot_autopilot::util::JsonValue::object_tag);
     godot_autopilot::dispatch::DepthContext ctx;
-    ctx.run_on_calling_thread = true;
     const auto result = godot_autopilot::dispatch::call_handler(name, args, ctx);
     const auto *err = result.Find("error");
     ASSERT_NE(err, nullptr) << name;
@@ -623,8 +623,6 @@ TEST(RegisterAllSurfaceTest, ConcurrentInvocationSeesSingleConsistentSnapshot) {
   std::vector<std::thread> readers;
   for (int i = 0; i < 4; ++i) {
     readers.emplace_back([&]() {
-      godot_autopilot::dispatch::DepthContext ctx;
-      ctx.run_on_calling_thread = true;
       while (!stop.load()) {
         const godot_autopilot::SurfacePtr surface =
             godot_autopilot::acquire_tool_surface();

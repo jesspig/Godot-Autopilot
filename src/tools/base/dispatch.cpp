@@ -8,9 +8,8 @@
 #include "core/observability/trace_recorder.hpp"
 #include "core/export_guard.hpp"
 #include "tools/base/dispatch.hpp"
+#include "tools/base/domain_hooks.hpp"
 #include "tools/base/job_wait.hpp"
-#include "tools/domains/editor/editor_ops.hpp"
-#include "tools/domains/os/os_ops.hpp"
 #include "tools/base/register_all.hpp"
 #include "tools/base/tool_surface.hpp"
 #include "tools/base/runtime_ops.hpp"
@@ -488,138 +487,134 @@ godot_autopilot::util::JsonValue exec_timeout_result(int64_t timeout_ms,
   return result;
 }
 
-godot_autopilot::util::JsonValue run_on_main_thread_with_budget(
-    CommandQueue &queue, const std::string &tool_name, uint32_t flags,
-    std::function<godot_autopilot::util::JsonValue()> fn) {
+SubmitOutcome submit_with_budget(CommandQueue &queue, const SubmitRequest &request,
+                                 std::function<godot_autopilot::util::JsonValue()> fn) {
+  SubmitOutcome out;
+  const auto started = std::chrono::steady_clock::now();
+  const auto elapsed_ms = [started]() {
+    return static_cast<int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::steady_clock::now() - started)
+                                    .count());
+  };
   if (queue.is_main_thread()) {
-    return fn();
+    try {
+      out.result = fn();
+    } catch (const std::exception &ex) {
+      out.waited_ms = elapsed_ms();
+      out.error = std::string("editor main thread task failed: ") + ex.what();
+      out.result = internal_error_result(request.label, ex.what());
+      return out;
+    } catch (...) {
+      out.waited_ms = elapsed_ms();
+      out.error = "editor main thread task failed: unexpected C++ exception";
+      out.result = internal_error_result(request.label, "unexpected C++ exception");
+      return out;
+    }
+    out.waited_ms = elapsed_ms();
+    if (request.check_inline_budget && request.budget_ms > 0 &&
+        out.waited_ms > request.budget_ms) {
+      out.timed_out = true;
+      out.error = "editor main thread inline task '" + request.label + "' exceeded its " +
+                  std::to_string(request.budget_ms) + " ms budget after " +
+                  std::to_string(out.waited_ms) +
+                  " ms; the task already ran to completion and could not be preempted";
+      out.result = main_thread_timeout_result(request.label, out.waited_ms, false);
+      return out;
+    }
+    out.ok = true;
+    return out;
   }
-  int64_t budget_ms = main_thread_wait_budget_ms(
-      flags, dispatch_wait_default_ms(), dispatch_wait_health_ms(),
-      dispatch_wait_long_blocking_ms());
-  if (budget_ms <= 0) {
-    budget_ms = dispatch_wait_default_ms();
-  }
-  const auto submit_time = std::chrono::steady_clock::now();
   CommandQueue::TrackedSubmission<godot_autopilot::util::JsonValue> submission;
   try {
     const CommandQueue::Stats stats_before = queue.stats();
-    if (stats_before.capacity > 0 &&
-        stats_before.pending >= stats_before.capacity) {
-      return queue_unavailable_result(tool_name,
-                                      "the command queue is full",
-                                      stats_before,
-                                      queue.oldest_pending_age_ms(),
-                                      queue.last_drain_age_ms(), 0);
+    if (stats_before.capacity > 0 && stats_before.pending >= stats_before.capacity) {
+      out.error = "the command queue is full";
+      out.result = queue_unavailable_result(request.label, out.error, stats_before,
+                                             queue.oldest_pending_age_ms(),
+                                             queue.last_drain_age_ms(), 0);
+      return out;
     }
     if (queue.is_closed()) {
-      return queue_unavailable_result(tool_name,
-                                      "the command queue is closed",
-                                      stats_before,
-                                      queue.oldest_pending_age_ms(),
-                                      queue.last_drain_age_ms(), 0);
+      out.error = "the command queue is closed";
+      out.result = queue_unavailable_result(request.label, out.error, stats_before,
+                                             queue.oldest_pending_age_ms(),
+                                             queue.last_drain_age_ms(), 0);
+      return out;
     }
     submission = queue.submit_tracked(std::move(fn));
   } catch (const std::exception &ex) {
-    return queue_unavailable_result(tool_name, std::string(ex.what()));
+    out.error = ex.what();
+    out.result = queue_unavailable_result(request.label, out.error);
+    return out;
   } catch (...) {
-    return queue_unavailable_result(tool_name, "unknown queue failure");
+    out.error = "unknown queue failure";
+    out.result = queue_unavailable_result(request.label, out.error);
+    return out;
   }
+  const int64_t budget_ms = request.budget_ms > 0 ? request.budget_ms : 1;
   std::future_status status = std::future_status::timeout;
   try {
     status = submission.future.wait_for(std::chrono::milliseconds(budget_ms));
   } catch (const std::exception &ex) {
-    return queue_unavailable_result(tool_name, std::string(ex.what()));
+    out.error = ex.what();
+    out.result = queue_unavailable_result(request.label, out.error);
+    return out;
   } catch (...) {
-    return queue_unavailable_result(tool_name, "unknown queue failure");
+    out.error = "unknown queue failure";
+    out.result = queue_unavailable_result(request.label, out.error);
+    return out;
   }
   if (status == std::future_status::ready) {
+    out.waited_ms = elapsed_ms();
     try {
-      return submission.future.get();
+      out.result = submission.future.get();
+      out.ok = true;
+      return out;
     } catch (const CommandQueue::Rejected &ex) {
-      return queue_unavailable_result(
-          tool_name, ex.what(), queue.stats(),
-          queue.oldest_pending_age_ms(), queue.last_drain_age_ms(),
-          std::chrono::duration_cast<std::chrono::milliseconds>(
-              std::chrono::steady_clock::now() - submit_time)
-              .count());
+      out.error = ex.what();
+      out.result = queue_unavailable_result(request.label, out.error, queue.stats(),
+                                             queue.oldest_pending_age_ms(),
+                                             queue.last_drain_age_ms(), out.waited_ms);
+      return out;
     } catch (const std::exception &ex) {
-      return internal_error_result(tool_name, ex.what());
+      out.error = ex.what();
+      out.result = internal_error_result(request.label, ex.what());
+      return out;
     } catch (...) {
-      return internal_error_result(tool_name, "unexpected C++ exception");
+      out.error = "unexpected C++ exception";
+      out.result = internal_error_result(request.label, "unexpected C++ exception");
+      return out;
     }
   }
   bool cancelled = false;
-  int64_t waited_ms = budget_ms;
   CommandQueue::Stats stats;
   int64_t oldest_pending_ms = -1;
   int64_t last_drain_age_ms = -1;
   try {
     cancelled = queue.cancel(submission.id);
-    waited_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::chrono::steady_clock::now() - submit_time)
-                    .count();
-    stats = queue.stats();
     oldest_pending_ms = queue.oldest_pending_age_ms();
     last_drain_age_ms = queue.last_drain_age_ms();
+    stats = queue.stats();
   } catch (...) {
     cancelled = false;
   }
-  emit_dispatch_timeout_observation(tool_name, waited_ms, stats,
-                                    oldest_pending_ms, last_drain_age_ms,
-                                    cancelled);
-  return dispatch_timeout_result(
-      tool_name, waited_ms, stats, oldest_pending_ms, last_drain_age_ms,
-      cancelled, (flags & tool_flags::kHealthProbe) != 0);
-}
-
-godot_autopilot::util::JsonValue run_main_thread_slice(CommandQueue &queue, const std::string &label,
-                                     std::function<godot_autopilot::util::JsonValue()> slice,
-                                     int64_t budget_ms) {
-  if (queue.is_main_thread()) {
-    return slice();
+  const int64_t elapsed = elapsed_ms();
+  out.waited_ms = elapsed < budget_ms ? elapsed : budget_ms;
+  out.timed_out = true;
+  out.cancelled = cancelled;
+  out.error = main_thread_timeout_message(request.label, out.waited_ms, cancelled);
+  if (request.tool_error_result) {
+    emit_dispatch_timeout_observation(request.label, out.waited_ms, stats,
+                                       oldest_pending_ms, last_drain_age_ms,
+                                       cancelled);
+    out.result = dispatch_timeout_result(request.label, out.waited_ms, stats,
+                                          oldest_pending_ms, last_drain_age_ms,
+                                          cancelled,
+                                          (request.flags & tool_flags::kHealthProbe) != 0);
+  } else {
+    out.result = main_thread_timeout_result(request.label, out.waited_ms, cancelled);
   }
-  const auto submit_time = std::chrono::steady_clock::now();
-  CommandQueue::TrackedSubmission<godot_autopilot::util::JsonValue> submission;
-  try {
-    submission = queue.submit_tracked(std::move(slice));
-  } catch (const std::exception &ex) {
-    return queue_unavailable_result(label, ex.what());
-  } catch (...) {
-    return queue_unavailable_result(label, "unknown queue failure");
-  }
-  std::future_status status = std::future_status::timeout;
-  try {
-    status = submission.future.wait_for(std::chrono::milliseconds(budget_ms));
-  } catch (const std::exception &ex) {
-    return queue_unavailable_result(label, ex.what());
-  } catch (...) {
-    return queue_unavailable_result(label, "unknown queue failure");
-  }
-  if (status != std::future_status::ready) {
-    bool cancelled = false;
-    int64_t waited_ms = budget_ms;
-    try {
-      cancelled = queue.cancel(submission.id);
-      const int64_t elapsed_ms =
-          std::chrono::duration_cast<std::chrono::milliseconds>(
-              std::chrono::steady_clock::now() - submit_time)
-              .count();
-      waited_ms = elapsed_ms < budget_ms ? elapsed_ms : budget_ms;
-    } catch (...) {
-      cancelled = false;
-    }
-    return main_thread_timeout_result(label, waited_ms, cancelled);
-  }
-  try {
-    return submission.future.get();
-  } catch (const CommandQueue::Rejected &ex) {
-    return queue_unavailable_result(label, ex.what());
-  } catch (const std::exception &ex) {
-    return internal_error_result(label, ex.what());
-  } catch (...) {
-    return internal_error_result(label, "unexpected C++ exception");
-  }
+  return out;
 }
 
 godot_autopilot::util::JsonValue resolve_deferred_wait(const std::string &name,
@@ -668,12 +663,10 @@ godot_autopilot::util::JsonValue resolve_deferred_wait(const std::string &name,
     }
     const godot_autopilot::util::JsonValue *id_p = wait_ctx.Find("id");
     const int64_t id = (id_p && id_p->IsInt()) ? id_p->GetInt() : 0;
-    if (kind == "os_process") {
-      awaited = os_ops::wait_os_process(id, timeout);
-    } else if (kind == "editor_scene_switch") {
-      awaited = editor_ops::wait_scene_switch(id, timeout);
-    } else if (kind == "csharp_build") {
-      awaited = editor_ops::wait_csharp_build(wait_ctx, timeout);
+    const domain_hooks::DeferredWaitHook *hook =
+        domain_hooks::deferred_wait(kind);
+    if (hook != nullptr) {
+      awaited = (*hook)(wait_ctx, timeout);
     } else {
       awaited["error"] = godot_autopilot::util::JsonValue(
           "unknown deferred wait kind: " + kind);
@@ -711,7 +704,7 @@ godot_autopilot::util::JsonValue call_handler(const std::string &name,
         name, "the plugin has not attached the editor main thread queue yet "
               "(startup) or has already detached it (shutdown)");
   }
-  if (get_editor_queue().is_main_thread() || depth_ctx.run_on_calling_thread) {
+  if (get_editor_queue().is_main_thread()) {
     return call_handler_with_context(name, args, depth_ctx);
   }
   CommandQueue &queue = get_editor_queue();
@@ -726,9 +719,16 @@ godot_autopilot::util::JsonValue call_handler(const std::string &name,
       }
     }
   }
+  SubmitRequest request;
+  request.label = name;
+  request.flags = flags;
+  request.budget_ms = main_thread_wait_budget_ms(
+      flags, dispatch_wait_default_ms(), dispatch_wait_health_ms(),
+      dispatch_wait_long_blocking_ms());
+  request.tool_error_result = true;
   const auto submit_time = std::chrono::steady_clock::now();
-  return run_on_main_thread_with_budget(
-      queue, name, flags,
+  SubmitOutcome outcome = submit_with_budget(
+      queue, request,
       [name, args, submit_time, depth_ctx] {
         const int64_t waited_ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -737,6 +737,7 @@ godot_autopilot::util::JsonValue call_handler(const std::string &name,
         tools::set_queued_wait_ms(waited_ms);
         return call_handler_with_context(name, args, depth_ctx);
       });
+  return std::move(outcome.result);
 }
 
 godot_autopilot::util::JsonValue export_blocked_json_result() {

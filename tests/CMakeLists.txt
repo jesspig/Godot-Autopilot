@@ -222,6 +222,11 @@ add_test(NAME no_python_guard_self_test
 add_test(NAME main_thread_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/main_thread_guard.ts")
 
+add_test(NAME layering_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/layering_guard.ts")
+add_test(NAME layering_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/layering_guard.ts" --self-test)
+
 # ── ctest 注册: 版本号一致性守卫（零依赖，读源码断言，全部版本钉与 VERSION 同值） ──
 add_test(NAME version_sync_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/version_sync_guard.ts")
@@ -358,6 +363,8 @@ set_tests_properties(
     comment_guard_self_test
     no_python_guard_self_test
     main_thread_guard_self_test
+    layering_guard
+    layering_guard_self_test
     tool_domain_guard_self_test
     PROPERTIES LABELS "guard")
 

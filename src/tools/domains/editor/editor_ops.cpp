@@ -1531,10 +1531,9 @@ godot_autopilot::util::JsonValue wait_scene_switch(int64_t watch_id, int64_t tim
     const int64_t remaining_ms = deadline_ms - steady_now_ms();
     if (remaining_ms <= 0)
       break;
-    const godot_autopilot::util::JsonValue slice = dispatch::run_main_thread_slice(
-        queue, "create_editor_scene",
-        [watch_id]() { return advance_scene_switch(watch_id); },
-        remaining_ms);
+    const godot_autopilot::util::JsonValue slice = dispatch::submit_with_budget(
+        queue, dispatch::make_submit_request("create_editor_scene", remaining_ms),
+        [watch_id]() { return advance_scene_switch(watch_id); }).result;
     if (slice.Find("error") != nullptr)
       return slice;
     const auto *done_p = slice.Find("done");
@@ -1546,9 +1545,9 @@ godot_autopilot::util::JsonValue wait_scene_switch(int64_t watch_id, int64_t tim
           "the scene switch finished without a readable result");
     }
   }
-  const godot_autopilot::util::JsonValue final_slice = dispatch::run_main_thread_slice(
-      queue, "create_editor_scene finalize",
-      [watch_id]() { return advance_scene_switch(watch_id); }, 2000);
+  const godot_autopilot::util::JsonValue final_slice = dispatch::submit_with_budget(
+      queue, dispatch::make_submit_request("create_editor_scene finalize", 2000),
+      [watch_id]() { return advance_scene_switch(watch_id); }).result;
   if (final_slice.Find("error") == nullptr) {
     const auto *done_p = final_slice.Find("done");
     if (done_p && done_p->IsBool() && done_p->GetBool()) {
