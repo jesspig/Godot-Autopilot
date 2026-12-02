@@ -11,6 +11,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -435,38 +436,120 @@ inline bool finish_deferred_trace(const std::string &key,
   return true;
 }
 
-inline godot_autopilot::util::JsonValue validate_dynamic_args(const godot_autopilot::util::JsonValue &args,
-                                            const std::vector<ParamSpec> &params) {
-  godot_autopilot::util::JsonValue accepted(godot_autopilot::util::JsonValue::object_tag);
+struct ArgRules {
+  std::unordered_set<std::string> allowed;
+  std::unordered_map<std::string, std::vector<std::string>> enums;
+  bool strict_unknown = false;
+};
+
+inline ArgRules make_arg_rules(const godot_autopilot::util::JsonValue &schema,
+                               const std::vector<ParamSpec> &params) {
+  ArgRules rules;
+  rules.allowed.insert("confirm");
+  rules.allowed.insert("_meta");
+  for (const ParamSpec &param : params) {
+    rules.allowed.insert(param.name);
+  }
+  rules.strict_unknown = !params.empty();
+  if (!schema.IsObject()) {
+    return rules;
+  }
+  const godot_autopilot::util::JsonValue *properties = schema.Find("properties");
+  if (properties == nullptr || !properties->IsObject()) {
+    return rules;
+  }
+  if (properties->Size() > 0) {
+    rules.strict_unknown = true;
+  }
+  for (const auto &entry : properties->GetObject()) {
+    rules.allowed.insert(entry.first);
+    const godot_autopilot::util::JsonValue *values = entry.second.Find("enum");
+    if (values == nullptr || !values->IsArray()) {
+      continue;
+    }
+    std::vector<std::string> choices;
+    for (const godot_autopilot::util::JsonValue &value : values->GetArray()) {
+      if (value.IsString()) {
+        choices.push_back(value.GetString());
+      }
+    }
+    if (!choices.empty()) {
+      rules.enums[entry.first] = std::move(choices);
+    }
+  }
+  return rules;
+}
+
+inline godot_autopilot::util::JsonValue validate_arguments(
+    const godot_autopilot::util::JsonValue &args,
+    const std::vector<ParamSpec> &params, const ArgRules &rules) {
   if (!args.IsObject()) {
-    godot_autopilot::util::JsonValue error(godot_autopilot::util::JsonValue::object_tag);
-    error["error"] = godot_autopilot::util::JsonValue("tool arguments must be an object");
-    error["code"] = godot_autopilot::util::JsonValue("invalid_arguments");
-    return error;
+    return godot_autopilot::util::ToolOutcome::failure(
+               godot_autopilot::util::ErrorCode::invalid_type,
+               "tool arguments must be an object")
+        .payload;
   }
   std::string definition_error;
   if (!schema::validate_param_defs(params, definition_error)) {
     godot_autopilot::util::JsonValue error(godot_autopilot::util::JsonValue::object_tag);
     error["error"] = godot_autopilot::util::JsonValue(definition_error);
     error["code"] = godot_autopilot::util::JsonValue("invalid_tool_definition");
+    error["retryable"] = godot_autopilot::util::JsonValue(false);
     return error;
-  }
-  if (params.empty()) {
-    return accepted;
   }
   try {
     Args declared(args, params);
     declared.validate_declared();
-    std::vector<ParamSpec> strict_params = params;
-    strict_params.push_back(ParamSpec{"confirm", "boolean", "", false});
-    Args strict(args, strict_params);
-    strict.reject_unknown();
+    if (rules.strict_unknown) {
+      for (const auto &entry : args.GetObject()) {
+        const std::string &name = entry.first;
+        if (rules.allowed.find(name) == rules.allowed.end()) {
+          throw ToolArgError("unknown parameter: " + name,
+                             godot_autopilot::util::ErrorCode::unknown_parameter);
+        }
+      }
+    }
+    for (const auto &choice : rules.enums) {
+      const godot_autopilot::util::JsonValue *value = args.Find(choice.first);
+      if (value == nullptr || value->IsNull()) {
+        continue;
+      }
+      if (!value->IsString()) {
+        throw ToolArgError("invalid parameter: " + choice.first +
+                               " must be a string",
+                           godot_autopilot::util::ErrorCode::invalid_type);
+      }
+      bool found = false;
+      for (const std::string &allowed : choice.second) {
+        if (allowed == value->GetString()) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        std::string expected;
+        for (const std::string &allowed : choice.second) {
+          if (!expected.empty()) expected += "|";
+          expected += allowed;
+        }
+        throw ToolArgError("invalid parameter: " + choice.first +
+                               " must be one of " + expected,
+                           godot_autopilot::util::ErrorCode::invalid_type);
+      }
+    }
   } catch (const ToolArgError &ex) {
-    godot_autopilot::util::JsonValue error(godot_autopilot::util::JsonValue::object_tag);
-    error["error"] = godot_autopilot::util::JsonValue(ex.what());
-    return error;
+    return godot_autopilot::util::ToolOutcome::failure(ex.code(), ex.what()).payload;
   }
-  return accepted;
+  return godot_autopilot::util::JsonValue(godot_autopilot::util::JsonValue::object_tag);
+}
+
+inline godot_autopilot::util::JsonValue validate_dynamic_args(
+    const godot_autopilot::util::JsonValue &args,
+    const std::vector<ParamSpec> &params) {
+  return validate_arguments(
+      args, params,
+      make_arg_rules(godot_autopilot::util::JsonValue(godot_autopilot::util::JsonValue::object_tag),
+                     params));
 }
 
 } // namespace spec_detail
@@ -492,12 +575,14 @@ public:
 private:
   ToolSpec spec_;
   ToolMeta meta_;
+  spec_detail::ArgRules arg_rules_;
   godot_autopilot::util::JsonValue schema_;
 };
 
 inline SpecTool::SpecTool(ToolSpec spec) : spec_(std::move(spec)) {
   schema_ = spec_.raw_schema.IsObject() ? spec_.raw_schema
                                         : schema::build_schema(spec_.params);
+  arg_rules_ = spec_detail::make_arg_rules(schema_, spec_.params);
   meta_ = ToolMeta{spec_.name, spec_.description, spec_.category, spec_.tags};
 }
 
@@ -522,12 +607,10 @@ inline godot_autopilot::util::JsonValue SpecTool::execute(const godot_autopilot:
     return confirmation::risk_ack(spec_.name, spec_.side_effect, args);
   }
   const godot_autopilot::util::JsonValue &call_args = args;
-  if ((spec_.flags & tool_flags::kDynamic) != 0) {
-    godot_autopilot::util::JsonValue validation =
-        spec_detail::validate_dynamic_args(call_args, spec_.params);
-    if (validation.Find("error") != nullptr) {
-      return validation;
-    }
+  const godot_autopilot::util::JsonValue validation =
+      spec_detail::validate_arguments(call_args, spec_.params, arg_rules_);
+  if (validation.Find("error") != nullptr) {
+    return validation;
   }
   godot_autopilot::util::JsonValue result = spec_.handler(call_args);
   result = pipeline::run_post(spec_, call_args, std::move(result));

@@ -127,7 +127,7 @@ TEST_F(DynamicDispatchFixture, ZeroParamDynamicToolRejectsNonObjectArguments) {
 
   const godot_autopilot::util::JsonValue result = godot_autopilot::dispatch::call_handler(
       "zero_param", godot_autopilot::util::JsonValue::Parse("[]"));
-  EXPECT_EQ(code_of(result), "invalid_arguments");
+  EXPECT_EQ(code_of(result), "invalid_type");
 }
 
 TEST_F(DynamicDispatchFixture, InvalidDynamicDefinitionsFailClosedAtRuntime) {

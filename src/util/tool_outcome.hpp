@@ -33,6 +33,9 @@ enum class ErrorCode {
   task_not_found = 14,
   backpressure_exceeded = 15,
   digest_mismatch = 16,
+  missing_parameter = 17,
+  invalid_type = 18,
+  unknown_parameter = 19,
 };
 
 struct ErrorCodeEntry {
@@ -56,6 +59,9 @@ inline constexpr ErrorCodeEntry kErrorCodeTable[] = {
     {ErrorCode::task_not_found, 14, "task_not_found", cli_exit::tool_failure},
     {ErrorCode::backpressure_exceeded, 15, "backpressure_exceeded", cli_exit::transport},
     {ErrorCode::digest_mismatch, 16, "digest_mismatch", cli_exit::tool_failure},
+    {ErrorCode::missing_parameter, 17, "missing_parameter", cli_exit::tool_failure},
+    {ErrorCode::invalid_type, 18, "invalid_type", cli_exit::tool_failure},
+    {ErrorCode::unknown_parameter, 19, "unknown_parameter", cli_exit::tool_failure},
 };
 
 inline const ErrorCodeEntry *error_code_entry(ErrorCode code) {
