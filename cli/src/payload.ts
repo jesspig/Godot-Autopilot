@@ -3,11 +3,17 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 
 import type { GlobalOptions } from "./args";
-import { CliError, ExitCode } from "./errors";
-import type { JsonRpcResponse } from "./rpc/client";
+import type { NativeCallOutcome } from "./discovery";
+import { CliError, exitCodeForGcpError, ExitCode } from "./errors";
 import { activeCommandName, err, writeJson } from "./output";
 
 const DEFAULT_TIMEOUT_SEC = 60;
+
+export interface JsonRpcResponse {
+  id: number;
+  result?: unknown;
+  error?: { code: number; message?: string; data?: unknown };
+}
 
 export interface ExtractOptions {
   saveImages?: string;
@@ -126,11 +132,59 @@ function redactedEnvelope(envelope: unknown): unknown {
   return clone;
 }
 
-export function extractPayload(envelope: JsonRpcResponse, opts: ExtractOptions = {}): ExtractedPayload {
-  const rpcError = readRpcError(envelope);
+export function isNativeOutcome(value: unknown): value is NativeCallOutcome {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return "status" in record && "payload" in record && !("result" in record);
+}
+
+export function nativeResultEnvelope(outcome: NativeCallOutcome): JsonRpcResponse {
+  if (outcome.ok) {
+    const payload = outcome.payload;
+    if (payload !== null && typeof payload === "object" && !Array.isArray(payload) &&
+        Array.isArray((payload as { content?: unknown }).content)) {
+      return { id: 1, result: { content: (payload as { content: unknown[] }).content } };
+    }
+    return {
+      id: 1,
+      result: {
+        content: [{ type: "text", text: JSON.stringify(payload ?? null) }],
+      },
+    };
+  }
+  if (outcome.status === "needs_confirmation") {
+    return {
+      id: 1,
+      result: {
+        content: [{
+          type: "text",
+          text: JSON.stringify({ needs_confirmation: true, challenge: outcome.challenge ?? null }),
+        }],
+      },
+    };
+  }
+  const message = outcome.error_message === ""
+    ? `native call failed (code ${String(outcome.error_code)})`
+    : outcome.error_message;
+  return {
+    id: 1,
+    error: { code: outcome.error_code === 0 ? -32000 : outcome.error_code, message },
+  };
+}
+
+export function nativeExitCode(outcome: NativeCallOutcome): number {
+  return outcome.error_code === 0 ? ExitCode.Success : exitCodeForGcpError(outcome.error_code);
+}
+
+export function extractPayload(
+  envelope: JsonRpcResponse | NativeCallOutcome,
+  opts: ExtractOptions = {},
+): ExtractedPayload {
+  const rpc: JsonRpcResponse = isNativeOutcome(envelope) ? nativeResultEnvelope(envelope) : envelope;
+  const rpcError = readRpcError(rpc);
   if (rpcError !== null) {
     const display = opts.raw === true
-      ? redactedEnvelope(envelope)
+      ? redactedEnvelope(rpc)
       : {
           error: {
             code: rpcError.code,
@@ -141,7 +195,7 @@ export function extractPayload(envelope: JsonRpcResponse, opts: ExtractOptions =
     return { display, toolFailed: true, failureMessage: formatRpcError(rpcError) };
   }
 
-  const result = (envelope as { result?: { content?: unknown; isError?: unknown } }).result;
+  const result = (rpc as { result?: { content?: unknown; isError?: unknown } }).result;
   const content = result?.content;
   if (!Array.isArray(content) || content.length === 0) {
     throw new CliError(ExitCode.Transport, "the response has no result.content entries.");

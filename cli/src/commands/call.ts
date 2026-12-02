@@ -1,9 +1,9 @@
 import type { GlobalOptions } from "../args";
 import { toolRisk } from "../command-spec";
 import { CliError, ConfirmationRequiredError, ExitCode } from "../errors";
-import { callTool, META_DIRECT_TOOLS } from "../rpc/client";
+import { nativeInvokeForTarget, type NativeCallOutcome } from "../discovery";
 import { err, promptConfirmation, writeJson, type ConfirmationSummary } from "../output";
-import { assertCallFamilyUsage, callTimeoutSec, extractPayload, loadToolArguments } from "../payload";
+import { assertCallFamilyUsage, callTimeoutSec, extractPayload, loadToolArguments, nativeExitCode } from "../payload";
 import { findById, findLiveByProject } from "../registry";
 import { resolveTarget, type TargetContext, type ResolvedTarget } from "../target";
 import { appendCliTrace, makeTraceparent, newSpanId, newTraceId } from "../trace";
@@ -28,17 +28,13 @@ function confirmationSummary(
 function recordCliCall(
   traceId: string,
   tool: string,
-  envelope: { error?: { code?: number; message?: string }; result?: unknown },
+  outcome: NativeCallOutcome,
   startedAt: number,
   transport: string,
 ): void {
-  const result = envelope.result as { error?: unknown } | undefined;
-  const errorCode =
-    envelope.error !== undefined
-      ? String(envelope.error.code ?? "rpc_error")
-      : result?.error !== undefined
-        ? "tool_error"
-        : "";
+  const errorCode = outcome.ok
+    ? ""
+    : String(outcome.error_code === 0 ? "tool_error" : outcome.error_code);
   const finishedAt = Date.now();
   appendCliTrace({
     trace_id: traceId,
@@ -56,18 +52,8 @@ function recordCliCall(
   });
 }
 
-function needsConfirmation(envelope: { result?: unknown }): boolean {
-  if (envelope.result === null || typeof envelope.result !== "object" || Array.isArray(envelope.result)) {
-    return false;
-  }
-  const record = envelope.result as {
-    needs_confirmation?: unknown;
-    input_required?: unknown;
-    inputRequests?: unknown;
-    resultType?: unknown;
-  };
-  return record.needs_confirmation === true || record.input_required !== undefined ||
-    record.inputRequests !== undefined || record.resultType === "input_required";
+function needsConfirmation(outcome: NativeCallOutcome): boolean {
+  return outcome.status === "needs_confirmation";
 }
 
 export async function run(positional: string[], opts: GlobalOptions): Promise<number> {
@@ -91,30 +77,22 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
   }
 
   const timeoutSec = callTimeoutSec(opts);
-  const progressSink = opts.progress === true
-    ? (progress: { progress: number; total?: number; message?: string }) => {
-        const total = progress.total === undefined ? "?" : String(progress.total);
-        const message = progress.message === undefined ? "" : ` ${progress.message}`;
-        err(`progress ${progress.progress}/${total}${message}`);
-      }
-    : undefined;
+  if (opts.progress === true) {
+    err("progress is not available on the native call path");
+  }
   const traceId = newTraceId();
-  const traceparent = makeTraceparent(traceId);
+  makeTraceparent(traceId);
   const startedAt = Date.now();
-  const callOptions = {
-    port: target.port,
-    timeoutSec,
-    direct: META_DIRECT_TOOLS.has(tool),
-    ipcEndpoint,
-    traceparent,
-    progressSink,
-  };
 
-  const envelope: { error?: { code?: number; message?: string }; result?: unknown } =
-    await callTool(tool, args, callOptions);
-  recordCliCall(traceId, tool, envelope, startedAt, "ipc");
+  const outcome = await nativeInvokeForTarget(
+    { ...target, ipcEndpoint },
+    tool,
+    args,
+    { confirm: opts.confirm === true, timeoutMs: timeoutSec * 1000 },
+  );
+  recordCliCall(traceId, tool, outcome, startedAt, "ipc");
 
-  if (needsConfirmation(envelope)) {
+  if (needsConfirmation(outcome)) {
     throw new ConfirmationRequiredError(
       `gda tool.call ${tool} needs confirmation; no result was applied and nothing was re-sent.`,
       { ...summary, args: { ...args } },
@@ -122,14 +100,11 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
     );
   }
 
-  const extracted = extractPayload(
-    envelope as Parameters<typeof extractPayload>[0],
-    { saveImages: opts.saveImages, raw: opts.raw },
-  );
+  const extracted = extractPayload(outcome, { saveImages: opts.saveImages, raw: opts.raw });
   writeJson(extracted.display, opts, "tool.call", !extracted.toolFailed);
-  if (extracted.toolFailed) {
-    err(extracted.failureMessage ?? "tool-level failure reported in the business payload.");
-    return ExitCode.ToolFailure;
+  if (extracted.toolFailed || !outcome.ok) {
+    err(extracted.failureMessage ?? outcome.error_message ?? "tool-level failure reported in the business payload.");
+    return extracted.toolFailed ? ExitCode.ToolFailure : nativeExitCode(outcome);
   }
   return ExitCode.Success;
 }

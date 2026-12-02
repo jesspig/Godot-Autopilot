@@ -3,7 +3,6 @@
 
 #include "core/command_queue.hpp"
 #include "core/config.hpp"
-#include "core/error_watermark.hpp"
 #include "core/observability/log_system.hpp"
 #include "core/observability/monitor.hpp"
 #include "runtime/game_response_envelope.hpp"
@@ -1130,9 +1129,9 @@ bool discard_pending(int64_t request_id, std::string &out_detail) {
     restore_error_breaks();
 
   out_detail = "discarded pending request_id " + std::to_string(request_id) +
-               " (batch_execute does not await async game ops)";
+               " (batch does not await async game ops)";
   LogSystem::instance().log(LogLevel::Warning, LogCategory::Tools,
-                            "batch_execute discarded pending request_id " +
+                            "discarded pending request_id " +
                                 std::to_string(request_id) +
                                 " (async game op response will be logged as a "
                                 "late game response)");

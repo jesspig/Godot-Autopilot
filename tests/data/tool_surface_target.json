@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": "src/tools/domains/*/*_tools.hpp",
-  "catalog_current": 253,
+  "catalog_current": 251,
   "catalog_target": 278,
   "catalog_expected": 278,
   "catalog_target_range": [
@@ -13,7 +13,7 @@
   "planned_domain_target_total": 267,
   "net_new_total": 6,
   "strict_prune_count": 32,
-  "meta_current": 5,
+  "meta_current": 3,
   "meta_target": 5,
   "system_current": 1,
   "system_target": 1,
@@ -22,8 +22,7 @@
     "property_set",
     "create_scene_node",
     "get_scene_tree",
-    "capture_editor_viewport",
-    "call_tool"
+    "capture_editor_viewport"
   ],
   "domains": [
     {

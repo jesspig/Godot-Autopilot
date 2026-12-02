@@ -1,7 +1,14 @@
 import type { GlobalOptions } from "../args";
-import { filterProtocolTools } from "../discovery";
+import {
+  catalogCategories,
+  filterProtocolTools,
+  nativeCatalogList,
+  nativeCatalogSearch,
+  nativeInstanceId,
+  nativeOutcomeForPayload,
+  type IpcEndpoint,
+} from "../discovery";
 import { CliError, ExitCode } from "../errors";
-import { callTool } from "../rpc/client";
 import { assertCallFamilyUsage, callTimeoutSec, emit, extractPayload } from "../payload";
 import { findById, findLiveByProject } from "../registry";
 import { resolveTarget, type TargetContext } from "../target";
@@ -29,35 +36,30 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
     throw new CliError(ExitCode.Usage, "search takes at most one [query] argument.");
   }
   const target = resolveTarget(opts, TARGET_CONTEXT);
+  const endpoint: IpcEndpoint = target.ipcEndpoint ?? { kind: "tcp", host: "127.0.0.1", port: target.port };
+  const instanceId = nativeInstanceId(target);
+  const timeoutMs = callTimeoutSec(opts) * 1000;
   if (positional.length === 0) {
-    const categories = await callTool("list_categories", {}, {
-      port: target.port,
-      ipcEndpoint: target.ipcEndpoint,
-      timeoutSec: callTimeoutSec(opts),
-      direct: true,
-    });
-    const extracted = extractPayload(categories, { saveImages: opts.saveImages, raw: opts.raw });
+    const entries = await nativeCatalogList(endpoint, instanceId, {}, timeoutMs);
+    const outcome = nativeOutcomeForPayload({ categories: catalogCategories(entries) });
+    const extracted = extractPayload(outcome, { saveImages: opts.saveImages, raw: opts.raw });
     if (extracted.toolFailed) return emit(extracted, opts);
     writeJson(extracted.display, opts);
     return ExitCode.Success;
   }
 
-  const args: Record<string, unknown> = { query: positional[0] };
-  if (opts.category !== undefined) args.category = opts.category;
+  const params: Record<string, string> = { query: positional[0] };
+  if (opts.category !== undefined) params.category = opts.category;
   if (opts.tagsText !== undefined) {
     const tags = opts.tagsText
       .split(",")
       .map((tag) => tag.trim())
       .filter((tag) => tag.length > 0);
-    if (tags.length > 0) args.tags = tags;
+    if (tags.length > 0) params.tags = tags.join(",");
   }
-  const envelope = await callTool("search_tools", args, {
-    port: target.port,
-    ipcEndpoint: target.ipcEndpoint,
-    timeoutSec: callTimeoutSec(opts),
-    direct: true,
-  });
-  const extracted = extractPayload(envelope, { saveImages: opts.saveImages, raw: opts.raw });
+  const found = await nativeCatalogSearch(endpoint, instanceId, params, timeoutMs);
+  const outcome = nativeOutcomeForPayload({ results: found });
+  const extracted = extractPayload(outcome, { saveImages: opts.saveImages, raw: opts.raw });
   if (extracted.toolFailed) return emit(extracted, opts);
   writeJson({ results: searchResults(extracted.display) }, opts);
   return ExitCode.Success;

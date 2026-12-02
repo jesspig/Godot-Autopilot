@@ -5,14 +5,10 @@
 #include <cstdint>
 #include <string>
 
-#include "core/error_watermark.hpp"
 #include "core/observability/trace_recorder.hpp"
 
 namespace {
 
-using godot_autopilot::error_watermark::consume_new_errors;
-using godot_autopilot::error_watermark::count_response_errors;
-using godot_autopilot::error_watermark::record_error;
 using godot_autopilot::TraceRecorder;
 
 godot_autopilot::util::JsonValue parse(const std::string &text) {
@@ -20,60 +16,6 @@ godot_autopilot::util::JsonValue parse(const std::string &text) {
 }
 
 } // namespace
-
-TEST(CodeQualityA5Test, CountsTopLevelStringError) {
-  EXPECT_EQ(count_response_errors(parse(R"({"error":"boom"})")), 1);
-}
-
-TEST(CodeQualityA5Test, CountsTopLevelObjectError) {
-  EXPECT_EQ(count_response_errors(parse(R"({"error":{"code":"E1"}})")), 1);
-}
-
-TEST(CodeQualityA5Test, CountsStructuredAndRuntimeError) {
-  EXPECT_EQ(count_response_errors(
-                parse(R"({"structured_error":{"code":"E1"}})")),
-            1);
-  EXPECT_EQ(count_response_errors(
-                parse(R"({"runtime_error":true})")),
-            1);
-  EXPECT_EQ(count_response_errors(
-                parse(R"({"runtime_error":false})")),
-            0);
-}
-
-TEST(CodeQualityA5Test, CountsObjectErrorsInsideResults) {
-  const godot_autopilot::util::JsonValue response = parse(
-      R"({"results":[{"error":{"code":"E1"}},{"error":"boom"},{"result":1}]})");
-  EXPECT_EQ(count_response_errors(response), 2);
-}
-
-TEST(CodeQualityA5Test, IgnoresNonObjects) {
-  EXPECT_EQ(count_response_errors(godot_autopilot::util::JsonValue("boom")), 0);
-  EXPECT_EQ(count_response_errors(parse(R"({"result":1})")), 0);
-}
-
-TEST(CodeQualityA4Test, ErrorsAreAttributedPerRequest) {
-  record_error(2, "req-a");
-  record_error(3, "req-b");
-  EXPECT_EQ(consume_new_errors("req-a"), 2);
-  EXPECT_EQ(consume_new_errors("req-b"), 3);
-  EXPECT_EQ(consume_new_errors("req-a"), 0);
-}
-
-TEST(CodeQualityA4Test, UnattributedErrorsGoToFallbackBucket) {
-  record_error(4);
-  EXPECT_EQ(consume_new_errors("req-x"), 4);
-  EXPECT_EQ(consume_new_errors("req-y"), 0);
-}
-
-TEST(CodeQualityA4Test, ConsumingOneRequestDoesNotStealAnother) {
-  record_error(1, "req-a");
-  record_error(5, "req-b");
-  EXPECT_EQ(consume_new_errors("req-a"), 1);
-  record_error(2, "req-a");
-  EXPECT_EQ(consume_new_errors("req-b"), 5);
-  EXPECT_EQ(consume_new_errors("req-a"), 2);
-}
 
 TEST(CodeQualityA7Test, StripsNumericSensitiveValue) {
   const std::string payload = R"({"token":1234567890,"name":"kept"})";

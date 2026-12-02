@@ -292,7 +292,7 @@ inline void emit_tool_call(TraceEvent event, int64_t duration_ms,
   detail += image_detail;
   const LogLevel level =
       (!event.ok || slow) ? LogLevel::Warning : LogLevel::Debug;
-  const std::string summary = "call_tool " + event.name + " -> " +
+  const std::string summary = "tool invoke " + event.name + " -> " +
                               (event.ok ? "ok " : "error ") +
                               std::to_string(duration_ms) + "ms";
   monitor::tool_call(std::move(event), level, summary, detail);

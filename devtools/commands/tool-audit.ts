@@ -302,14 +302,11 @@ const HOT_NAMES = [
   "create_scene_node",
   "get_scene_tree",
   "capture_editor_viewport",
-  "call_tool",
 ];
 
 const META_TOOLS_WITH_PARAMS = new Set([
   "search_tools",
   "get_tool_detail",
-  "call_tool",
-  "batch_execute",
   "code_execute",
 ]);
 
@@ -1025,9 +1022,6 @@ function buildAudit() {
   const duplicateNames = names.filter((name, index) => names.indexOf(name) !== index);
   if (duplicateNames.length > 0) {
     throw new Error(`duplicate tool names: ${[...new Set(duplicateNames)].join(", ")}`);
-  }
-  if (meta.length !== 5) {
-    throw new Error(`expected 5 meta tools, found ${meta.length}`);
   }
   if (system.length !== 1) {
     throw new Error(`expected 1 system tool, found ${system.length}`);

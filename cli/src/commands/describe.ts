@@ -1,7 +1,11 @@
 import type { GlobalOptions } from "../args";
-import { CliError, ExitCode } from "../errors";
 import { noteToolSideEffect } from "../command-spec";
-import { callTool } from "../rpc/client";
+import {
+  nativeCatalogDescribe,
+  nativeInstanceId,
+  nativeOutcomeForPayload,
+} from "../discovery";
+import { CliError, ExitCode } from "../errors";
 import { assertCallFamilyUsage, callTimeoutSec, emit, extractPayload } from "../payload";
 import { findById, findLiveByProject } from "../registry";
 import { resolveTarget, type TargetContext } from "../target";
@@ -14,16 +18,18 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
     throw new CliError(ExitCode.Usage, "describe requires exactly one <tool> argument.");
   }
   const target = resolveTarget(opts, TARGET_CONTEXT);
-  const envelope = await callTool(
-    "get_tool_detail",
-    { name: positional[0] },
-    { port: target.port, ipcEndpoint: target.ipcEndpoint, timeoutSec: callTimeoutSec(opts), direct: true },
+  const detail = await nativeCatalogDescribe(
+    target.ipcEndpoint ?? { kind: "tcp", host: "127.0.0.1", port: target.port },
+    nativeInstanceId(target),
+    positional[0],
+    callTimeoutSec(opts) * 1000,
   );
-  const extracted = extractPayload(envelope, { saveImages: opts.saveImages, raw: opts.raw });
+  const outcome = nativeOutcomeForPayload(detail);
+  const extracted = extractPayload(outcome, { saveImages: opts.saveImages, raw: opts.raw });
   if (extracted.display !== null && typeof extracted.display === "object") {
-    const detail = extracted.display as { side_effect?: unknown; name?: unknown };
-    if (typeof detail.side_effect === "string") {
-      noteToolSideEffect(String(detail.name ?? positional[0]), detail.side_effect);
+    const record = extracted.display as { side_effect?: unknown; name?: unknown };
+    if (typeof record.side_effect === "string") {
+      noteToolSideEffect(String(record.name ?? positional[0]), record.side_effect);
     }
   }
   return emit(extracted, opts);
