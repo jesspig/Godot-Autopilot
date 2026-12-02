@@ -1,4 +1,5 @@
 #include "tools/domains/editor/editor_ops.hpp"
+#include "tools/base/job_wait.hpp"
 #include "tools/domains/editor/csharp_build_result.hpp"
 #include "tools/domains/os/os_ops.hpp"
 #include "runtime/gda_protocol.hpp"
@@ -344,8 +345,10 @@ godot_autopilot::util::JsonValue handle_build_csharp_assembly(const godot_autopi
   wait_meta["game_running"] = JV(game_running);
   wait_meta["probe"] = std::move(probe);
   wait_meta["has_probe"] = JV(!probe_script.empty());
-  godot_autopilot::util::JsonValue marker(JV::object_tag);
-  marker["__gda_wait"] = std::move(wait_meta);
+  const std::string task_id =
+      job_wait::start("csharp_build", 0, timeout_ms, wait_meta.Dump());
+  godot_autopilot::util::JsonValue marker =
+      job_wait::mark(task_id, 0, timeout_ms);
   return marker;
 }
 

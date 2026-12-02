@@ -1,4 +1,5 @@
 #include "tools/domains/os/os_ops.hpp"
+#include "tools/base/job_wait.hpp"
 #include "tools/domains/os/os_process_timeout.hpp"
 #include "core/config.hpp"
 #include "core/observability/log_system.hpp"
@@ -407,8 +408,9 @@ JV handle_os_execute(const JV &args) {
   wait["kind"] = JV("os_process");
   wait["id"] = JV(op_id);
   wait["timeout_ms"] = JV(timeout_ms);
-  JV marker(JV::object_tag);
-  marker["__gda_wait"] = std::move(wait);
+  const std::string task_id =
+      job_wait::start("os_process", 0, timeout_ms, wait.Dump());
+  JV marker = job_wait::mark(task_id, 0, timeout_ms);
   LogSystem::instance().log_detailed(
       LogLevel::Info, LogCategory::Tools,
       "execute_os_process started a non-blocking external process",

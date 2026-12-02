@@ -8,6 +8,7 @@
 #include "core/observability/trace_recorder.hpp"
 #include "core/export_guard.hpp"
 #include "tools/base/dispatch.hpp"
+#include "tools/base/job_wait.hpp"
 #include "tools/domains/editor/editor_ops.hpp"
 #include "tools/domains/os/os_ops.hpp"
 #include "tools/base/register_all.hpp"
@@ -333,12 +334,7 @@ ScopedDepthContext::ScopedDepthContext(const DepthContext &ctx)
 ScopedDepthContext::~ScopedDepthContext() { g_depth = saved_depth_; }
 
 bool has_deferred_marker(const godot_autopilot::util::JsonValue &result) {
-  if (!result.IsObject()) {
-    return false;
-  }
-  return result.Find("__gda_pending") != nullptr ||
-         result.Find("__gda_wait") != nullptr ||
-         result.Find("__gda_job") != nullptr;
+  return job_wait::is_deferred(result);
 }
 
 std::optional<std::string> resolve_alias_canonical(const std::string &name) {
@@ -628,14 +624,8 @@ godot_autopilot::util::JsonValue resolve_deferred_wait(const std::string &name,
   std::string deferred_trace_key;
   const bool has_deferred_trace =
       spec_detail::deferred_key_of(result, &deferred_trace_key);
-  int64_t job_id = 0;
-  const bool is_game_job =
-      runtime_ops::payload_is_game_job(result, &job_id);
-  const godot_autopilot::util::JsonValue *wait_p = result.Find("__gda_wait");
-  const bool is_deferred_wait = wait_p && wait_p->IsObject();
-  auto *pending_p = result.Find("__gda_pending");
-  const bool is_pending_op = !is_game_job && pending_p && pending_p->IsInt();
-  if (!is_game_job && !is_deferred_wait && !is_pending_op) {
+  const std::string task_id = job_wait::task_id_of(result);
+  if (task_id.empty()) {
     if (!result.IsObject()) {
       godot_autopilot::util::JsonValue wrapped(godot_autopilot::util::JsonValue::object_tag);
       wrapped["result"] = std::move(result);
@@ -643,51 +633,58 @@ godot_autopilot::util::JsonValue resolve_deferred_wait(const std::string &name,
     }
     return result;
   }
-  int64_t timeout = GDA_DEFAULT_TIMEOUT_MS;
-  const godot_autopilot::util::JsonValue *timeout_source =
-      is_deferred_wait ? wait_p->Find("timeout_ms") : result.Find("timeout_ms");
-  if (timeout_source && timeout_source->IsInt() &&
-      timeout_source->GetInt() > 0) {
-    timeout = timeout_source->GetInt();
-  }
-  if (is_game_job) {
-    result = runtime_ops::wait_game_job(job_id, timeout);
-  } else if (is_deferred_wait) {
-    const godot_autopilot::util::JsonValue *kind_p = wait_p->Find("kind");
-    const godot_autopilot::util::JsonValue *id_p = wait_p->Find("id");
-    const std::string kind =
-        (kind_p && kind_p->IsString()) ? kind_p->GetString() : std::string();
-    const int64_t id = (id_p && id_p->IsInt()) ? id_p->GetInt() : 0;
-    if (kind == "os_process") {
-      result = os_ops::wait_os_process(id, timeout);
-    } else if (kind == "editor_scene_switch") {
-      result = editor_ops::wait_scene_switch(id, timeout);
-    } else if (kind == "csharp_build") {
-      result = editor_ops::wait_csharp_build(*wait_p, timeout);
-    } else {
-      godot_autopilot::util::JsonValue error(godot_autopilot::util::JsonValue::object_tag);
-      error["error"] = godot_autopilot::util::JsonValue("unknown deferred wait kind: " + kind);
-      error["code"] = godot_autopilot::util::JsonValue("internal_error");
-      error["retryable"] = godot_autopilot::util::JsonValue(false);
-      result = std::move(error);
-    }
-  } else {
-    const int64_t rid = pending_p->GetInt();
-    godot_autopilot::util::JsonValue pending_options = result;
-    godot_autopilot::util::JsonValue awaited = runtime_ops::wait_pending_response(rid, timeout);
+  const std::optional<gda::control::TaskRecord> record =
+      job_wait::get(task_id);
+  const std::string kind = record.has_value() ? record->kind : std::string();
+  const int64_t timeout =
+      job_wait::timeout_of(result, GDA_DEFAULT_TIMEOUT_MS);
+  godot_autopilot::util::JsonValue awaited(
+      godot_autopilot::util::JsonValue::object_tag);
+  if (kind == "game") {
+    const std::optional<int64_t> job_id = job_wait::game_id_of(task_id);
+    awaited = job_id.has_value()
+                  ? runtime_ops::wait_game_job(*job_id, timeout)
+                  : godot_autopilot::util::JsonValue(
+                        "invalid game job id");
+  } else if (kind == "pending") {
+    const int64_t request_id = job_wait::request_id_of(result);
+    awaited = runtime_ops::wait_pending_response(request_id, timeout);
     const bool is_capture_tool =
         name == "capture_game_viewport" || name == "capture_editor_viewport";
     if (is_capture_tool) {
-      awaited =
-          runtime_ops::finalize_capture_response(awaited, pending_options);
+      awaited = runtime_ops::finalize_capture_response(awaited, result);
     }
-    result = std::move(awaited);
+  } else {
+    godot_autopilot::util::JsonValue wait_ctx =
+        record.has_value() ? godot_autopilot::util::JsonValue::Parse(record->detail)
+                           : godot_autopilot::util::JsonValue(
+                                 godot_autopilot::util::JsonValue::object_tag);
+    if (!wait_ctx.IsObject()) {
+      wait_ctx = godot_autopilot::util::JsonValue(
+          godot_autopilot::util::JsonValue::object_tag);
+    }
+    const godot_autopilot::util::JsonValue *id_p = wait_ctx.Find("id");
+    const int64_t id = (id_p && id_p->IsInt()) ? id_p->GetInt() : 0;
+    if (kind == "os_process") {
+      awaited = os_ops::wait_os_process(id, timeout);
+    } else if (kind == "editor_scene_switch") {
+      awaited = editor_ops::wait_scene_switch(id, timeout);
+    } else if (kind == "csharp_build") {
+      awaited = editor_ops::wait_csharp_build(wait_ctx, timeout);
+    } else {
+      awaited["error"] = godot_autopilot::util::JsonValue(
+          "unknown deferred wait kind: " + kind);
+      awaited["code"] = godot_autopilot::util::JsonValue("internal_error");
+      awaited["retryable"] = godot_autopilot::util::JsonValue(false);
+    }
   }
-  if (!result.IsObject()) {
+  if (!awaited.IsObject()) {
     godot_autopilot::util::JsonValue wrapped(godot_autopilot::util::JsonValue::object_tag);
-    wrapped["result"] = std::move(result);
-    result = std::move(wrapped);
+    wrapped["result"] = std::move(awaited);
+    awaited = std::move(wrapped);
   }
+  job_wait::finish(task_id, awaited);
+  result = std::move(awaited);
   if (has_deferred_trace) {
     spec_detail::finish_deferred_trace(deferred_trace_key, result);
   }
