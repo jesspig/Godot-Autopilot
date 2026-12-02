@@ -1,6 +1,9 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -10,6 +13,42 @@
 namespace {
 
 using namespace gda::gcp;
+
+std::filesystem::path protocol_fixture_path() {
+  std::filesystem::path current = std::filesystem::current_path();
+  for (;;) {
+    const std::filesystem::path candidate =
+        current / "tests/contract/fixtures/protocol.json";
+    if (std::filesystem::exists(candidate)) {
+      return candidate;
+    }
+    if (!current.has_parent_path()) {
+      break;
+    }
+    const std::filesystem::path parent = current.parent_path();
+    if (parent == current) {
+      break;
+    }
+    current = parent;
+  }
+  return std::filesystem::path();
+}
+
+int fixture_number(const std::string &text, const std::string &key) {
+  const std::string needle = "\"" + key + "\":";
+  const std::size_t found = text.find(needle);
+  if (found == std::string::npos) {
+    return -1;
+  }
+  std::size_t start = found + needle.size();
+  while (start < text.size() && text[start] == ' ') {
+    ++start;
+  }
+  const std::size_t end = text.find_first_not_of("0123456789-", start);
+  return std::stoi(text.substr(start, end == std::string::npos
+                                       ? std::string::npos
+                                       : end - start));
+}
 
 } // namespace
 
@@ -228,7 +267,6 @@ TEST(GcpEnvelopeTest, ValidationByKind) {
   no_confirm_method.method = "call.confirm";
   EXPECT_FALSE(is_known_method(no_confirm_method.method));
   EXPECT_FALSE(validate_envelope(no_confirm_method).empty());
-
   GcpEnvelope event;
   event.kind = Kind::event;
   event.id = "evt-1";
@@ -244,3 +282,23 @@ TEST(GcpEnvelopeTest, ValidationByKind) {
   bad_task_id.task_id = std::string();
   EXPECT_FALSE(validate_envelope(bad_task_id).empty());
 }
+
+TEST(GcpEnvelopeTest, SharedProtocolFixtureMatchesNativeConstants) {
+  const std::filesystem::path path = protocol_fixture_path();
+  ASSERT_FALSE(path.empty()) << "protocol.json not found from "
+                             << std::filesystem::current_path().string();
+  std::ifstream input(path, std::ios::binary);
+  ASSERT_TRUE(input.good()) << path.generic_string();
+  const std::string text((std::istreambuf_iterator<char>(input)),
+                         std::istreambuf_iterator<char>());
+  EXPECT_EQ(fixture_number(text, "envelope_version"), kEnvelopeVersion);
+  EXPECT_EQ(fixture_number(text, "default_deadline_ms"), kDefaultDeadlineMs);
+  EXPECT_EQ(fixture_number(text, "max_param_count"), kMaxParamCount);
+  EXPECT_EQ(fixture_number(text, "max_id_length"), kMaxIdLength);
+  EXPECT_EQ(fixture_number(text, "traceparent_length"), kTraceparentLength);
+  for (const ErrorEntry &entry : error_table()) {
+    const std::string symbol = to_string(entry.code);
+    EXPECT_EQ(fixture_number(text, symbol), entry.numeric) << symbol;
+  }
+}
+

@@ -15,6 +15,11 @@ namespace control {
 EventService::EventService(std::size_t soft_limit, std::size_t hard_limit)
     : soft_limit_(soft_limit), hard_limit_(hard_limit) {}
 
+void EventService::set_limits(std::size_t soft_limit, std::size_t hard_limit) {
+  soft_limit_ = soft_limit;
+  hard_limit_ = hard_limit;
+}
+
 void EventService::set_ledger(RequestLedger *ledger) { ledger_ = ledger; }
 
 RequestLedger &EventService::ledger() {
