@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { usageText } from "../src/args";
+import { rootHelpText as usageText } from "../src/command-spec";
 import {
   buildManifest,
   COMMAND_ALIASES,

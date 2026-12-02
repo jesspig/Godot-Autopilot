@@ -27,10 +27,6 @@ struct ExtractedFrames {
   bool overflow{false};
 };
 
-ExtractedFrames extract_frames(
-    const std::string &buffer,
-    std::size_t max_frame_bytes = kMaxFrameBytes);
-
 ExtractedFrames extract_length_prefixed(
     const std::string &buffer,
     std::size_t max_frame_bytes = kMaxFrameBytes);

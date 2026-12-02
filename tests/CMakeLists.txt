@@ -47,18 +47,13 @@ include(${CMAKE_SOURCE_DIR}/cmake/sources/gda_unit_sources.cmake)
 include(${CMAKE_SOURCE_DIR}/cmake/sources/api_unit_contract.cmake)
 include(${CMAKE_SOURCE_DIR}/cmake/sources/api_unit_storage.cmake)
 include(${CMAKE_SOURCE_DIR}/cmake/sources/api_unit_transport.cmake)
-include(${CMAKE_SOURCE_DIR}/cmake/sources/api_unit_cli.cmake)
-include(${CMAKE_SOURCE_DIR}/cmake/sources/api_unit_docs.cmake)
 include(${CMAKE_SOURCE_DIR}/cmake/sources/api_unit_instance_guard.cmake)
-include(${CMAKE_SOURCE_DIR}/cmake/sources/api_probe.cmake)
 
 set(GDA_UNIT_BUSINESS_SOURCES
     ${GDA_UNIT_BUSINESS_SOURCES}
     ${GDA_UNIT_CONTRACT_SOURCES}
     ${GDA_UNIT_STORAGE_SOURCES}
     ${GDA_UNIT_TRANSPORT_SOURCES}
-    ${GDA_UNIT_CLI_SOURCES}
-    ${GDA_UNIT_DOCS_SOURCES}
     ${GDA_UNIT_INSTANCE_GUARD_SOURCES})
 
 # ====================================================================
@@ -263,6 +258,10 @@ add_test(NAME install_docs_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/install_docs_guard.ts")
 add_test(NAME install_docs_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/install_docs_guard.ts" --self-test)
+add_test(NAME install_script_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/install_script_guard.ts")
+add_test(NAME install_script_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/install_script_guard.ts" --self-test)
 
 add_test(NAME zip_layout_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/zip_layout_guard.ts")
@@ -284,36 +283,25 @@ set_tests_properties(cli_contract PROPERTIES
 # ── ctest 注册: skills 契约守卫（Bun 直跑；失败输出文件:行号）──
 # 校验技能书旧关键词、gda 命令/参数与 status 字段契约；
 # 与 cli_unit 里的 skills_contract.test.ts 共享同一实现。
-find_program(GDA_BUN_EXECUTABLE NAMES bun)
-if(GDA_BUN_EXECUTABLE)
-    add_test(NAME skills_guard
-        COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/skills_guard.ts"
-                --root "${CMAKE_SOURCE_DIR}")
-    add_test(NAME skills_guard_self_test
-        COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/skills_guard.ts"
-                --root "${CMAKE_SOURCE_DIR}" --self-test)
-    set_tests_properties(skills_guard skills_guard_self_test PROPERTIES LABELS "guard")
-else()
-    message(STATUS "[gda] bun not found; skills_guard runs through cli_unit (bun test cli/tests)")
-endif()
+add_test(NAME skills_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/skills_guard.ts"
+            --root "${CMAKE_SOURCE_DIR}")
+add_test(NAME skills_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/skills_guard.ts"
+            --root "${CMAKE_SOURCE_DIR}" --self-test)
+set_tests_properties(skills_guard skills_guard_self_test PROPERTIES LABELS "guard")
 
 # ── ctest 注册: 新 CLI TS 单测（bun test cli/tests，cwd 为仓库根）──
-# bun 在 configure 期即校验为必需（见上方 FATAL_ERROR）；下方 else 分支不可达，仅为遗留兜底。
-find_program(GDA_BUN_EXECUTABLE NAMES bun)
-if(GDA_BUN_EXECUTABLE)
-    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/cli-test-tmp")
-    add_test(NAME cli_unit
-        COMMAND ${CMAKE_COMMAND} -E env
-                "GDA_TEST_TMPDIR=${CMAKE_BINARY_DIR}/cli-test-tmp"
-                "TMP=${CMAKE_BINARY_DIR}/cli-test-tmp"
-                "TEMP=${CMAKE_BINARY_DIR}/cli-test-tmp"
-                "TMPDIR=${CMAKE_BINARY_DIR}/cli-test-tmp"
-                "${GDA_BUN_EXECUTABLE}" test --timeout 20000 cli/tests)
-    set_tests_properties(cli_unit PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-else()
-    add_test(NAME cli_unit
-        COMMAND ${CMAKE_COMMAND} -E echo "SKIP: bun not found on PATH, cli unit tests skipped")
-endif()
+# bun 在 configure 期即校验为必需（见上方 FATAL_ERROR）。
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/cli-test-tmp")
+add_test(NAME cli_unit
+    COMMAND ${CMAKE_COMMAND} -E env
+            "GDA_TEST_TMPDIR=${CMAKE_BINARY_DIR}/cli-test-tmp"
+            "TMP=${CMAKE_BINARY_DIR}/cli-test-tmp"
+            "TEMP=${CMAKE_BINARY_DIR}/cli-test-tmp"
+            "TMPDIR=${CMAKE_BINARY_DIR}/cli-test-tmp"
+            "${GDA_BUN_EXECUTABLE}" test --timeout 20000 cli/tests)
+set_tests_properties(cli_unit PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(cli_unit PROPERTIES TIMEOUT 900)
 
 # --- ctest: guard self-tests (built-in negative samples, --self-test mode) ---

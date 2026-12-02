@@ -75,7 +75,6 @@ function writePluginIndex(tmp: string, port: number, instanceId = "native-1"): v
       },
       started_at: Date.now(),
       version: "0.3.5",
-      port_source: "persisted",
     }]);
 }
 
@@ -146,7 +145,7 @@ describe("editor status 原生状态", () => {
       expect(body.data.ready).toBe(true);
       expect(body.data.tool_count).toBe(1);
       expect(body.data.capabilities.protocol_version).toBe(1);
-      for (const forbidden of ["http_url", "endpoint_url", "protocol_version", "server_info"]) {
+      for (const forbidden of ["http_url", "endpoint_url", "protocol_version", "server_info", "port_source"]) {
         expect(Object.keys(body.data)).not.toContain(forbidden);
       }
       for (const request of native.requests) {

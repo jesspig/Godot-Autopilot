@@ -108,7 +108,6 @@ void note_timeout();
 std::vector<RequestRecord> expire_requests(int64_t timeout_ns);
 
 std::string sanitize_field(const std::string &text);
-std::string json_escape(const std::string &text);
 std::string build_attrs(
     std::initializer_list<std::pair<const char *, std::string>> fields);
 

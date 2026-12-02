@@ -5,7 +5,6 @@
 # 不改根 CMakeLists.txt，避免多分支归并冲突。
 # ====================================================================
 set(GDA_API_TRANSPORT_SOURCES
-    src/core/transport/port_resolver.cpp
     src/core/transport/api_token.cpp
     src/core/transport/ipc_endpoint.cpp
     src/core/transport/ipc_transport.cpp
