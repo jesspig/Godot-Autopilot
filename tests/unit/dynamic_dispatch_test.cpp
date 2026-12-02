@@ -68,42 +68,6 @@ protected:
 
 } // namespace
 
-TEST_F(DynamicDispatchFixture, CallToolRecursionUsesUnifiedDispatchDepth) {
-  godot_autopilot::util::JsonValue args(godot_autopilot::util::JsonValue::object_tag);
-  for (int i = 0; i < 10; ++i) {
-    godot_autopilot::util::JsonValue wrapper(godot_autopilot::util::JsonValue::object_tag);
-    wrapper["name"] = godot_autopilot::util::JsonValue("call_tool");
-    wrapper["arguments"] = std::move(args);
-    args = std::move(wrapper);
-  }
-
-  const godot_autopilot::util::JsonValue result = godot_autopilot::dispatch::call_handler(
-      "call_tool", args, godot_autopilot::dispatch::capture_depth_context());
-  EXPECT_EQ(code_of(result), "depth_exceeded");
-  EXPECT_EQ(godot_autopilot::tools::invoke_depth(), 0);
-}
-
-TEST_F(DynamicDispatchFixture, BatchRecursionUsesUnifiedDispatchDepth) {
-  godot_autopilot::util::JsonValue args = godot_autopilot::util::JsonValue::Parse(
-      R"({"operations":[],"confirm":true})");
-  for (int i = 0; i < 10; ++i) {
-    godot_autopilot::util::JsonValue operation(godot_autopilot::util::JsonValue::object_tag);
-    operation["tool"] = godot_autopilot::util::JsonValue("batch_execute");
-    operation["args"] = std::move(args);
-    godot_autopilot::util::JsonValue wrapper(godot_autopilot::util::JsonValue::object_tag);
-    godot_autopilot::util::JsonValue operations(godot_autopilot::util::JsonValue::array_tag);
-    operations.PushBack(std::move(operation));
-    wrapper["operations"] = std::move(operations);
-    wrapper["confirm"] = godot_autopilot::util::JsonValue(true);
-    args = std::move(wrapper);
-  }
-
-  const godot_autopilot::util::JsonValue result = godot_autopilot::dispatch::call_handler(
-      "batch_execute", args,
-      godot_autopilot::dispatch::capture_depth_context());
-  EXPECT_NE(result.Dump().find("tool invoke depth exceeded"), std::string::npos);
-  EXPECT_EQ(godot_autopilot::tools::invoke_depth(), 0);
-}
 
 TEST_F(DynamicDispatchFixture, DynamicHandlerRecursionUsesUnifiedDispatchDepth) {
   add_dynamic("dynamic_recursive", [](const godot_autopilot::util::JsonValue &args) {

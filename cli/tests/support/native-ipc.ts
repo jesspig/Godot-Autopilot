@@ -2,6 +2,8 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 
+const AUTH_FIXTURE_DIR = path.resolve(process.cwd(), "tests/contract/fixtures");
+
 import { gdaRoot } from "../../src/platform";
 import { stateDir } from "../../src/registry";
 
@@ -156,22 +158,33 @@ export async function startNativeServer(
   };
 }
 
-export function isHandshake(message: NativeRequest): boolean {
-  return message.method === "initialize" || message.method === "notifications/initialized";
+export function loadAuthFixture(name: string): Record<string, unknown> {
+  return JSON.parse(fs.readFileSync(path.join(AUTH_FIXTURE_DIR, name), "utf8")) as Record<string, unknown>;
+}
+
+export function isAuthFrame(message: NativeRequest): boolean {
+  return message.kind === "auth";
+}
+
+export function authToken(message: NativeRequest): unknown {
+  const params = message.params;
+  if (params === null || typeof params !== "object" || Array.isArray(params)) return undefined;
+  return (params as Record<string, unknown>)["gda_token"];
+}
+
+export function authOk(message: NativeRequest, send: NativeSend): void {
+  void message;
+  send(loadAuthFixture("auth_response.json"));
+}
+
+export function authReject(message: NativeRequest, send: NativeSend): void {
+  void message;
+  send(loadAuthFixture("auth_reject.json"));
 }
 
 export function sendHandshake(message: NativeRequest, send: NativeSend, version = "1"): void {
-  if (message.method === "initialize") {
-    send({
-      jsonrpc: "2.0",
-      id: message.id,
-      result: {
-        protocolVersion: version,
-        capabilities: { tools: {} },
-        serverInfo: { name: "gda-testbed", version: "1.0.0" },
-      },
-    });
-  }
+  void version;
+  if (isAuthFrame(message)) authOk(message, send);
 }
 
 export function rpcResult(id: unknown, result: unknown): Record<string, unknown> {

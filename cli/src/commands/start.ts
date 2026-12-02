@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import type { GlobalOptions } from "../args";
-import { callTool } from "../rpc/client";
+import { nativeToolInvoke } from "../discovery";
 import { CliError, ExitCode } from "../errors";
 import { err } from "../output";
 import { joinPath, projectPathKey } from "../platform";
@@ -118,7 +118,13 @@ export async function start(opts: GlobalOptions, runOpts: StartRunOptions = {}):
 
   if (opts.play === true) {
     try {
-      await callTool("play_editor_current_scene", {}, { port: entry.port, timeoutSec: PLAY_TIMEOUT_SEC });
+      await nativeToolInvoke(
+        { kind: "tcp", host: "127.0.0.1", port: entry.port, token: process.env.GODOT_AUTOPILOT_IPC_TOKEN ?? "" },
+        "",
+        "play_editor_current_scene",
+        {},
+        { timeoutMs: PLAY_TIMEOUT_SEC * 1000 },
+      );
     } catch (error) {
       err(`play request failed (non-fatal): ${(error as Error).message}`);
     }

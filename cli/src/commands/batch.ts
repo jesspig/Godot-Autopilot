@@ -4,15 +4,10 @@ import type { GlobalOptions } from "../args";
 import { toolRisk } from "../command-spec";
 import { CliError, ExitCode, isIpcRequestSent } from "../errors";
 import type { IpcEndpoint } from "../ipc/client";
-import {
-  callTool,
-  closeBatchIpcSession,
-  createBatchIpcSession,
-  META_DIRECT_TOOLS,
-} from "../rpc/client";
+import { nativeToolInvoke, type NativeCallOutcome } from "../discovery";
 import { normalizeEnvelope, recordConfirmation, writeEnvelope, batchStatus } from "../output";
 import type { ConfirmationSummary } from "../output";
-import { assertCallFamilyUsage, callTimeoutSec, extractPayload } from "../payload";
+import { assertCallFamilyUsage, callTimeoutSec, extractPayload, nativeExitCode } from "../payload";
 import { findById, findLiveByProject } from "../registry";
 import { resolveTarget, type TargetContext } from "../target";
 
@@ -134,13 +129,18 @@ export function parseLoopbackTcpEndpoint(socketText: string, token: string): Ipc
   );
 }
 
-function resolveIpcEndpoint(opts: GlobalOptions): IpcEndpoint {
+interface BatchTarget {
+  endpoint: IpcEndpoint;
+  instanceId: string;
+}
+
+function resolveBatchTarget(opts: GlobalOptions): BatchTarget {
   if (opts.socketText !== undefined) {
     const token = process.env.GODOT_AUTOPILOT_IPC_TOKEN ?? "";
-    if (opts.socketText.startsWith("tcp:")) {
-      return parseLoopbackTcpEndpoint(opts.socketText, token);
-    }
-    return { path: opts.socketText, token };
+    const endpoint = opts.socketText.startsWith("tcp:")
+      ? parseLoopbackTcpEndpoint(opts.socketText, token)
+      : { path: opts.socketText, token };
+    return { endpoint, instanceId: "" };
   }
   const target = resolveTarget(opts, TARGET_CONTEXT);
   if (target.ipcEndpoint === undefined) {
@@ -150,7 +150,17 @@ function resolveIpcEndpoint(opts: GlobalOptions): IpcEndpoint {
       "Run 'gda editor status' to inspect the instance endpoint.",
     );
   }
-  return target.ipcEndpoint;
+  return {
+    endpoint: target.ipcEndpoint,
+    instanceId: target.pluginRecord?.instanceId ?? target.instance?.id ?? "",
+  };
+}
+
+function outcomeExitCode(outcome: NativeCallOutcome): number {
+  if (outcome.status === "needs_confirmation") return ExitCode.ConfirmationRequired;
+  if (outcome.ok) return ExitCode.Success;
+  if (outcome.error_code === 0) return ExitCode.Transport;
+  return nativeExitCode(outcome);
 }
 
 function confirmationSummary(operation: BatchOperation, endpoint: IpcEndpoint, index: number): ConfirmationSummary {
@@ -176,10 +186,9 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
     throw new CliError(ExitCode.Usage, "batch uses --args-file only; --args is not supported.");
   }
   const operations = readBatchFile(opts.argsFile);
-  const endpoint = resolveIpcEndpoint(opts);
+  const { endpoint, instanceId } = resolveBatchTarget(opts);
   const timeoutSec = callTimeoutSec(opts);
-  const session = await createBatchIpcSession(endpoint, timeoutSec * 1000);
-  try {
+  {
     const results: { index: number; tool: string; ok: boolean; display: unknown; error?: string }[] = [];
     const errorCodes: number[] = [];
     for (let index = 0; index < operations.length; index += 1) {
@@ -203,20 +212,23 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
         args.confirm = true;
       }
       try {
-        const envelope = await callTool(operation.tool, args, {
-          port: 0,
-          timeoutSec,
-          direct: META_DIRECT_TOOLS.has(operation.tool),
-          ipcEndpoint: endpoint,
-          ipcSession: session,
+        const outcome = await nativeToolInvoke(endpoint, instanceId, operation.tool, args, {
+          confirm: operation.confirm === true,
+          timeoutMs: timeoutSec * 1000,
         });
-        const extracted = extractPayload(envelope, { raw: opts.raw });
+        const extracted = extractPayload(outcome, { raw: opts.raw });
+        const businessFailure = outcome.ok && extracted.toolFailed;
+        const failureCode = businessFailure ? ExitCode.Success : outcomeExitCode(outcome);
+        if (failureCode !== ExitCode.Success) errorCodes.push(failureCode);
         results.push({
           index,
           tool: operation.tool,
-          ok: !extracted.toolFailed,
+          ok: !extracted.toolFailed && failureCode === ExitCode.Success,
           display: extracted.display,
         });
+        if (!businessFailure && failureCode === ExitCode.Transport) {
+          break;
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const code = error instanceof CliError ? error.code : ExitCode.ToolFailure;
@@ -245,7 +257,5 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
     envelope.meta = { ...envelope.meta, ...status };
     writeEnvelope(envelope, opts);
     return batchExitCode(results, errorCodes);
-  } finally {
-    closeBatchIpcSession(session);
   }
 }

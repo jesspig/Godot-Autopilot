@@ -1,7 +1,8 @@
 import net from "node:net";
 
 import { CliError, ExitCode } from "./errors";
-import { IpcSession, type IpcEndpoint } from "./ipc/client";
+import { nativeHello } from "./discovery";
+import type { IpcEndpoint } from "./ipc/client";
 
 export type ProbeLevel = "light" | "strict";
 
@@ -72,20 +73,11 @@ export async function probeNativeEndpoint(
 ): Promise<boolean> {
   if (!(await probeTransport(endpoint, timeoutMs))) return false;
   if (level === "light") return true;
-  const session = new IpcSession(endpoint, timeoutMs);
   try {
-    await session.open();
-    await session.request({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: { protocolVersion: "1", capabilities: {}, clientInfo: { name: "gda-probe", version: "1" } },
-    });
+    await nativeHello(endpoint, "", timeoutMs);
     return true;
   } catch {
     return false;
-  } finally {
-    session.close();
   }
 }
 

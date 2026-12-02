@@ -42,6 +42,10 @@ const char *to_string(Kind kind) {
       return "response";
     case Kind::event:
       return "event";
+    case Kind::auth:
+      return "auth";
+    case Kind::auth_response:
+      return "auth_response";
   }
   return "unknown";
 }
@@ -129,6 +133,14 @@ bool parse_kind(const std::string &text, Kind &out) {
   }
   if (text == "event") {
     out = Kind::event;
+    return true;
+  }
+  if (text == "auth") {
+    out = Kind::auth;
+    return true;
+  }
+  if (text == "auth_response") {
+    out = Kind::auth_response;
     return true;
   }
   return false;
@@ -287,6 +299,12 @@ std::string param_digest(const Params &params) {
     }
     hash ^= static_cast<unsigned char>('\n');
     hash *= prime;
+    for (char c : param->typed_value) {
+      hash ^= static_cast<unsigned char>(c);
+      hash *= prime;
+    }
+    hash ^= static_cast<unsigned char>('\n');
+    hash *= prime;
   }
   static const char hex[] = "0123456789abcdef";
   std::string out;
@@ -410,7 +428,8 @@ std::vector<std::string> validate_envelope(const GcpEnvelope &envelope) {
   if (envelope.id.empty() || envelope.id.size() > kMaxIdLength) {
     violations.push_back("id must be non-empty and bounded");
   }
-  if (envelope.instance_id.empty()) {
+  if (envelope.kind != Kind::auth && envelope.kind != Kind::auth_response &&
+      envelope.instance_id.empty()) {
     violations.push_back("instance_id must be non-empty");
   }
   if (envelope.params.size() > kMaxParamCount) {
@@ -451,6 +470,21 @@ std::vector<std::string> validate_envelope(const GcpEnvelope &envelope) {
            envelope.confirmation.param_digest.empty() ||
            envelope.confirmation.nonce.empty())) {
         violations.push_back("confirmation response needs challenge with nonce");
+      }
+      break;
+    case Kind::auth:
+      if (!gcp::find_param(envelope.params, "gda_token")) {
+        violations.push_back("auth request needs gda_token");
+      }
+      break;
+    case Kind::auth_response:
+      if (!envelope.request_id.has_value() || envelope.request_id->empty()) {
+        violations.push_back("auth response request_id must be non-empty");
+      }
+      if (envelope.status == Status::error &&
+          (envelope.error == ErrorCode::none ||
+           envelope.error_message.empty())) {
+        violations.push_back("error auth response needs code and message");
       }
       break;
     case Kind::event:

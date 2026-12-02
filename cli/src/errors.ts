@@ -22,6 +22,30 @@ export function errorCodeForExit(exitCode: number): string {
   return ERROR_CODES[exitCode] ?? "TOOL_FAILURE";
 }
 
+export const GCP_EXIT_CODES: Readonly<Record<number, number>> = {
+  0: ExitCode.Success,
+  6: ExitCode.Transport,
+  7: ExitCode.Transport,
+  8: ExitCode.Transport,
+  9: ExitCode.ToolFailure,
+  10: ExitCode.Transport,
+  11: ExitCode.Transport,
+  12: ExitCode.Transport,
+  13: ExitCode.ConfirmationRequired,
+  14: ExitCode.ToolFailure,
+  15: ExitCode.Transport,
+  16: ExitCode.ToolFailure,
+};
+
+export function exitCodeForGcpError(code: number): number {
+  if (code === -32000 || code === -32602 || code === -32601) return ExitCode.ToolFailure;
+  return GCP_EXIT_CODES[code] ?? ExitCode.Transport;
+}
+
+export function gcpFailureError(code: number, message: string): CliError {
+  return new CliError(exitCodeForGcpError(code), message);
+}
+
 export class CliError extends Error {
   constructor(
     public code: number,

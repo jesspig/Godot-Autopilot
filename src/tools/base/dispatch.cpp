@@ -93,7 +93,7 @@ void record_dispatch_exception(const std::string &name,
       truncate_utf8_prefix(sanitized.text, kTraceArgsTextBytes);
   monitor::tool_call(
       std::move(event), LogLevel::Error,
-      "call_tool " + name + " -> error internal",
+      "tool invoke " + name + " -> error internal",
       "trace=" + trace + " span=" + span + " depth=" +
           std::to_string(tools::invoke_depth()) +
           " queue=0ms args=" + args_text + " err=internal");
@@ -179,7 +179,7 @@ godot_autopilot::util::JsonValue call_handler_impl(const std::string &name,
   }
   const bool has_error = !spec_detail::verdict_of(result).ok;
   LogSystem::instance().log(LogLevel::Debug, LogCategory::Tools,
-      "call_tool: " + name + " -> " + (has_error ? "error" : "ok"));
+      "tool invoke: " + name + " -> " + (has_error ? "error" : "ok"));
   tools::take_queued_wait_ms();
   return result;
 }

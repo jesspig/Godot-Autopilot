@@ -63,6 +63,7 @@ inline gcp::Params normalize_params(const gcp::Params &input) {
     gcp::Param normalized;
     normalized.key = param.key;
     normalized.value = param.value;
+    normalized.typed_value = param.typed_value;
     if (normalized.key == "confirm" || normalized.key == "wait" ||
         normalized.key == "deferred" || normalized.key == "await_async") {
       if (truthy_bool(normalized.value)) {
@@ -78,7 +79,10 @@ inline gcp::Params normalize_params(const gcp::Params &input) {
               if (left.key != right.key) {
                 return left.key < right.key;
               }
-              return left.value < right.value;
+              if (left.value != right.value) {
+                return left.value < right.value;
+              }
+              return left.typed_value < right.typed_value;
             });
   gcp::Params out;
   out.reserve(ordered.size());

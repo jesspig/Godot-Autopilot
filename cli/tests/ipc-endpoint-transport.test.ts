@@ -13,7 +13,7 @@ import { run as runTools } from "../src/commands/tools";
 import { CliError, ExitCode } from "../src/errors";
 import { pluginIndexPath } from "../src/instances";
 import type { NativeRequest, NativeSend } from "./support/native-ipc";
-import { contentResult, rpcError, rpcResult, sendHandshake, startNativeServer } from "./support/native-ipc";
+import { authOk, authReject, authToken, contentResult, isAuthFrame, rpcError, rpcResult, sendHandshake, startNativeServer } from "./support/native-ipc";
 
 interface RecordingServer {
   port: number;
@@ -27,11 +27,7 @@ interface AuthServer extends RecordingServer {
 
 async function startRecordingServer(business: unknown): Promise<RecordingServer> {
   const server = await startNativeServer((message: NativeRequest, _socket: unknown, send: NativeSend) => {
-    if (message.method === "initialize") {
-      sendHandshake(message, send);
-      return;
-    }
-    if (message.method === "notifications/initialized") return;
+    if (isAuthFrame(message)) { sendHandshake(message, send); return; }
     send(contentResult(message.id, business));
   });
   return { port: server.port, requests: server.requests, close: server.close };
@@ -40,25 +36,16 @@ async function startRecordingServer(business: unknown): Promise<RecordingServer>
 async function startAuthServer(token: string): Promise<AuthServer> {
   const tokens: unknown[] = [];
   const server = await startNativeServer((message: NativeRequest, _socket: unknown, send: NativeSend) => {
-    if (message.method === "initialize") {
-      const params = message.params ?? {};
-      const meta = params["_meta"];
-      const presented = meta !== null && typeof meta === "object" && !Array.isArray(meta)
-        ? (meta as Record<string, unknown>)["gda_token"]
-        : undefined;
+    if (isAuthFrame(message)) {
+      const presented = authToken(message);
       tokens.push(presented);
       if (presented !== token) {
-        send(rpcError(message.id, -32001, "IPC token rejected"));
+        authReject(message, send);
         return;
       }
-      send(rpcResult(message.id, {
-        protocolVersion: "1",
-        capabilities: {},
-        serverInfo: { name: "gda-testbed", version: "1" },
-      }));
+      authOk(message, send);
       return;
     }
-    if (message.method === "notifications/initialized") return;
     send(contentResult(message.id, { ok: true }));
   });
   return { port: server.port, requests: server.requests, tokens, close: server.close };
@@ -250,3 +237,4 @@ describe("顶层命令 IPC 端点透传", () => {
     }
   });
 });
+

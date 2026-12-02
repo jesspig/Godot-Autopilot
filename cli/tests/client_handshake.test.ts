@@ -1,9 +1,23 @@
 import { describe, expect, test } from "bun:test";
 
-import { callTool, getHandshakeInfo } from "../src/rpc/client";
+import { nativeToolInvoke } from "../src/discovery";
 import { CliError, ExitCode } from "../src/errors";
-import { CLI_VERSION } from "../src/version";
-import { rpcError, rpcResult, startNativeServer } from "./support/native-ipc";
+import { buildAuthFrame } from "../src/ipc/client";
+import { authOk, authReject, authToken, isAuthFrame, loadAuthFixture, startNativeServer } from "./support/native-ipc";
+
+function gcpResponse(message: Record<string, unknown>): Record<string, unknown> {
+  return {
+    v: 1,
+    kind: "response",
+    id: "r-" + String(message.id),
+    request_id: message.id,
+    method: message.method ?? "",
+    status: "ok",
+    error: 0,
+    error_message: "",
+    params: [{ key: "result", value: JSON.stringify({ payload: { ok: true } }) }],
+  };
+}
 
 async function catchError(p: Promise<unknown>): Promise<CliError> {
   try {
@@ -15,132 +29,81 @@ async function catchError(p: Promise<unknown>): Promise<CliError> {
   throw new Error("expected rejection but the promise resolved");
 }
 
-const SERVER_INFO = { name: "gda-testbed", version: "1.0.0" };
-
-describe("callTool 原生握手", () => {
-  test("initialize 声明原生协议版本，握手后只发一次 tools/call", async () => {
-    const initParams: unknown[] = [];
+describe("nativeToolInvoke GCP 原生认证握手", () => {
+  test("始终先发 auth 帧，auth_response 成功后才发 call.start", async () => {
+    const kinds: string[] = [];
     const methods: string[] = [];
+    const presented: unknown[] = [];
     const server = await startNativeServer((message, _socket, send) => {
+      kinds.push(String(message.kind));
       methods.push(String(message.method));
-      if (message.method === "initialize") {
-        initParams.push(message.params);
-        send(rpcResult(message.id, {
-          protocolVersion: "1",
-          capabilities: { tools: {} },
-          serverInfo: SERVER_INFO,
-        }));
+      if (isAuthFrame(message)) {
+        presented.push(authToken(message));
+        authOk(message, send);
         return;
       }
-      if (message.method === "notifications/initialized") return;
-      send(rpcResult(message.id, { content: [{ type: "text", text: "{}" }] }));
+      send(gcpResponse(message));
     });
     try {
-      const res = await callTool("system_status", {}, { port: server.port });
-      expect(res.result).toEqual({ content: [{ type: "text", text: "{}" }] });
-      expect(methods).toEqual(["initialize", "notifications/initialized", "tools/call"]);
-      expect(initParams[0]).toEqual({
-        protocolVersion: "1",
-        capabilities: { elicitation: {} },
-        clientInfo: { name: "gda-cli", version: CLI_VERSION },
-      });
-      expect(getHandshakeInfo(server.port)?.protocol_version).toBe("1");
-      expect(getHandshakeInfo(server.port)?.server_info).toEqual(SERVER_INFO);
+      const outcome = await nativeToolInvoke(
+        { kind: "tcp", host: "127.0.0.1", port: server.port, token: "test-token" },
+        "", "system_status", {}, { timeoutMs: 1000 },
+      );
+      expect(outcome.ok).toBe(true);
+      expect(kinds[0]).toBe("auth");
+      expect(methods.includes("call.start")).toBe(true);
+      expect(methods.includes("tools/call")).toBe(false);
+      expect(presented).toEqual(["test-token"]);
     } finally {
       await server.close();
     }
   });
 
-  test("initialize 携带注册表中的 IPC token，且不使用任何 HTTP 头", async () => {
-    let presented: unknown;
-    const server = await startNativeServer((message, _socket, send) => {
-      if (message.method === "initialize") {
-        const params = message.params as Record<string, unknown> | undefined;
-        presented = (params?._meta as Record<string, unknown> | undefined)?.gda_token;
-        send(rpcResult(message.id, { protocolVersion: "1", capabilities: {}, serverInfo: SERVER_INFO }));
-        return;
-      }
-      if (message.method === "notifications/initialized") return;
-      send(rpcResult(message.id, { content: [] }));
-    });
-    try {
-      await callTool("system_status", {}, {
-        port: 0,
-        ipcEndpoint: { kind: "tcp", host: "127.0.0.1", port: server.port, token: "registry-token" },
-      });
-      expect(presented).toBe("registry-token");
-    } finally {
-      await server.close();
-    }
+  test("正确 token 取自共享夹具并原样发送", () => {
+    const request = loadAuthFixture("auth_request.json");
+    expect(buildAuthFrame("test-token", String(request.id))).toEqual(request);
+    expect(loadAuthFixture("auth_response.json").status).toBe("ok");
   });
 
-  test("initialize 返回 token 错误时不重发工具调用", async () => {
+  test("错误 token 收到 auth_response error 后不调用工具", async () => {
     let calls = 0;
     const server = await startNativeServer((message, _socket, send) => {
-      if (message.method === "initialize") {
-        send(rpcError(message.id, -32001, "IPC token rejected"));
+      if (isAuthFrame(message)) {
+        expect(authToken(message)).toBe("wrong-token");
+        authReject(message, send);
         return;
       }
       calls += 1;
-      send(rpcResult(message.id, { content: [] }));
+      send(gcpResponse(message));
     });
     try {
-      const err = await catchError(callTool("x", {}, { port: server.port }));
+      const err = await catchError(nativeToolInvoke(
+        { kind: "tcp", host: "127.0.0.1", port: server.port, token: "wrong-token" },
+        "", "x", {}, { timeoutMs: 1000 },
+      ));
       expect(err.code).toBe(ExitCode.Transport);
-      expect(err.message).toContain("IPC authentication failed");
+      expect(err.message).toContain("authentication failed");
+      expect(err.message).toContain("code 7");
       expect(calls).toBe(0);
     } finally {
       await server.close();
     }
   });
 
-  test("initialize 业务错误作为结果透传，不重试", async () => {
+  test("auth_response 超时报传输错误且不调用工具", async () => {
     let calls = 0;
-    const server = await startNativeServer((message, _socket, send) => {
-      if (message.method === "initialize") {
-        send(rpcError(message.id, -32600, "initialize refused"));
-        return;
-      }
+    const server = await startNativeServer((message) => {
+      if (isAuthFrame(message)) return;
       calls += 1;
-      send(rpcResult(message.id, { content: [] }));
     });
     try {
-      const res = await callTool("x", {}, { port: server.port });
-      expect(res.error?.code).toBe(-32600);
-      expect(res.error?.message).toBe("initialize refused");
+      const err = await catchError(nativeToolInvoke(
+        { kind: "tcp", host: "127.0.0.1", port: server.port, token: "test-token" },
+        "", "x", {}, { timeoutMs: 50 },
+      ));
+      expect(err.code).toBe(ExitCode.Transport);
+      expect(err.message).toContain("authentication timed out");
       expect(calls).toBe(0);
-    } finally {
-      await server.close();
-    }
-  });
-
-  test("服务端重启后下一次调用重新握手，不复用失效会话", async () => {
-    const methods: string[] = [];
-    let valid = true;
-    const server = await startNativeServer((message, _socket, send) => {
-      methods.push(String(message.method));
-      if (message.method === "initialize") {
-        valid = true;
-        send(rpcResult(message.id, { protocolVersion: "1", capabilities: {}, serverInfo: SERVER_INFO }));
-        return;
-      }
-      if (message.method === "notifications/initialized") return;
-      if (!valid) {
-        send(rpcError(message.id, -32000, "stale session"));
-        return;
-      }
-      send(rpcResult(message.id, { content: [{ type: "text", text: "{}" }] }));
-    });
-    try {
-      const first = await callTool("system_status", {}, { port: server.port });
-      expect(first.result).toEqual({ content: [{ type: "text", text: "{}" }] });
-      valid = false;
-      const second = await callTool("system_status", {}, { port: server.port });
-      expect(second.result).toEqual({ content: [{ type: "text", text: "{}" }] });
-      expect(methods).toEqual([
-        "initialize", "notifications/initialized", "tools/call",
-        "initialize", "notifications/initialized", "tools/call",
-      ]);
     } finally {
       await server.close();
     }
@@ -150,8 +113,10 @@ describe("callTool 原生握手", () => {
     const probe = await startNativeServer(() => {});
     const port = probe.port;
     await probe.close();
-    const err = await catchError(callTool("x", {}, { port }));
+    const err = await catchError(nativeToolInvoke(
+      { kind: "tcp", host: "127.0.0.1", port, token: "token" }, "", "x", {}, { timeoutMs: 1000 },
+    ));
     expect(err.code).toBe(ExitCode.Transport);
-    expect(err.message).toContain("refused the connection");
+    expect(err.message).toContain("connection failed");
   });
 });

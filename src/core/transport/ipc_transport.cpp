@@ -12,6 +12,7 @@
 #include "util/json_value.hpp"
 
 #include "core/observability/log_system.hpp"
+#include "core/protocol/gcp_envelope.hpp"
 #include "core/transport/api_token.hpp"
 #include "core/transport/ipc_framing.hpp"
 
@@ -138,11 +139,39 @@ bool fill_tcp_address(const std::string &host, int port, sockaddr_in &address,
   return false;
 }
 
-std::string error_frame(const std::string &id_text, int code,
-                        const std::string &message) {
-  return "{\"jsonrpc\":\"2.0\",\"id\":" + id_text +
-         ",\"error\":{\"code\":" + std::to_string(code) +
-         ",\"message\":\"" + message + "\"}}";
+std::string json_escape(const std::string &text) {
+  std::string out;
+  for (char c : text) {
+    if (c == '"' || c == '\\') {
+      out.push_back('\\');
+      out.push_back(c);
+    } else if (c == '\n') {
+      out += "\\n";
+    } else if (c == '\r') {
+      out += "\\r";
+    } else if (c == '\t') {
+      out += "\\t";
+    } else {
+      out.push_back(c);
+    }
+  }
+  return out;
+}
+
+std::string auth_response_frame(const std::string &id, bool ok,
+                               int code, const std::string &message) {
+  std::string out = "{\"v\":1,\"kind\":\"auth_response\",\"id\":\"";
+  out += json_escape(id);
+  out += "\",\"request_id\":\"";
+  out += json_escape(id);
+  out += "\",\"status\":\"";
+  out += ok ? "ok" : "error";
+  out += "\",\"error\":";
+  out += std::to_string(code);
+  out += ",\"error_message\":\"";
+  out += json_escape(message);
+  out += "\"}";
+  return out;
 }
 
 bool extract_token_value(const std::string &frame, std::string &out) {
@@ -533,28 +562,89 @@ void IpcTransport::queue_line(std::uint64_t connection_id, std::string text) {
   outbox_.emplace_back(connection_id, std::move(frame));
 }
 
+bool IpcTransport::parse_auth_frame(const std::string &frame, std::string &id,
+                                    std::string &token) {
+  std::size_t cursor = frame.find("\"kind\"");
+  if (cursor == std::string::npos) {
+    return false;
+  }
+  cursor = frame.find(':', cursor);
+  if (cursor == std::string::npos) {
+    return false;
+  }
+  std::size_t begin = cursor + 1;
+  while (begin < frame.size() && (frame[begin] == ' ' || frame[begin] == '\t')) {
+    ++begin;
+  }
+  if (begin >= frame.size() || frame[begin] != '"') {
+    return false;
+  }
+  ++begin;
+  const std::size_t end = frame.find('"', begin);
+  if (end == std::string::npos ||
+      frame.substr(begin, end - begin) != "auth") {
+    return false;
+  }
+  std::size_t id_cursor = frame.find("\"id\"");
+  if (id_cursor == std::string::npos) {
+    return false;
+  }
+  id_cursor = frame.find(':', id_cursor);
+  if (id_cursor == std::string::npos) {
+    return false;
+  }
+  std::size_t id_begin = id_cursor + 1;
+  while (id_begin < frame.size() &&
+         (frame[id_begin] == ' ' || frame[id_begin] == '\t')) {
+    ++id_begin;
+  }
+  if (id_begin >= frame.size() || frame[id_begin] != '"') {
+    return false;
+  }
+  ++id_begin;
+  const std::size_t id_end = frame.find('"', id_begin);
+  if (id_end == std::string::npos) {
+    return false;
+  }
+  id = frame.substr(id_begin, id_end - id_begin);
+  if (id.empty() || id.size() > gda::gcp::kMaxIdLength) {
+    return false;
+  }
+  return extract_token_value(frame, token);
+}
+
 bool IpcTransport::authenticate(std::uint64_t connection_id,
                                 const std::string &frame) {
+  std::string id;
+  std::string presented;
   if (frame.empty() || frame.front() != '{' || frame.back() != '}') {
+    queue_line(connection_id, auth_response_frame("", false, 7,
+                                                  "auth frame is not a JSON object"));
     return false;
   }
   if (frame.size() > ipc_framing::max_frame_bytes(false)) {
     ++stats_.unauthenticated_rejected;
+    queue_line(connection_id, auth_response_frame("", false, 7,
+                                                  "auth frame exceeds limit"));
+    return false;
+  }
+  if (!parse_auth_frame(frame, id, presented)) {
+    queue_line(connection_id, auth_response_frame("", false, 7,
+                                                  "kind=auth frame with id and gda_token is required"));
     return false;
   }
   if (token_.empty()) {
     queue_line(connection_id,
-               error_frame("null", -32003, "IPC token unavailable"));
+               auth_response_frame(id, false, 7, "IPC token unavailable"));
     return false;
   }
-  std::string presented;
-  if (!extract_token_value(frame, presented) ||
-      presented.empty() ||
+  if (presented.empty() ||
       !api_token::constant_time_equals(token_, presented)) {
     queue_line(connection_id,
-               error_frame("null", -32001, "IPC token rejected"));
+               auth_response_frame(id, false, 7, "IPC token rejected"));
     return false;
   }
+  queue_line(connection_id, auth_response_frame(id, true, 0, "authenticated"));
   return true;
 }
 
@@ -719,6 +809,7 @@ void IpcTransport::service_connections() {
           break;
         }
         connection.state = ConnectionState::kAuthenticated;
+        continue;
       }
       if (line_handler_) {
         note_parse_attempt();

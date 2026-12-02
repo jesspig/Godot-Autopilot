@@ -5,6 +5,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
 import { sendHandshake, startNativeServer, type NativeServer } from "./support/native-ipc";
+import { nativeOutcomeForPayload } from "../src/discovery";
+import { ExitCode } from "../src/errors";
+import { extractPayload, nativeExitCode } from "../src/payload";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const CLI_SCRIPT = path.join(ROOT, "cli", "bin", "gda.ts");
@@ -16,6 +19,109 @@ const PNG_B64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQG" +
   "AhKmMIQAAAABJRU5ErkJggg==";
 const SEARCH_RESULTS = [{ name: "mock_tool", score: 0.99 }];
+const FIXTURE_DIR = path.join(ROOT, "tests", "contract", "fixtures");
+function loadFixture(name: string): Record<string, unknown> {
+  return JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, name), "utf8")) as Record<string, unknown>;
+}
+const CATALOG_ENTRY = loadFixture("catalog_entry.json");
+
+function gcpParams(params: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!Array.isArray(params)) return out;
+  for (const item of params) {
+    if (item === null || typeof item !== "object") continue;
+    const record = item as { key?: unknown; value?: unknown; typed_value?: unknown };
+    if (typeof record.key !== "string") continue;
+    let value: unknown = record.value;
+    if (record.typed_value !== undefined) {
+      value = record.typed_value;
+    } else if (typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value)) {
+      value = Number(value);
+    }
+    out[record.key] = value;
+  }
+  return out;
+}
+
+function gcpResponse(
+  message: Record<string, unknown>,
+  status: string,
+  business?: unknown,
+  errorCode = 0,
+  errorMessage = "",
+): Record<string, unknown> {
+  const response: Record<string, unknown> = {
+    v: 1,
+    kind: "response",
+    id: "r-" + String(message.id),
+    request_id: message.id,
+    instance_id: message.instance_id ?? "",
+    method: message.method ?? "",
+    status,
+    error: errorCode,
+    error_message: errorMessage,
+    params: business === undefined ? [] : [{ key: "result", value: JSON.stringify(business) }],
+  };
+  return response;
+}
+
+function routeGcp(message: Record<string, unknown>): Record<string, unknown> {
+  const method = typeof message.method === "string" ? message.method : "";
+  state.methods.push(method);
+  const args = gcpParams(message.params);
+  if (method === "call.start") {
+    const tool = String(args.tool ?? "");
+    const callArgs: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(args)) {
+      if (key !== "tool") callArgs[key] = value;
+    }
+    state.lastDirectName = tool;
+    state.lastWrappedParams = {
+      name: "call_tool",
+      arguments: { name: tool, arguments: callArgs },
+    };
+    const ok = (payload: unknown) => gcpResponse(message, "ok", {
+      payload,
+      task_id: "",
+      request_id: String(message.id),
+    });
+    if (tool === "ping") return ok({ pong: true });
+    if (tool === "system_status") return ok({ ok: true, engine: "mock", status: "ready" });
+    if (tool === "mock_echo") return ok({ echo: callArgs });
+    if (tool === "mock_image") {
+      return gcpResponse(message, "ok", {
+        content: [{ type: "image", data: PNG_B64, mimeType: "image/png" }],
+      });
+    }
+    if (tool === "mock_rpc_error") {
+      return gcpResponse(message, "error", undefined, -32000, "mock top-level JSON-RPC error");
+    }
+    if (tool === "mock_503") return gcpResponse(message, "error", undefined, -32003, "editor busy");
+    return ok({ error: { code: -32602, message: "unknown tool: " + tool } });
+  }
+  if (method === "catalog.list") {
+    state.lastDirectName = "list_categories";
+    return gcpResponse(message, "ok", [CATALOG_ENTRY]);
+  }
+  if (method === "catalog.search") {
+    state.lastDirectName = "search_tools";
+    state.lastSearchArgs = {
+      query: args.query,
+      category: args.category,
+      tags: typeof args.tags === "string" ? args.tags.split(",") : undefined,
+    };
+    return gcpResponse(message, "ok", [{ ...CATALOG_ENTRY, score: 0.99 }]);
+  }
+  if (method === "catalog.describe") {
+    state.lastDirectName = "get_tool_detail";
+    return gcpResponse(message, "ok", {
+      name: args.name,
+      description: "mock tool",
+      inputSchema: { type: "object", properties: {} },
+    });
+  }
+  return gcpResponse(message, "error", undefined, -32601, "unknown method: " + method);
+}
 
 interface MockState {
   initialized: boolean;
@@ -119,6 +225,8 @@ async function handle(message: Record<string, unknown>): Promise<Record<string, 
     return errorEnvelope(400, { error: { code: -32600, message: "invalid request" } });
   }
   const record = body as Record<string, unknown>;
+  if (record.kind === "auth") return loadFixture("auth_response.json");
+  if (record.kind === "request") return routeGcp(record);
   const method = record.method;
   state.methods.push(typeof method === "string" ? method : String(method));
   const reqId = record.id;
@@ -310,11 +418,7 @@ describe("CLI native IPC contract", () => {
         name: "call_tool",
         arguments: { name: "ping", arguments: {} },
       });
-      expect(state.methods).toEqual([
-        "initialize",
-        "notifications/initialized",
-        "tools/call",
-      ]);
+      expect(state.methods).toEqual(["call.start"]);
     },
     TEST_TIMEOUT_MS,
   );
@@ -460,7 +564,7 @@ describe("CLI native IPC contract", () => {
     "native IPC disconnect exits 2",
     async () => {
       const local = await startNativeServer((message, socket) => {
-        if (message.method === "initialize") {
+        if (message.kind === "auth") {
           sendHandshake(message, () => {});
           socket.destroy();
         }
@@ -554,7 +658,7 @@ describe("CLI native IPC contract", () => {
     "invalid JSON frame exits 2",
     async () => {
       const local = await startNativeServer((message, socket, send) => {
-        if (message.method === "initialize") {
+        if (message.kind === "auth") {
           sendHandshake(message, send);
           return;
         }
@@ -578,7 +682,7 @@ describe("CLI native IPC contract", () => {
     "client timeout exits 2",
     async () => {
       const local = await startNativeServer(async (message, _socket, send) => {
-        if (message.method === "initialize") {
+        if (message.kind === "auth") {
           sendHandshake(message, send);
           return;
         }
@@ -592,6 +696,54 @@ describe("CLI native IPC contract", () => {
       } finally {
         await local.close();
       }
+    },
+    TEST_TIMEOUT_MS,
+  );
+});
+
+describe("CLI golden output contract", () => {
+  test(
+    "MCP content and GCP payload produce the same stdout shape and exit codes",
+    () => {
+      const callStart = loadFixture("call_start.json");
+      const resultOk = loadFixture("result_ok.json");
+      const resultError = loadFixture("result_error.json");
+      const encoded = gcpParams(callStart.params);
+      expect(encoded.nested).toEqual({ a: [1, 2] });
+      expect(CATALOG_ENTRY.name).toBe("mock_tool");
+
+      const resultParams = resultOk.params as Array<{ key: string; value: string }>;
+      const resultRecord = JSON.parse(resultParams[0].value) as { payload: unknown };
+      const legacyOk = {
+        id: 1,
+        result: { content: [{ type: "text", text: JSON.stringify(resultRecord.payload) }] },
+      };
+      const nativeOk = nativeOutcomeForPayload(resultRecord.payload);
+      const before = extractPayload(legacyOk, {});
+      const after = extractPayload(nativeOk, {});
+      expect(after.display).toEqual(before.display);
+      expect(after.toolFailed).toBe(before.toolFailed);
+      expect(nativeOk.ok).toBe(true);
+
+      const legacyError = {
+        id: 1,
+        error: { code: -32000, message: resultError.error_message },
+      };
+      const nativeError = nativeOutcomeForPayload(
+        null,
+        Number(resultError.error),
+        String(resultError.error_message),
+      );
+      const beforeError = extractPayload(legacyError, {});
+      const afterError = extractPayload(nativeError, {});
+      expect(Object.keys(afterError.display as object).sort()).toEqual(
+        Object.keys(beforeError.display as object).sort(),
+      );
+      expect((afterError.display as { error: { message: string } }).error.message).toBe(
+        (beforeError.display as { error: { message: string } }).error.message,
+      );
+      expect(afterError.toolFailed).toBe(beforeError.toolFailed);
+      expect(nativeExitCode(nativeError)).toBe(ExitCode.ConfirmationRequired);
     },
     TEST_TIMEOUT_MS,
   );

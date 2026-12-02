@@ -1,0 +1,1 @@
+{"v":1,"kind":"request","id":"gda-call-1","instance_id":"gda-test-contract","method":"call.start","params":[{"key":"k","value":"1"},{"key":"nested","value":"{\"a\":[1,2]}","typed_value":{"a":[1,2]}},{"key":"tool","value":"mock_echo"}],"trace":{"traceparent":"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"},"deadline_ms":30000}

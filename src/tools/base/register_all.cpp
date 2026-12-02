@@ -1,6 +1,5 @@
 #include "tools/base/register_all.hpp"
 #include "core/command_queue.hpp"
-#include "core/error_watermark.hpp"
 #include "core/export_guard.hpp"
 #include "core/observability/log_system.hpp"
 #include "core/observability/monitor.hpp"
@@ -298,45 +297,6 @@ static godot_autopilot::util::JsonValue meta_get_tool_detail_impl(
     return result;
 }
 
-static godot_autopilot::util::JsonValue meta_call_tool_impl(godot_autopilot::util::JsonValue args) {
-    auto *name_p = args.Find("name");
-    if (!name_p || !name_p->IsString() || name_p->GetString().empty()) {
-        LogSystem::instance().log(LogLevel::Info, LogCategory::Tools, "call_tool failed: missing name");
-        godot_autopilot::util::JsonValue e(godot_autopilot::util::JsonValue::object_tag);
-        e["error"] = godot_autopilot::util::JsonValue("missing required parameter: name " + util::received_keys_text(args, false));
-        return e;
-    }
-
-    std::string name = name_p->GetString();
-    godot_autopilot::util::JsonValue tool_args = [&]{
-        if (auto* a = args.Find("arguments")) return std::move(*a);
-        return godot_autopilot::util::JsonValue(godot_autopilot::util::JsonValue::object_tag);
-    }();
-
-    if (auto *a = args.Find("arguments"); a && !a->IsObject()) {
-        godot_autopilot::util::JsonValue e(godot_autopilot::util::JsonValue::object_tag);
-        e["error"] = godot_autopilot::util::JsonValue("invalid parameter for call_tool '" + name + "': arguments must be an object " + util::received_keys_text(args, false));
-        return e;
-    }
-    for (const auto &entry : args.GetObject()) {
-        if (entry.first != "name" && entry.first != "arguments" &&
-            entry.first != "confirm") {
-            godot_autopilot::util::JsonValue e(godot_autopilot::util::JsonValue::object_tag);
-            e["error"] = godot_autopilot::util::JsonValue("unknown parameter for call_tool '" + name + "': " + entry.first + " (expected only 'name', 'arguments' and 'confirm') " + util::received_keys_text(args, false));
-            return e;
-        }
-    }
-    if (const auto *confirm = args.Find("confirm");
-        confirm != nullptr && confirm->IsBool() && confirm->GetBool() &&
-        tool_args.IsObject() && tool_args.Find("confirm") == nullptr) {
-        tool_args["confirm"] = godot_autopilot::util::JsonValue(true);
-    }
-
-    LogSystem::instance().log(LogLevel::Info, LogCategory::Tools, name + " called via call_tool");
-    return dispatch::call_handler(name, tool_args,
-                                  dispatch::capture_depth_context());
-}
-
 void refresh_derived(const std::shared_ptr<ToolRegistry>& registry,
                      ToolCatalog& catalog, Bm25Index& index) {
     const auto derived_start = std::chrono::steady_clock::now();
@@ -549,91 +509,6 @@ static std::shared_ptr<ToolRegistry> build_registry(ToolCatalog& catalog, Bm25In
         spec.raw_schema = schema::build_schema({
             {"name", "string", "Tool name (e.g. get_scene_tree, search_tools)", true},
         });
-        registry->add(make_spec_tool(std::move(spec)));
-    }
-
-    {
-        ToolSpec spec{"call_tool",
-                      "Execute any tool by name. Use this to call all 251 non-meta tools (246 domain tools plus system_status).",
-                      "System", {"call", "dispatch", "proxy"}};
-        spec.side_effect = SideEffect::None;
-        spec.flags = tool_flags::kMeta;
-        spec.handler = [](const godot_autopilot::util::JsonValue& args) -> godot_autopilot::util::JsonValue {
-            std::string name = args.Find("name") != nullptr && args["name"].IsString() ? args["name"].GetString() : std::string();
-            godot_autopilot::util::JsonValue j = meta_call_tool_impl(args);
-            if (!name.empty()) {
-                LogSystem::instance().log(LogLevel::Info, LogCategory::Tools, name + " completed");
-            }
-            return j;
-        };
-        spec.raw_schema = schema::build_schema({
-            {"name", "string", "Tool name to execute", true},
-            {"arguments", "object", "Tool arguments as JSON object", false},
-            {"confirm", "boolean", "Confirm high-risk execution after review", false},
-        });
-        registry->add(make_spec_tool(std::move(spec)));
-    }
-
-    {
-        ToolSpec spec{"batch_execute",
-                      "Execute multiple tools in batch. Each operation runs in sequence; if stop_on_error is true and any operation fails, remaining operations are skipped. Async game tools are refused unless await_async=true, in which case batch_execute waits for the game response and reports it under result. With stop_on_error=true and rollback_on_error=true the changes of already-executed operations are rolled back through the global undo history when the batch stops.",
-                      "System", {"batch", "execute", "multi"}};
-        spec.side_effect = SideEffect::CodeExecute;
-        spec.flags = tool_flags::kMeta | tool_flags::kLongBlocking;
-        spec.handler = [](const godot_autopilot::util::JsonValue& a) { return code_exec_ops::handle_batch_execute(a); };
-        godot_autopilot::util::JsonValue s(godot_autopilot::util::JsonValue::object_tag);
-        s["type"] = godot_autopilot::util::JsonValue("object");
-        godot_autopilot::util::JsonValue props(godot_autopilot::util::JsonValue::object_tag);
-        godot_autopilot::util::JsonValue item(godot_autopilot::util::JsonValue::object_tag);
-        item["type"] = godot_autopilot::util::JsonValue("object");
-        godot_autopilot::util::JsonValue iprops(godot_autopilot::util::JsonValue::object_tag);
-        godot_autopilot::util::JsonValue tp(godot_autopilot::util::JsonValue::object_tag);
-        tp["type"] = godot_autopilot::util::JsonValue("string");
-        tp["description"] = godot_autopilot::util::JsonValue("Tool name to execute");
-        iprops["tool"] = std::move(tp);
-        godot_autopilot::util::JsonValue ap(godot_autopilot::util::JsonValue::object_tag);
-        ap["type"] = godot_autopilot::util::JsonValue("object");
-        ap["description"] = godot_autopilot::util::JsonValue("Tool arguments");
-        iprops["args"] = std::move(ap);
-        item["properties"] = std::move(iprops);
-        godot_autopilot::util::JsonValue ireq(godot_autopilot::util::JsonValue::array_tag);
-        ireq.PushBack(godot_autopilot::util::JsonValue("tool"));
-        item["required"] = std::move(ireq);
-        godot_autopilot::util::JsonValue ops_prop(godot_autopilot::util::JsonValue::object_tag);
-        ops_prop["type"] = godot_autopilot::util::JsonValue("array");
-        ops_prop["items"] = std::move(item);
-        ops_prop["description"] = godot_autopilot::util::JsonValue("Ordered list of operations to execute; each result carries status 'ok'/'error'. An async game op (execute_game_script, queue_game_input, wait_game_input, sequence_game_inputs, get_game_ui_elements, click_game_ui_element, capture_game_viewport, capture_editor_viewport with target='game') is refused with status 'error' unless await_async=true; its pending record is always released. Response counts: 'total' = executed operations (succeeded+failed), 'skipped' = operations not run after stop_on_error truncation");
-        props["operations"] = std::move(ops_prop);
-        godot_autopilot::util::JsonValue stop_prop(godot_autopilot::util::JsonValue::object_tag);
-        stop_prop["type"] = godot_autopilot::util::JsonValue("boolean");
-        stop_prop["description"] = godot_autopilot::util::JsonValue("Stop on first error");
-        stop_prop["default"] = godot_autopilot::util::JsonValue(true);
-        props["stop_on_error"] = std::move(stop_prop);
-        godot_autopilot::util::JsonValue rollback_prop(godot_autopilot::util::JsonValue::object_tag);
-        rollback_prop["type"] = godot_autopilot::util::JsonValue("boolean");
-        rollback_prop["description"] = godot_autopilot::util::JsonValue(
-            "Only effective when stop_on_error is true; when the batch stops "
-            "on an error the changes of already-executed operations are rolled "
-            "back through the global undo history; the response carries "
-            "rolled_back and rollback_partial; changes that never entered the "
-            "global undo history are not rolled back");
-        rollback_prop["default"] = godot_autopilot::util::JsonValue(false);
-        props["rollback_on_error"] = std::move(rollback_prop);
-        godot_autopilot::util::JsonValue await_prop(godot_autopilot::util::JsonValue::object_tag);
-        await_prop["type"] = godot_autopilot::util::JsonValue("boolean");
-        await_prop["description"] = godot_autopilot::util::JsonValue("Wait for async game ops instead of refusing them (default: false). With false an async game op is reported as an error telling you to use call_tool or await_async=true; with true batch_execute waits for the game response (bounded by the op's timeout_ms) and reports ok/error per response under result");
-        await_prop["default"] = godot_autopilot::util::JsonValue(false);
-        props["await_async"] = std::move(await_prop);
-        godot_autopilot::util::JsonValue confirm_prop(godot_autopilot::util::JsonValue::object_tag);
-        confirm_prop["type"] = godot_autopilot::util::JsonValue("boolean");
-        confirm_prop["description"] = godot_autopilot::util::JsonValue(
-            "Confirm high-risk batch execution after reviewing the operations");
-        props["confirm"] = std::move(confirm_prop);
-        s["properties"] = std::move(props);
-        godot_autopilot::util::JsonValue req(godot_autopilot::util::JsonValue::array_tag);
-        req.PushBack(godot_autopilot::util::JsonValue("operations"));
-        s["required"] = std::move(req);
-        spec.raw_schema = std::move(s);
         registry->add(make_spec_tool(std::move(spec)));
     }
 
