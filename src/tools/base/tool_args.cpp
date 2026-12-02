@@ -22,7 +22,9 @@ const godot_autopilot::util::JsonValue *find_present(const godot_autopilot::util
 }
 
 [[noreturn]] void throw_invalid(const std::string &name, const char *type_word) {
-  throw ToolArgError("invalid parameter: " + name + " must be a " + type_word,
+  const std::string article =
+      type_word[0] == 'i' || type_word[0] == 'a' ? "an " : "a ";
+  throw ToolArgError("invalid parameter: " + name + " must be " + article + type_word,
                     util::ErrorCode::invalid_type);
 }
 
