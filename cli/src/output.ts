@@ -226,10 +226,6 @@ export function writeJson(
   command?: string,
   ok = true,
 ): void {
-  if (opts.legacyOutput === true) {
-    process.stdout.write(`${renderJson(payload, opts)}\n`);
-    return;
-  }
   writeEnvelope(normalizeEnvelope(payload, command ?? activeCommandName(), opts, ok), opts);
 }
 

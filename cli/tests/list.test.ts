@@ -7,7 +7,8 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { parseArgv, parseProbePort, type GlobalOptions } from "../src/args";
+import { parseProbePort, type GlobalOptions } from "../src/args";
+import { parseGlobalOptions } from "../src/command-spec";
 import { run as runList } from "../src/commands/list";
 import { CliError, ExitCode } from "../src/errors";
 import { isAlive, stopForce } from "../src/process";
@@ -376,8 +377,8 @@ describe("list 兼容性", () => {
   });
 
   test("parseArgv 识别 list 的 --probe-port 端口值", () => {
-    const { opts, positionals } = parseArgv(["--probe-port", "9527", "list"]);
-    expect(opts.probe).toBe("9527");
+    const { options, positionals } = parseGlobalOptions(["--probe-port", "9527", "list"]);
+    expect(options.probe).toBe("9527");
     expect(positionals).toEqual(["list"]);
   });
 });

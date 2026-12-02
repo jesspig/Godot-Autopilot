@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
-import { parseArgv, type GlobalOptions } from "../src/args";
+import type { GlobalOptions } from "../src/args";
 import {
   extractCommandTokens,
   findSpec,
   helpTextForTokens,
   isGroup,
   parseCommandArgs,
+  parseGlobalOptions,
   resolveCommand,
   type CommandSpec,
 } from "../src/command-spec";
@@ -85,52 +86,6 @@ const DEFAULT_SUBCOMMAND: Readonly<Record<string, string>> = {
   monitor: "status",
 };
 
-const FLAG_TO_OPTION: Readonly<Record<string, keyof GlobalOptions>> = {
-  "--id": "id",
-  "--socket": "socketText",
-  "--port": "portText",
-  "--project": "project",
-  "--offline": "offline",
-  "--category": "category",
-  "--tags": "tagsText",
-  "--tag": "tag",
-  "--include": "include",
-  "--force-stop": "force",
-  "--force-clear": "force",
-  "--force-install": "force",
-  "--all-projects": "all",
-  "--all-buckets": "all",
-  "--probe-level": "probe",
-  "--probe-port": "probe",
-  "--report-file": "file",
-  "--skill-file": "file",
-  "--input-file": "file",
-  "--export-format": "exportFormat",
-  "--format": "formatText",
-  "--wait": "waitText",
-  "--godot": "godot",
-  "--headless": "headless",
-  "--play": "play",
-  "--no-import": "noImport",
-  "--projects": "projectsView",
-  "--stale": "stale",
-  "--timeout": "timeoutText",
-  "--pretty": "pretty",
-  "--raw": "raw",
-  "--confirm": "confirm",
-  "--progress": "progress",
-  "--args": "argsJson",
-  "--args-file": "argsFile",
-};
-
-function asGlobalOptions(options: Record<string, string | number | boolean | string[]>): GlobalOptions {
-  const mapped: Record<string, unknown> = { ...options };
-  for (const [flag, key] of Object.entries(FLAG_TO_OPTION)) {
-    if (options[flag] !== undefined) mapped[key] = options[flag];
-  }
-  return mapped as GlobalOptions;
-}
-
 function reportGroupError(error: unknown, tokens: string[]): number {
   const command = tokens.join(".");
   const code = error instanceof CliError ? error.code : ExitCode.ToolFailure;
@@ -157,7 +112,7 @@ async function runGroup(tokens: string[], rest: string[]): Promise<number | unde
   const parsed = parseCommandArgs(spec, rest);
   const positional = group === "diagnose" ? parsed.positionals : [sub, ...parsed.positionals];
   setActiveCommand(spec.path);
-  return runner(positional, asGlobalOptions(parsed.options));
+  return runner(positional, parsed.options as GlobalOptions);
 }
 
 const argv = process.argv.slice(2);
@@ -180,7 +135,7 @@ const { tokens, indexes } = extractCommandTokens(argv);
 const rest = argv.filter((_, index) => !indexes.includes(index));
 
 if (tokens[0] === "commands") {
-  const { opts } = parseArgv(rest);
+  const { options: opts } = parseGlobalOptions(rest);
   setActiveCommand("commands");
   process.exit(await runManifest([], opts));
 }

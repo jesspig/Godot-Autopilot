@@ -7,6 +7,7 @@ import {
   findSpec,
   groupHelpText,
   leafHelpText,
+  rootHelpText,
 } from "../src/command-spec";
 
 function spec(path: string) {
@@ -66,4 +67,19 @@ describe("帮助输出快照", () => {
       expect(help).toContain(group.name);
     }
   });
+
+  test("根帮助由命令组与规格生成，覆盖全部命令组", () => {
+    const help = rootHelpText();
+    expect(help).toContain("Usage:\n  gda [global options] <command> [args...]");
+    for (const group of COMMAND_GROUPS) {
+      expect(help).toContain(`  ${group.name}`);
+    }
+    for (const alias of ["ping", "status", "call", "list", "docs", "install", "update"]) {
+      expect(help).toContain(`  ${alias}`);
+    }
+    expect(help).toContain("Exit codes:");
+    expect(help).toContain("130  interrupted");
+    expect(help).not.toContain("--quiet");
+  });
+
 });
