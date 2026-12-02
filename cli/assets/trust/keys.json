@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "header": "gda-sig-v1",
+  "active_key_id": "gda-test-key",
+  "keys": [
+    {
+      "key_id": "gda-test-key",
+      "status": "active",
+      "public_key_base64": "MCowBQYDK2VwAyEA8B6qYBtxOWOvHtW6Xi27COY4rJ4+eZ/aK4/kpeau2So="
+    }
+  ]
+}
