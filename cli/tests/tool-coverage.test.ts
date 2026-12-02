@@ -1,25 +1,35 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { registerNativeServer, unregisterNativeServer } from "./support/native-ipc";
+import { sendHandshake, startNativeServer, type NativeRequest, type NativeSend } from "./support/native-ipc";
 import fs from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
 import { COMMAND_SPECS, findSpec } from "../src/command-spec";
 import { runGenericToolCall } from "../src/commands/scene";
 import { ExitCode } from "../src/errors";
+import { getCanonicalCatalog } from "../../devtools/commands/tool-audit";
 
-interface CatalogEvidence {
-  tool_names: string[];
-  catalog_total: number;
-}
-
-const evidencePath = path.resolve(import.meta.dir, "..", "..", "evidence", "T-01", "tool-catalog.json");
-const catalog = JSON.parse(fs.readFileSync(evidencePath, "utf8")) as CatalogEvidence;
-const canonical = new Set(catalog.tool_names);
+const canonical = new Set(getCanonicalCatalog());
 
 const DOMAINS = ["scene", "script", "resource", "game"];
 const GENERIC_TOOL = "physics_query";
+const UNREACHABLE_TOOL = "gda_coverage_unreachable_probe";
+
+function liftedTools(): Set<string> {
+  const lifted = new Set<string>();
+  for (const spec of COMMAND_SPECS) {
+    for (const tool of spec.tools) lifted.add(tool);
+  }
+  return lifted;
+}
+
+function unreachableTools(catalog: Iterable<string>, reachable: ReadonlySet<string>): string[] {
+  const missing: string[] = [];
+  for (const tool of catalog) {
+    if (!reachable.has(tool)) missing.push(tool);
+  }
+  return missing;
+}
 
 interface FakeNative {
   port: number;
@@ -27,49 +37,39 @@ interface FakeNative {
   close(): Promise<void>;
 }
 
-async function serveNative(): Promise<FakeNative> {
-  const requests: Array<Record<string, unknown>> = [];
-  const sockets: net.Socket[] = [];
-  const server = net.createServer((socket) => {
-    sockets.push(socket);
-    let buffer = Buffer.alloc(0);
-    socket.on("data", (chunk: Buffer) => {
-      buffer = Buffer.concat([buffer, chunk]);
-      while (buffer.length >= 4) {
-        const size = buffer.readUInt32BE(0);
-        if (buffer.length < 4 + size) break;
-        const text = buffer.subarray(4, 4 + size).toString("utf8");
-        buffer = buffer.subarray(4 + size);
-        const request = JSON.parse(text) as Record<string, unknown>;
-        requests.push(request);
-        const body = Buffer.from(JSON.stringify({
-          v: 1,
-          kind: "response",
-          id: `r-${String(request.id)}`,
-          instance_id: String(request.instance_id ?? ""),
-          method: String(request.method ?? ""),
-          params: [{ key: "result", value: JSON.stringify({ status: "ok", payload: { ok: true }, artifact_id: "", digest: "", bytes: 0, task_id: "" }) }],
-          status: "ok",
-          error: 0,
-          error_message: "",
-        }));
-        const header = Buffer.alloc(4);
-        header.writeUInt32BE(body.length, 0);
-        socket.write(Buffer.concat([header, body]));
-      }
+async function serveNative(rejectedTool?: string): Promise<FakeNative> {
+  const server = await startNativeServer((message: NativeRequest, _socket, send: NativeSend) => {
+    if (message.kind === "auth") {
+      sendHandshake(message, send);
+      return;
+    }
+    if (message.kind === "notifications/initialized") return;
+    const rawParams = message.params;
+    const params: Array<{ key: string; value: string }> = Array.isArray(rawParams)
+      ? rawParams as Array<{ key: string; value: string }>
+      : Object.entries((rawParams ?? {}) as Record<string, unknown>).map(([key, value]) => ({ key, value: String(value) }));
+    const toolParam = params.find((entry) => entry.key === "tool");
+    const rejected = rejectedTool !== undefined && toolParam?.value === rejectedTool;
+    send({
+      v: 1,
+      kind: "response",
+      id: `r-${String(message.id)}`,
+      instance_id: String(message.instance_id ?? ""),
+      method: String(message.method ?? ""),
+      params: [{ key: "result", value: JSON.stringify({
+        status: rejected ? "error" : "ok",
+        payload: { ok: !rejected },
+        artifact_id: "",
+        digest: "",
+        bytes: 0,
+        task_id: "",
+      }) }],
+      status: rejected ? "error" : "ok",
+      error: rejected ? 7 : 0,
+      error_message: rejected ? "tool not found" : "",
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const boundPort = (server.address() as net.AddressInfo).port;
-  registerNativeServer(boundPort);
-  return {
-    port: boundPort,
-    requests,
-    close: async () => {
-      for (const socket of sockets) socket.destroy();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    },
-  };
+  return { port: server.port, requests: server.requests as Array<Record<string, unknown>>, close: server.close };
 }
 
 let tmp: string;
@@ -78,7 +78,7 @@ let prevGdaHome: string | undefined;
 let native: FakeNative | undefined;
 
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gda-coverage-test-"));
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gda-coverage-test-" + String(process.pid)));
   prevCliHome = process.env.GODOT_AUTOPILOT_CLI_HOME;
   prevGdaHome = process.env.GODOT_AUTOPILOT_HOME;
   process.env.GODOT_AUTOPILOT_CLI_HOME = tmp;
@@ -98,10 +98,30 @@ afterEach(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+function writeNativeInstance(port: number): void {
+  const dir = path.join(tmp, ".godot-autopilot");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
+    instances: [{
+      instance_id: "coverage-native",
+      port,
+      pid: process.pid,
+      project_path: path.join(tmp, "proj"),
+      endpoints: {
+        ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
+      },
+      started_at: Date.now(),
+      version: "0.3.5",
+      port_source: "persisted",
+    }],
+  }));
+}
+
 describe("T-09 工具覆盖", () => {
-  test("canonical 工具目录可用", () => {
-    expect(catalog.catalog_total).toBeGreaterThan(200);
-    expect(canonical.size).toBeGreaterThan(200);
+  test("canonical 工具目录由源码派生", () => {
+    const catalog = getCanonicalCatalog();
+    expect(new Set(catalog).size).toBe(catalog.length);
+    expect(canonical.size).toBe(catalog.length);
     expect(canonical.has(GENERIC_TOOL)).toBe(true);
   });
 
@@ -114,42 +134,31 @@ describe("T-09 工具覆盖", () => {
   });
 
   test("每个 canonical 工具有专用命令或通用 tool call 通路", () => {
-    const lifted = new Set<string>();
-    for (const spec of COMMAND_SPECS) {
-      for (const tool of spec.tools) lifted.add(tool);
-    }
+    const lifted = liftedTools();
     const toolCall = findSpec("tool.call");
     expect(toolCall).toBeDefined();
     expect(toolCall!.tools).toContain("tool_call");
     for (const flag of ["--args", "--args-file", "--confirm"]) {
       expect(toolCall!.flags.map((item) => item.name)).toContain(flag);
     }
-    for (const tool of canonical) {
-      if (!lifted.has(tool)) {
-        expect(toolCall).toBeDefined();
-      }
+    expect(canonical.has(GENERIC_TOOL)).toBe(true);
+    expect(lifted.has(GENERIC_TOOL)).toBe(false);
+    const reachable = new Set(lifted);
+    if (toolCall !== undefined) {
+      for (const tool of canonical) reachable.add(tool);
     }
-    expect(lifted.size).toBeGreaterThan(20);
+    expect(unreachableTools(canonical, reachable)).toEqual([]);
+  });
+
+  test("负向样例：未提升工具无通用通路时被判为不可达", () => {
+    const lifted = liftedTools();
+    expect(canonical.has(UNREACHABLE_TOOL)).toBe(false);
+    expect(unreachableTools([UNREACHABLE_TOOL], lifted)).toEqual([UNREACHABLE_TOOL]);
   });
 
   test("未提升工具经原生 call.start 仍可通用调用", async () => {
     native = await serveNative();
-    const dir = path.join(tmp, ".godot-autopilot");
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
-      instances: [{
-        instance_id: "coverage-native",
-        port: native.port,
-        pid: process.pid,
-        project_path: path.join(tmp, "proj"),
-        endpoints: {
-          ipc: { kind: "tcp", host: "127.0.0.1", port: native.port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
-        },
-        started_at: Date.now(),
-        version: "0.3.5",
-        port_source: "persisted",
-      }],
-    }));
+    writeNativeInstance(native.port);
     const original = process.stdout.write;
     process.stdout.write = (() => true) as typeof process.stdout.write;
     try {

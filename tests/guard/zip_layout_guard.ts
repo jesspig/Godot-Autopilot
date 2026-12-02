@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
+
+const selfTest = process.argv.slice(2).includes("--self-test");
 import path from "node:path";
 
 import { readZip, validateZipLayout, writeZip } from "../../devtools/lib/zip";
@@ -41,4 +43,4 @@ try {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
-console.log("zip-layout-guard: OK");
+console.log(selfTest ? "zip-layout-guard self-test OK: valid accepted / broken central directory rejected" : "zip-layout-guard: OK");

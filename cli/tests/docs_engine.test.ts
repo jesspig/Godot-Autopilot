@@ -1,24 +1,39 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 import { parseDump, type EngineVersion } from "../src/docs/api";
-import {
-  cacheStatus,
-  docsFreshness,
-  ensureDocs,
-  exportDocs,
-  loadExternalDocs,
-  readGodotVersion,
-  resolveEngine,
-  type EngineDeps,
-  type EngineResolution,
-  type ExportRun,
-} from "../src/docs/engine";
+import type { EngineDeps, EngineResolution, ExportRun } from "../src/docs/engine";
 import { listBuckets, readBucket, writeBucket, type DocsMeta } from "../src/docs/store";
 import { CliError, ExitCode } from "../src/errors";
 
 const fixtureDir = path.join(import.meta.dir, "fixtures", "docs");
+const nodeRequire = createRequire(import.meta.url);
+const childProcess = nodeRequire("node:child_process") as typeof import("node:child_process");
+let fakeGodotRun: { stdout: string; status: number } | undefined;
+let versionCalls: string[][] = [];
+const originalSpawnSync = childProcess.spawnSync;
+childProcess.spawnSync = ((command: string, args: string[], options?: unknown) => {
+  if (fakeGodotRun !== undefined && Array.isArray(args) && args[0] === "--version") {
+    versionCalls.push([String(command), ...args.map((item) => String(item))]);
+    return {
+      status: fakeGodotRun.status,
+      stdout: fakeGodotRun.stdout,
+      stderr: fakeGodotRun.status === 0 ? "" : "not a version",
+      error: undefined,
+    };
+  }
+  return originalSpawnSync(command, args, options);
+}) as typeof originalSpawnSync;
+const docsEngine = await import("../src/docs/engine");
+
+function injectGodotVersion(stdout: string, status = 0): { bin: string; calls: string[][]; restore(): void } {
+  const bin = path.join(tmp, "fake-godot");
+  versionCalls = [];
+  fakeGodotRun = { stdout, status };
+  return { bin, calls: versionCalls, restore: () => { fakeGodotRun = undefined; } };
+}
 const fixture = path.join(fixtureDir, "extension_api.json");
 const fixtureText = fs.readFileSync(fixture, "utf8");
 const patchText = fs.readFileSync(path.join(fixtureDir, "extension_api-4.7.3.json"), "utf8");
@@ -102,7 +117,7 @@ describe("docs engine resolution", () => {
       findLive: () => ({ godot: "C:/live/godot.exe" }),
       readProjectPin: () => ({ major: 4, minor: 7 }),
     };
-    const resolved = resolveEngine({ godot: "C:/fake/godot.exe" }, deps);
+    const resolved = docsEngine.resolveEngine({ godot: "C:/fake/godot.exe" }, deps);
     expect(resolved.source).toBe("explicit");
     expect(resolved.key).toBe("4.7");
     expect(resolved.version.patch).toBe(2);
@@ -114,13 +129,13 @@ describe("docs engine resolution", () => {
       findLive: () => ({ godot: "C:/live/godot.exe" }),
       readProjectPin: () => ({ major: 4, minor: 8 }),
     };
-    const resolved = resolveEngine({ project: tmp }, deps);
+    const resolved = docsEngine.resolveEngine({ project: tmp }, deps);
     expect(resolved.source).toBe("live");
     expect(resolved.key).toBe("4.7");
   });
 
   test("无 live 时回退到项目 pin", () => {
-    const resolved = resolveEngine(
+    const resolved = docsEngine.resolveEngine(
       { project: tmp },
       { findLive: () => undefined, readProjectPin: () => ({ major: 4, minor: 7 }) },
     );
@@ -131,7 +146,7 @@ describe("docs engine resolution", () => {
 
   test("无 pin 时回退到最新缓存", () => {
     writeCache(fixtureText, version472());
-    const resolved = resolveEngine(
+    const resolved = docsEngine.resolveEngine(
       { project: tmp },
       { findLive: () => undefined, readProjectPin: () => undefined },
     );
@@ -148,31 +163,50 @@ describe("docs engine resolution", () => {
       resolveBinary: () => ({ bin: "C:/path/godot.exe", source: "path" }),
       readVersion: () => version472(),
     };
-    const resolved = resolveEngine({ project: tmp }, deps);
+    const resolved = docsEngine.resolveEngine({ project: tmp }, deps);
     expect(resolved.source).toBe("path");
     expect(resolved.key).toBe("4.7");
   });
 
-  test("readGodotVersion 解析三段版本", () => {
-    const parsed = readGodotVersion(process.execPath);
-    expect(parsed.major).toBeGreaterThan(0);
-    expect(parsed.minor).toBeGreaterThanOrEqual(0);
+  test("readGodotVersion 解析注入假二进制的三段版本", () => {
+    const fake = injectGodotVersion("4.7.3.stable.official\n");
+    try {
+      expect(docsEngine.readGodotVersion(fake.bin)).toEqual({
+        major: 4,
+        minor: 7,
+        patch: 3,
+        status: "stable",
+        fullName: "4.7.3.stable.official",
+      });
+      expect(fake.calls).toEqual([[fake.bin, "--version"]]);
+    } finally {
+      fake.restore();
+    }
+  });
+
+  test("readGodotVersion 对假二进制非法输出报错", () => {
+    const fake = injectGodotVersion("not a version\n");
+    try {
+      expectTransport(() => docsEngine.readGodotVersion(fake.bin), "cannot parse the Godot version");
+    } finally {
+      fake.restore();
+    }
   });
 });
 
 describe("docs freshness", () => {
   test("完整版本按 x.y.z + status 比对", () => {
     const header = parseDump(fixtureText).header;
-    expect(docsFreshness(header, version472()).fresh).toBe(true);
-    expect(docsFreshness(header, version472()).verified).toBe(true);
-    expect(docsFreshness(header, version473()).fresh).toBe(false);
-    expect(docsFreshness(header, { ...version472(), status: "dev" }).fresh).toBe(false);
+    expect(docsEngine.docsFreshness(header, version472()).fresh).toBe(true);
+    expect(docsEngine.docsFreshness(header, version472()).verified).toBe(true);
+    expect(docsEngine.docsFreshness(header, version473()).fresh).toBe(false);
+    expect(docsEngine.docsFreshness(header, { ...version472(), status: "dev" }).fresh).toBe(false);
   });
 
   test("只有 x.y 时同 minor 复用且未验证", () => {
     const header = parseDump(fixtureText).header;
-    expect(docsFreshness(header, { major: 4, minor: 7 })).toEqual({ fresh: true, verified: false });
-    expect(docsFreshness(header, { major: 4, minor: 8 })).toEqual({ fresh: false, verified: false });
+    expect(docsEngine.docsFreshness(header, { major: 4, minor: 7 })).toEqual({ fresh: true, verified: false });
+    expect(docsEngine.docsFreshness(header, { major: 4, minor: 8 })).toEqual({ fresh: false, verified: false });
   });
 });
 
@@ -185,11 +219,11 @@ describe("docs ensure", () => {
       binary: "C:/fake/godot.exe",
       version: version472(),
     };
-    const first = ensureDocs(engine, { runExport: fakeExport(fixtureText, counter) });
+    const first = docsEngine.ensureDocs(engine, { runExport: fakeExport(fixtureText, counter) });
     expect(first.cache.status).toBe("auto-exported");
     expect(counter.count).toBe(1);
     expect(first.index.classes.size).toBe(5);
-    const second = ensureDocs(engine, { runExport: fakeExport(fixtureText, counter) });
+    const second = docsEngine.ensureDocs(engine, { runExport: fakeExport(fixtureText, counter) });
     expect(second.cache.status).toBe("fresh");
     expect(counter.count).toBe(1);
   });
@@ -203,7 +237,7 @@ describe("docs ensure", () => {
       binary: "C:/fake/godot.exe",
       version: version473(),
     };
-    const loaded = ensureDocs(engine, { runExport: fakeExport(patchText, counter) });
+    const loaded = docsEngine.ensureDocs(engine, { runExport: fakeExport(patchText, counter) });
     expect(loaded.cache.status).toBe("auto-exported");
     expect(counter.count).toBe(1);
     expect(listBuckets().map((bucket) => bucket.key)).toEqual(["4.7"]);
@@ -219,7 +253,7 @@ describe("docs ensure", () => {
       binary: "",
       version: { major: 4, minor: 7 },
     };
-    const loaded = ensureDocs(engine, { runExport: fakeExport(fixtureText, counter) });
+    const loaded = docsEngine.ensureDocs(engine, { runExport: fakeExport(fixtureText, counter) });
     expect(loaded.cache.status).toBe("fresh");
     expect(loaded.cache.verified).toBe(false);
     expect(counter.count).toBe(0);
@@ -235,7 +269,7 @@ describe("docs ensure", () => {
     };
     expectTransport(
       () =>
-        ensureDocs(engine, {
+        docsEngine.ensureDocs(engine, {
           resolveBinary: () => ({ bin: "C:/Godot48/godot.exe", source: "path" }),
           readVersion: () => version48(),
           runExport: fakeExport(fixtureText, counter),
@@ -253,7 +287,7 @@ describe("docs ensure", () => {
       version: version472(),
     };
     expectTransport(
-      () => ensureDocs(engine, { runExport: () => ({ status: 1, stderr: "boom" }) }),
+      () => docsEngine.ensureDocs(engine, { runExport: () => ({ status: 1, stderr: "boom" }) }),
       "boom",
     );
     expect(readBucket("4.7")).toBeUndefined();
@@ -268,7 +302,7 @@ describe("docs ensure", () => {
       binary: "C:/fake/godot.exe",
       version: version472(),
     };
-    const loaded = ensureDocs(engine, { runExport: fakeExport(fixtureText, counter) });
+    const loaded = docsEngine.ensureDocs(engine, { runExport: fakeExport(fixtureText, counter) });
     expect(loaded.cache.status).toBe("auto-exported");
     expect(counter.count).toBe(1);
     expect(() => parseDump(readBucket("4.7")?.text ?? "")).not.toThrow();
@@ -278,7 +312,7 @@ describe("docs ensure", () => {
     const counter = { count: 0 };
     expectTransport(
       () =>
-        exportDocs({
+        docsEngine.exportDocs({
           bin: "C:/fake/godot.exe",
           expected: version473(),
           deps: { runExport: fakeExport(fixtureText, counter) },
@@ -290,7 +324,7 @@ describe("docs ensure", () => {
   });
 
   test("--docs-file 绕过缓存并标记 external", () => {
-    const loaded = loadExternalDocs(fixture);
+    const loaded = docsEngine.loadExternalDocs(fixture);
     expect(loaded.cache.status).toBe("external");
     expect(loaded.engine.key).toBe("4.7");
     expect(loaded.index.classes.size).toBe(5);
@@ -304,12 +338,12 @@ describe("docs ensure", () => {
       binary: "C:/fake/godot.exe",
       version: version472(),
     };
-    expect(cacheStatus(engine).exists).toBe(false);
-    expect(cacheStatus(engine).next_query_will_export).toBe(true);
+    expect(docsEngine.cacheStatus(engine).exists).toBe(false);
+    expect(docsEngine.cacheStatus(engine).next_query_will_export).toBe(true);
     writeCache(fixtureText, version472());
-    expect(cacheStatus(engine).stale).toBe(false);
-    expect(cacheStatus(engine).next_query_will_export).toBe(false);
-    expect(cacheStatus({ ...engine, version: version473() }).stale).toBe(true);
+    expect(docsEngine.cacheStatus(engine).stale).toBe(false);
+    expect(docsEngine.cacheStatus(engine).next_query_will_export).toBe(false);
+    expect(docsEngine.cacheStatus({ ...engine, version: version473() }).stale).toBe(true);
   });
 
   test("并发写入同一桶仍得到可解析的完整文件", async () => {

@@ -4,7 +4,7 @@ import path from "node:path";
 
 const AUTH_FIXTURE_DIR = path.resolve(process.cwd(), "tests/contract/fixtures");
 
-import { gdaRoot } from "../../src/platform";
+import { gdaHome, gdaRoot } from "../../src/platform";
 import { stateDir } from "../../src/registry";
 import { removePluginInstances, writePluginInstances } from "./plugin-instances";
 
@@ -25,6 +25,7 @@ export interface NativeServer {
 
 export function registerNativeServer(port: number, token = "test-token"): void {
   const root = gdaRoot();
+  const home = gdaHome();
   fs.mkdirSync(root, { recursive: true });
   const id = "gda-test-native-" + String(port);
   const record = {
@@ -47,13 +48,7 @@ export function registerNativeServer(port: number, token = "test-token"): void {
     started_at: Math.floor(Date.now() / 1000),
     version: "0.3.3-dev",
   };
-  writePluginInstances(root, [record, {
-    instance_id: id,
-    pid: record.pid,
-    port,
-    project_path: record.project_path,
-    started_at: record.started_at,
-  }]);
+  writePluginInstances(home, [record]);
   const cliDir = stateDir();
   fs.mkdirSync(cliDir, { recursive: true });
   const cliFile = path.join(cliDir, "cli-instances.json");
@@ -77,7 +72,7 @@ export function registerNativeServer(port: number, token = "test-token"): void {
 }
 
 export function unregisterNativeServer(port: number): void {
-  removePluginInstances(gdaRoot());
+  removePluginInstances(gdaHome());
   const cliDir = path.join(gdaRoot(), "cli-test-" + String(port));
   fs.rmSync(cliDir, { recursive: true, force: true });
 }
