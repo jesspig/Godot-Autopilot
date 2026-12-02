@@ -75,7 +75,7 @@ describe("cache 命令", () => {
     expect(code).toBe(ExitCode.Success);
     const envelope = JSON.parse(stdout.trim());
     expect(envelope.command).toBe("cache.info");
-    expect(envelope.data.count).toBe(1);
+    expect(envelope.data.manifests).toBe(1);
     expect(envelope.data.root).toContain(tmp);
   });
 

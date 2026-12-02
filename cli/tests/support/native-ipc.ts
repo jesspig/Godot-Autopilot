@@ -23,11 +23,15 @@ export interface NativeServer {
   close(): Promise<void>;
 }
 
-export function registerNativeServer(port: number, token = "test-token"): void {
+export function registerNativeServer(
+  port: number,
+  token = "test-token",
+  instanceId = "gda-test-native-" + String(port),
+): void {
   const root = gdaRoot();
   const home = gdaHome();
   fs.mkdirSync(root, { recursive: true });
-  const id = "gda-test-native-" + String(port);
+  const id = instanceId;
   const record = {
     instance_id: id,
     pid: process.pid,
@@ -138,6 +142,79 @@ export async function startNativeServer(
 
 export function loadAuthFixture(name: string): Record<string, unknown> {
   return JSON.parse(fs.readFileSync(path.join(AUTH_FIXTURE_DIR, name), "utf8")) as Record<string, unknown>;
+}
+
+export function fixtureToken(): string {
+  const request = loadAuthFixture("auth_request.json");
+  const params = request.params;
+  if (params === null || typeof params !== "object" || Array.isArray(params)) {
+    throw new Error("auth_request.json has no token params");
+  }
+  const token = (params as Record<string, unknown>)["gda_token"];
+  if (typeof token !== "string" || token === "") {
+    throw new Error("auth_request.json has no gda_token");
+  }
+  return token;
+}
+
+export interface ContractServer {
+  port: number;
+  instanceId: string;
+  close(): Promise<void>;
+}
+
+export async function startContractServer(options: {
+  serverPath: string;
+  fixtureDir: string;
+  instanceId: string;
+  token: string;
+  timeoutMs?: number;
+}): Promise<ContractServer> {
+  const child = Bun.spawn([options.serverPath, options.fixtureDir], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  const timer = setTimeout(() => child.kill(), timeoutMs);
+  const reader = child.stdout.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      text += decoder.decode(chunk.value, { stream: true });
+      const found = /port=(\d+)/.exec(text);
+      if (found !== null) {
+        const port = Number(found[1]);
+        registerNativeServer(port, options.token, options.instanceId);
+        clearTimeout(timer);
+        return {
+          port,
+          instanceId: options.instanceId,
+          close: async () => {
+            child.kill();
+            try {
+              await child.exited;
+            } catch {
+              return;
+            }
+            unregisterNativeServer(port);
+          },
+        };
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  child.kill();
+  let stderr = "";
+  try {
+    stderr = await new Response(child.stderr).text();
+  } catch {
+    stderr = "";
+  }
+  throw new Error("contract server did not report a port: " + text + " " + stderr);
 }
 
 export function isAuthFrame(message: NativeRequest): boolean {

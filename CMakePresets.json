@@ -57,9 +57,9 @@
         { "name": "release-portable", "configurePreset": "release-portable", "configuration": "Release" }
     ],
     "testPresets": [
-        { "name": "unit",             "configurePreset": "debug", "execution": { "include": { "label": "unit" } } },
-        { "name": "guard",            "configurePreset": "debug", "execution": { "include": { "label": "guard" } } },
-        { "name": "cli",              "configurePreset": "debug", "execution": { "include": { "label": "cli" } } },
+        { "name": "unit",             "configurePreset": "debug", "filter": { "include": { "label": "unit" } } },
+        { "name": "guard",            "configurePreset": "debug", "filter": { "include": { "label": "guard" } } },
+        { "name": "cli",              "configurePreset": "debug", "filter": { "include": { "label": "cli" } } },
         { "name": "debug",            "configurePreset": "debug" },
         { "name": "debug-portable",   "configurePreset": "debug-portable",   "configuration": "Debug" },
         { "name": "release",          "configurePreset": "release" },
