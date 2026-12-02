@@ -8,7 +8,6 @@
 
 #include "core/control/catalog_service.hpp"
 #include "core/control/request_ledger.hpp"
-#include "core/control/confirmation_service.hpp"
 #include "core/control/control_types.hpp"
 #include "core/control/job_service.hpp"
 #include "core/protocol/gcp_envelope.hpp"
@@ -105,7 +104,6 @@ struct InvocationResult {
   std::string payload;
   Artifact artifact;
   std::string task_id;
-  gcp::Challenge confirmation;
 };
 
 class InvocationSink {
@@ -127,11 +125,9 @@ struct InvocationDeps {
   RiskProbe *risk_probe = nullptr;
   InvocationSink *sink = nullptr;
   DeferredWaiter *waiter = nullptr;
-  ConfirmationService *confirmation = nullptr;
   CatalogService *catalog = nullptr;
   JobService *jobs = nullptr;
   bool desensitize = true;
-  std::int64_t confirmation_ttl_ms = 60000;
   RequestLedger *ledger = nullptr;
 };
 
@@ -140,10 +136,6 @@ public:
   explicit InvocationService(InvocationDeps deps = InvocationDeps());
 
   InvocationResult invoke(const InvocationRequest &request);
-  InvocationResult confirm(const std::string &request_id,
-                           const InvocationRequest &original,
-                           const gcp::Params &params,
-                           const std::string &nonce);
   InvocationResult cancel(const std::string &instance_id,
                           std::int64_t generation, const std::string &task_id);
 

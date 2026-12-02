@@ -95,6 +95,21 @@ function writePluginIndex(tmp: string, port: number): void {
       port_source: "persisted",
     }],
   }));
+  fs.writeFileSync(path.join(tmp, "cli-instances.json"), JSON.stringify({
+    version: 1,
+    instances: [{
+      instance_id: `gda-test-native-${port}`,
+      port,
+      pid: process.pid,
+      project_path: path.join(tmp, "proj"),
+      endpoints: {
+        ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
+      },
+      started_at: Date.now(),
+      version: "0.3.5",
+      port_source: "persisted",
+    }],
+  }));
 }
 
 function capture(): { stdout(): string; restore(): void } {
@@ -439,12 +454,11 @@ describe("T-09 统一高危确认", () => {
     expect(params.confirm).toBe("true");
   });
 
-  test("服务器再次要求确认且客户端未确认时返回工具失败", async () => {
+  test("服务器返回风险确认要求时不发起二次确认协议", async () => {
     const ctx = await withNative(() => ({
       status: "needs_confirmation",
       error: 13,
-      error_message: "confirmation required",
-      confirmation: { ttl_ms: 1000, issued_at_ms: 0, param_digest: "d", nonce: "n" },
+      error_message: "risk_ack_required",
     }));
     const result = await captureRun(() => runScene(
       ["property", "Root", "x", "1"], ctx.opts,

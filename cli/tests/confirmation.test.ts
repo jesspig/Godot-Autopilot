@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { encodeCallParams } from "../src/discovery";
 import { ExitCode } from "../src/errors";
 import {
   confirmationText,
@@ -80,6 +81,13 @@ describe("业务确认语义", () => {
     }
     const accepted = captureStderr(() => confirmOrDecline("yes", summary()));
     expect(accepted).toContain("confirm scene.node.add");
+  });
+
+  test("--confirm 作为普通参数编码后传给原生工具", () => {
+    const args = { path: "res://a.tres", confirm: true };
+    const encoded = encodeCallParams(args);
+    expect(encoded.confirm).toBe("true");
+    expect(encodeCallParams({ confirm: false }).confirm).toBe("false");
   });
 
   test("缺确认与拒绝退出码分别为 4 与 5，不同于用法错误 3", () => {

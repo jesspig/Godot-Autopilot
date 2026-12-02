@@ -205,7 +205,6 @@ const std::vector<std::string> &all_methods() {
       "catalog.describe",
       "call.start",
       "call.get",
-      "call.confirm",
       "task.list",
       "task.get",
       "task.cancel",
@@ -313,30 +312,6 @@ std::string param_digest(const Params &params) {
     out.push_back(hex[(hash >> shift) & 0xFULL]);
   }
   return out;
-}
-
-Challenge make_challenge(const Params &params, std::int64_t ttl_ms,
-                         std::int64_t issued_at_ms, const std::string &nonce) {
-  Challenge challenge;
-  challenge.ttl_ms = ttl_ms;
-  challenge.issued_at_ms = issued_at_ms;
-  challenge.param_digest = param_digest(params);
-  challenge.nonce = nonce;
-  return challenge;
-}
-
-bool challenge_fresh(const Challenge &challenge, std::int64_t now_ms) {
-  if (challenge.ttl_ms <= 0 || now_ms < challenge.issued_at_ms) {
-    return false;
-  }
-  return (now_ms - challenge.issued_at_ms) < challenge.ttl_ms;
-}
-
-bool challenge_matches(const Challenge &challenge, const Params &params,
-                       const std::string &nonce) {
-  return !challenge.param_digest.empty() && !challenge.nonce.empty() &&
-         challenge.nonce == nonce &&
-         challenge.param_digest == param_digest(params);
 }
 
 bool is_terminal_status(Status status) {
@@ -464,12 +439,6 @@ std::vector<std::string> validate_envelope(const GcpEnvelope &envelope) {
           (envelope.error == ErrorCode::none ||
            envelope.error_message.empty())) {
         violations.push_back("error response needs code and message");
-      }
-      if (envelope.status == Status::needs_confirmation &&
-          (envelope.confirmation.ttl_ms <= 0 ||
-           envelope.confirmation.param_digest.empty() ||
-           envelope.confirmation.nonce.empty())) {
-        violations.push_back("confirmation response needs challenge with nonce");
       }
       break;
     case Kind::auth:

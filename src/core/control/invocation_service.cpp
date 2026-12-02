@@ -178,78 +178,7 @@ InvocationResult InvocationService::invoke(const InvocationRequest &request) {
     return reject(request.request_id, gcp::ErrorCode::export_in_progress,
                   "export in progress");
   }
-  if (deps_.confirmation != nullptr) {
-    deps_.confirmation->expire(now_ms());
-  }
-
-  if (deps_.risk_probe != nullptr &&
-      deps_.risk_probe->high_risk(normalized.tool) &&
-      !param_bool(normalized.params, "confirm", false)) {
-    InvocationResult result;
-    result.status = gcp::Status::needs_confirmation;
-    result.error = gcp::ErrorCode::confirmation_required;
-    result.error_message = "confirmation required";
-    if (deps_.confirmation != nullptr) {
-      result.confirmation = deps_.confirmation->issue(
-          request.request_id, normalized.params, now_ms());
-    } else {
-      result.confirmation =
-          gcp::make_challenge(normalized.params, deps_.confirmation_ttl_ms,
-                              now_ms(), "nonce-local");
-    }
-    result.artifact = make_artifact("needs_confirmation", request.request_id);
-    return result;
-  }
-
   return dispatch_normalized(normalized);
-}
-
-InvocationResult InvocationService::confirm(const std::string &request_id,
-                                            const InvocationRequest &original,
-                                            const gcp::Params &params,
-                                            const std::string &nonce) {
-  if (deps_.export_probe != nullptr && deps_.export_probe->exporting()) {
-    return reject(request_id, gcp::ErrorCode::export_in_progress,
-                  "export in progress");
-  }
-  if (deps_.confirmation == nullptr) {
-    return reject(request_id, gcp::ErrorCode::confirmation_required,
-                  "no confirmation service");
-  }
-  const gcp::Params normalized = normalize_params(params);
-  const ConfirmResult decision =
-      deps_.confirmation->accept(request_id, normalized, nonce, now_ms());
-  if (decision.decision != ConfirmDecision::accepted) {
-    switch (decision.decision) {
-      case ConfirmDecision::expired:
-      case ConfirmDecision::already_resolved:
-        return reject(request_id, gcp::ErrorCode::confirmation_required,
-                      "no pending confirmation");
-      case ConfirmDecision::digest_mismatch:
-        return reject(request_id, gcp::ErrorCode::digest_mismatch,
-                      "confirmation parameters changed");
-      case ConfirmDecision::nonce_mismatch:
-        return reject(request_id, gcp::ErrorCode::confirmation_required,
-                      "confirmation nonce missing or mismatched");
-      default:
-        return reject(request_id, gcp::ErrorCode::confirmation_required,
-                      "no pending confirmation");
-    }
-  }
-  InvocationRequest accepted = original;
-  accepted.params = normalized;
-  bool confirm_set = false;
-  for (gcp::Param &param : accepted.params) {
-    if (param.key == "confirm") {
-      param.value = "true";
-      confirm_set = true;
-    }
-  }
-  if (!confirm_set) {
-    accepted.params.push_back(gcp::Param{"confirm", "true"});
-  }
-  accepted.tool = resolve_tool(original.tool);
-  return dispatch_normalized(accepted);
 }
 
 InvocationResult InvocationService::cancel(const std::string &instance_id,

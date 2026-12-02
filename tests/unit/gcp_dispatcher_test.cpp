@@ -149,122 +149,44 @@ TEST(GcpDispatcherTest, CatalogListSearchAndDescribe) {
   EXPECT_NE(describe_body->find("true"), std::string::npos);
 }
 
-TEST(GcpDispatcherTest, HighRiskCallNeedsConfirmationThenDispatches) {
+TEST(GcpDispatcherTest, ConfirmArgumentPassesThroughCallStart) {
   ControlService service;
   RecordingSink sink;
   GcpDispatcher dispatcher(service, "inst-1", &sink);
   StaticRiskProbe probe;
   probe.add("danger");
   service.invocation().set_risk_probe(&probe);
-
-  const gcp::Params params = {{"action", "drop"}, {"tool", "danger"}};
-  const DispatchResult first = dispatcher.handle_frame(
+  const gcp::Params params = {{"action", "drop"}, {"confirm", "true"},
+                              {"tool", "danger"}};
+  const DispatchResult started = dispatcher.handle_frame(
       9, fixture::make_request_json("call.start", "call-1", "inst-1", params));
   bool ok = false;
-  const gcp::GcpEnvelope challenge_response =
-      fixture::parse_response(first.response_text, ok);
+  const gcp::GcpEnvelope response = fixture::parse_response(started.response_text, ok);
   ASSERT_TRUE(ok);
-  EXPECT_EQ(challenge_response.status, gcp::Status::needs_confirmation);
-  EXPECT_EQ(challenge_response.error, gcp::ErrorCode::confirmation_required);
-  EXPECT_GT(challenge_response.confirmation.ttl_ms, 0);
-  EXPECT_FALSE(challenge_response.confirmation.param_digest.empty());
-  EXPECT_EQ(sink.call_count(), 0u);
-
-  const gcp::Params confirm_params = {
-      {"action", "drop"},
-      {"nonce", challenge_response.confirmation.nonce},
-      {"request_id", "call-1"},
-      {"tool", "danger"},
-  };
-  const DispatchResult second = dispatcher.handle_frame(
-      9, fixture::make_request_json("call.confirm", "confirm-1", "inst-1",
-                                    confirm_params));
-  const gcp::GcpEnvelope accepted = fixture::parse_response(second.response_text, ok);
-  ASSERT_TRUE(ok);
-  EXPECT_EQ(accepted.status, gcp::Status::ok);
+  EXPECT_EQ(response.status, gcp::Status::ok);
   EXPECT_EQ(sink.call_count(), 1u);
   ASSERT_FALSE(sink.requests().empty());
   EXPECT_EQ(sink.requests().back().tool, "danger");
+  const std::string *confirm =
+      gcp::find_param(sink.requests().back().params, "confirm");
+  ASSERT_NE(confirm, nullptr);
+  EXPECT_EQ(*confirm, "true");
 }
-
-TEST(GcpDispatcherTest, CallConfirmRejectsChangedParamsMissingNonceAndReplay) {
+TEST(GcpDispatcherTest, CallConfirmMethodIsAbsent) {
   ControlService service;
   RecordingSink sink;
   GcpDispatcher dispatcher(service, "inst-1", &sink);
-  StaticRiskProbe risk;
-  risk.add("danger");
-  service.invocation().set_risk_probe(&risk);
-
-  const gcp::Params params = {{"action", "drop"}, {"tool", "danger"}};
-  const DispatchResult first = dispatcher.handle_frame(
-      9, fixture::make_request_json("call.start", "call-3", "inst-1", params));
+  EXPECT_FALSE(gcp::is_known_method("call.confirm"));
+  const DispatchResult rejected = dispatcher.handle_frame(
+      9, fixture::make_request_json("call.confirm", "confirm-1", "inst-1",
+                                    {{"request_id", "call-1"},
+                                     {"nonce", "nonce-1"}}));
   bool ok = false;
-  const gcp::GcpEnvelope challenge =
-      fixture::parse_response(first.response_text, ok);
+  const gcp::GcpEnvelope response = fixture::parse_response(rejected.response_text, ok);
   ASSERT_TRUE(ok);
-  ASSERT_EQ(challenge.status, gcp::Status::needs_confirmation);
-  const std::string nonce = challenge.confirmation.nonce;
-  ASSERT_FALSE(nonce.empty());
-
-  const DispatchResult missing = dispatcher.handle_frame(
-      9, fixture::make_request_json(
-             "call.confirm", "confirm-missing", "inst-1",
-             {{"action", "drop"}, {"request_id", "call-3"},
-              {"tool", "danger"}}));
-  const gcp::GcpEnvelope missing_response =
-      fixture::parse_response(missing.response_text, ok);
-  ASSERT_TRUE(ok);
-  EXPECT_EQ(missing_response.status, gcp::Status::error);
-  EXPECT_EQ(missing_response.error, gcp::ErrorCode::confirmation_required);
-  EXPECT_NE(missing_response.error_message.find("nonce"), std::string::npos);
+  EXPECT_EQ(response.status, gcp::Status::error);
   EXPECT_EQ(sink.call_count(), 0u);
-
-  const gcp::Params confirmed = {{"action", "drop"},
-                                 {"nonce", nonce},
-                                 {"request_id", "call-3"},
-                                 {"tool", "danger"}};
-  const DispatchResult accepted = dispatcher.handle_frame(
-      9, fixture::make_request_json("call.confirm", "confirm-ok", "inst-1",
-                                    confirmed));
-  const gcp::GcpEnvelope accepted_response =
-      fixture::parse_response(accepted.response_text, ok);
-  ASSERT_TRUE(ok);
-  EXPECT_EQ(accepted_response.status, gcp::Status::ok);
-  EXPECT_EQ(sink.call_count(), 1u);
-
-  const DispatchResult replay = dispatcher.handle_frame(
-      9, fixture::make_request_json("call.confirm", "confirm-replay", "inst-1",
-                                    confirmed));
-  const gcp::GcpEnvelope replay_response =
-      fixture::parse_response(replay.response_text, ok);
-  ASSERT_TRUE(ok);
-  EXPECT_EQ(replay_response.status, gcp::Status::error);
-  EXPECT_EQ(replay_response.error, gcp::ErrorCode::confirmation_required);
-  EXPECT_EQ(sink.call_count(), 1u);
-
-  const DispatchResult second_start = dispatcher.handle_frame(
-      9, fixture::make_request_json("call.start", "call-4", "inst-1", params));
-  const gcp::GcpEnvelope second_challenge =
-      fixture::parse_response(second_start.response_text, ok);
-  ASSERT_TRUE(ok);
-  ASSERT_EQ(second_challenge.status, gcp::Status::needs_confirmation);
-  const gcp::Params changed_params = {
-      {"action", "erase"},
-      {"nonce", second_challenge.confirmation.nonce},
-      {"request_id", "call-4"},
-      {"tool", "danger"},
-  };
-  const DispatchResult changed = dispatcher.handle_frame(
-      9, fixture::make_request_json("call.confirm", "confirm-changed",
-                                    "inst-1", changed_params));
-  const gcp::GcpEnvelope changed_response =
-      fixture::parse_response(changed.response_text, ok);
-  ASSERT_TRUE(ok);
-  EXPECT_EQ(changed_response.status, gcp::Status::error);
-  EXPECT_EQ(changed_response.error, gcp::ErrorCode::digest_mismatch);
-  EXPECT_EQ(sink.call_count(), 1u);
 }
-
 TEST(GcpDispatcherTest, DeferredCallReportsPendingAndCreatesTask) {
   ControlService service;
   InvocationResult pending;
@@ -554,80 +476,54 @@ TEST(GcpDispatcherTest, ValidationRejectsVersionInstanceAndMalformedFrames) {
   EXPECT_FALSE(malformed_response.trace.traceparent.empty());
 }
 
-TEST(GcpDispatcherTest, CallConfirmRetryableAcrossExport) {
+TEST(GcpDispatcherTest, ExportBlocksCallStartAndConfirmArgumentSurvives) {
   ControlService service;
   RecordingSink sink;
   GcpDispatcher dispatcher(service, "inst-1", &sink);
   service.catalog().add(CatalogEntry{"danger", "Destructive tool", "scene",
                                      {"remove"}, {"dangerous"}, false, true});
-
-  const gcp::Params params = {{"action", "drop"}, {"tool", "danger"}};
-  const DispatchResult started = dispatcher.handle_frame(
-      9, fixture::make_request_json("call.start", "call-1", "inst-1", params));
-  bool ok = false;
-  const gcp::GcpEnvelope challenge =
-      fixture::parse_response(started.response_text, ok);
-  ASSERT_TRUE(ok);
-  ASSERT_EQ(challenge.status, gcp::Status::needs_confirmation);
-  EXPECT_EQ(sink.call_count(), 0u);
-
+  const gcp::Params params = {{"action", "drop"}, {"confirm", "true"},
+                              {"tool", "danger"}};
   godot_autopilot::ExportState export_state;
   {
     godot_autopilot::ExportState::Scope scope(export_state);
     const DispatchResult blocked = dispatcher.handle_frame(
-        9, fixture::make_request_json("call.confirm", "confirm-1", "inst-1",
-                                      {{"request_id", "call-1"}}));
-    const gcp::GcpEnvelope blocked_response =
-        fixture::parse_response(blocked.response_text, ok);
+        9, fixture::make_request_json("call.start", "call-1", "inst-1", params));
+    bool ok = false;
+    const gcp::GcpEnvelope response = fixture::parse_response(blocked.response_text, ok);
     ASSERT_TRUE(ok);
-    EXPECT_EQ(blocked_response.status, gcp::Status::error);
-    EXPECT_EQ(blocked_response.error, gcp::ErrorCode::export_in_progress);
-    EXPECT_TRUE(service.confirmation().has_pending("call-1"));
+    EXPECT_EQ(response.status, gcp::Status::error);
+    EXPECT_EQ(response.error, gcp::ErrorCode::export_in_progress);
     EXPECT_EQ(sink.call_count(), 0u);
   }
-
-  const gcp::Params retry_params = {
-      {"action", "drop"},
-      {"nonce", challenge.confirmation.nonce},
-      {"request_id", "call-1"},
-      {"tool", "danger"},
-  };
   const DispatchResult retried = dispatcher.handle_frame(
-      9, fixture::make_request_json("call.confirm", "confirm-2", "inst-1",
-                                    retry_params));
-  const gcp::GcpEnvelope accepted =
-      fixture::parse_response(retried.response_text, ok);
+      9, fixture::make_request_json("call.start", "call-2", "inst-1", params));
+  bool ok = false;
+  const gcp::GcpEnvelope accepted = fixture::parse_response(retried.response_text, ok);
   ASSERT_TRUE(ok);
   EXPECT_EQ(accepted.status, gcp::Status::ok);
   EXPECT_EQ(sink.call_count(), 1u);
-  ASSERT_FALSE(sink.requests().empty());
-  EXPECT_EQ(sink.requests().back().tool, "danger");
   const std::string *confirm =
       gcp::find_param(sink.requests().back().params, "confirm");
   ASSERT_NE(confirm, nullptr);
   EXPECT_EQ(*confirm, "true");
 }
-
-TEST(GcpDispatcherTest, ExportBlocksCallStartBeforeChallenge) {
+TEST(GcpDispatcherTest, ExportBlocksCallStartWithoutChallenge) {
   ControlService service;
   RecordingSink sink;
   GcpDispatcher dispatcher(service, "inst-1", &sink);
   service.catalog().add(CatalogEntry{"danger", "Destructive tool", "scene",
                                      {"remove"}, {"dangerous"}, false, true});
-
   godot_autopilot::ExportState export_state;
   godot_autopilot::ExportState::Scope scope(export_state);
   const DispatchResult result = dispatcher.handle_frame(
       9, fixture::make_request_json("call.start", "call-1", "inst-1",
                                     {{"tool", "danger"}}));
   bool ok = false;
-  const gcp::GcpEnvelope response =
-      fixture::parse_response(result.response_text, ok);
+  const gcp::GcpEnvelope response = fixture::parse_response(result.response_text, ok);
   ASSERT_TRUE(ok);
   EXPECT_EQ(response.status, gcp::Status::error);
   EXPECT_EQ(response.error, gcp::ErrorCode::export_in_progress);
-  EXPECT_TRUE(response.confirmation.param_digest.empty());
-  EXPECT_FALSE(service.confirmation().has_pending("call-1"));
   EXPECT_EQ(sink.call_count(), 0u);
 }
 TEST(RequestLedgerTest, DispatchCapacityReclaimedByDisconnect) {

@@ -524,20 +524,10 @@ inline godot_autopilot::util::JsonValue SpecTool::execute(const godot_autopilot:
   const int depth = tools::invoke_depth();
   const SanitizeResult sanitized =
       TraceRecorder::sanitize_args(args.Dump(), sanitize_policy::enabled());
-  if (confirmation::required_for(spec_.side_effect) &&
-      !confirmation::provided(args)) {
-    return confirmation::error(spec_.name, spec_.side_effect);
+  if (confirmation::required(spec_.name, spec_.side_effect, args)) {
+    return confirmation::risk_ack(spec_.name, spec_.side_effect, args);
   }
-  godot_autopilot::util::JsonValue call_args = args;
-  if (confirmation::required_for(spec_.side_effect) && args.IsObject()) {
-    godot_autopilot::util::JsonValue clean(godot_autopilot::util::JsonValue::object_tag);
-    for (const auto &entry : args.GetObject()) {
-      if (entry.first != "confirm") {
-        clean[entry.first] = entry.second;
-      }
-    }
-    call_args = std::move(clean);
-  }
+  const godot_autopilot::util::JsonValue &call_args = args;
   if ((spec_.flags & tool_flags::kDynamic) != 0) {
     godot_autopilot::util::JsonValue validation =
         spec_detail::validate_dynamic_args(call_args, spec_.params);
