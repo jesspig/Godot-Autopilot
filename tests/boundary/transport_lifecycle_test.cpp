@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <future>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -382,4 +383,30 @@ TEST(TransportLifecycleTest, InflightReleaseIsExactlyOnce) {
   EXPECT_FALSE(claim());
   EXPECT_FALSE(claim());
   EXPECT_EQ(releases, 1u);
+}
+TEST(IpcWaiterSetTest, ExceptionHandlerReturnsInflightAndReportsFailure) {
+  godot_autopilot::IpcWaiterSet waiters;
+  waiters.open();
+  std::atomic<int> reports{0};
+  std::promise<void> release;
+  std::shared_future<void> future = release.get_future().share();
+  std::atomic<bool> started{false};
+  ASSERT_TRUE(waiters.spawn(
+      [&](const auto &) {
+        started.store(true, std::memory_order_release);
+        future.wait();
+        throw std::runtime_error("boom");
+      },
+      [&]() { reports.fetch_add(1, std::memory_order_relaxed); }));
+  const auto deadline = std::chrono::steady_clock::now() +
+                        std::chrono::seconds(2);
+  while (!started.load(std::memory_order_acquire) &&
+         std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(started.load(std::memory_order_acquire));
+  release.set_value();
+  waiters.join();
+  EXPECT_EQ(reports.load(std::memory_order_relaxed), 1);
+  EXPECT_EQ(waiters.size(), 0u);
 }

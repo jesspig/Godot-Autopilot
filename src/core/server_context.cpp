@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cctype>
 #include <functional>
+#include <atomic>
 #include <exception>
 #include <map>
 #include <string_view>
@@ -150,15 +151,46 @@ public:
     const std::string instance_id = request.instance_id;
     const std::int64_t generation = request.generation;
     const std::string tool = request.tool;
+    const std::uint64_t connection_id = request.connection_id;
+    const std::string request_id = request.request_id;
     const std::int64_t deadline_ms = request.deadline_ms > 0
                                          ? request.deadline_ms
                                          : gda::gcp::kDefaultDeadlineMs;
     bool spawned = false;
+    auto released = std::make_shared<std::atomic<bool>>(false);
+    auto release_once = [release = release_in_flight_, released]() {
+      if (!released->exchange(true, std::memory_order_acq_rel) && release) {
+        release();
+      }
+    };
+    auto on_exception = [queue = queue_, jobs = jobs_, task_id, instance_id,
+                         generation, release_once, request_id, connection_id]() {
+      gda::gcp::GcpEnvelope envelope;
+      envelope.v = gda::gcp::kEnvelopeVersion;
+      envelope.kind = gda::gcp::Kind::response;
+      envelope.id = request_id;
+      envelope.instance_id = instance_id;
+      envelope.status = gda::gcp::Status::error;
+      envelope.error = gda::gcp::ErrorCode::result_unknown;
+      envelope.error_message = "GCP worker exception";
+      envelope.request_id = request_id;
+      std::string frame;
+      if (gda::control::GcpDispatcher::encode(envelope, frame)) {
+        ipc_transport::ipc_transport_instance().queue_line(connection_id,
+                                                           std::move(frame));
+      }
+      queue->submit([jobs, task_id, instance_id, generation, release_once]() {
+        const gda::control::TaskKey key{instance_id, generation, task_id};
+        jobs->fail(key, gda::gcp::ErrorCode::result_unknown,
+                   "GCP worker exception", now_epoch_ms());
+        release_once();
+      });
+    };
     try {
       spawned = waiters_->spawn(
           [tool, arguments, traceparent, deadline_ms, queue = queue_,
-           jobs = jobs_, task_id, instance_id, generation,
-           release = release_in_flight_](const auto &cancelled) {
+           jobs = jobs_, task_id, instance_id, generation, release_once](
+              const auto &cancelled) {
             (void)traceparent;
             (void)deadline_ms;
             JsonValue payload(JsonValue::object_tag);
@@ -180,9 +212,7 @@ public:
               payload["code"] = JsonValue("internal_error");
             }
             if (cancelled->load(std::memory_order_acquire)) {
-              if (release) {
-                release();
-              }
+              release_once();
               return;
             }
             gda::control::InvocationResult final;
@@ -196,7 +226,7 @@ public:
             }
             final.task_id = task_id;
             queue->submit([jobs, task_id, instance_id, generation,
-                           final = std::move(final), release]() {
+                           final = std::move(final), release_once]() {
               const gda::control::TaskKey key{instance_id, generation, task_id};
               const std::int64_t now = now_epoch_ms();
               if (final.status == gda::gcp::Status::ok) {
@@ -205,11 +235,9 @@ public:
               } else {
                 jobs->fail(key, final.error, final.error_message, now);
               }
-              if (release) {
-                release();
-              }
+              release_once();
             });
-          });
+          }, on_exception);
     } catch (...) {
       spawned = false;
     }
@@ -426,6 +454,12 @@ bool ServerContext::start() {
         gcp_instance_id_);
     gcp_dispatcher_ = std::make_unique<gda::control::GcpDispatcher>(
         *gcp_control_, gcp_instance_id_, gcp_sink_.get());
+    ipc_transport::ipc_transport_instance().set_connection_close_handler(
+        [this](std::uint64_t connection_id) {
+          if (gcp_dispatcher_ != nullptr) {
+            gcp_dispatcher_->close_connection(connection_id);
+          }
+        });
 
     const auto queue_protocol_error = [this](std::uint64_t connection_id,
                                              const std::string &message) {
@@ -560,6 +594,7 @@ bool ServerContext::start() {
 
 void ServerContext::rollback_start() {
   running_ = false;
+  ipc_transport::ipc_transport_instance().set_connection_close_handler({});
   ipc_waiters_.cancel();
   ipc_transport::ipc_transport_instance().stop();
   ipc_waiters_.join();
@@ -620,6 +655,7 @@ void ServerContext::remove_instance_record() {
 }
 
 void ServerContext::stop() {
+  ipc_transport::ipc_transport_instance().set_connection_close_handler({});
   ipc_waiters_.cancel();
   ipc_transport::ipc_transport_instance().stop();
   if (!running_ && !gcp_dispatcher_) {
