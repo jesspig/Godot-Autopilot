@@ -8,7 +8,6 @@
 #include "tools/base/tool_catalog.hpp"
 #include "util/bm25_index.hpp"
 #include "core/observability/monitor.hpp"
-#include "core/control/native_call.hpp"
 #include <cstdlib>
 #include <chrono>
 #include <cctype>
@@ -160,10 +159,25 @@ public:
           [tool, arguments, traceparent, deadline_ms, queue = queue_,
            jobs = jobs_, task_id, instance_id, generation,
            release = release_in_flight_](const auto &cancelled) {
-            gda::control::native::NativeCallResult call =
-                gda::control::native::call_tool(tool, arguments, traceparent);
-            if (call.pending) {
-              call = gda::control::native::await_pending(call, deadline_ms);
+            (void)traceparent;
+            (void)deadline_ms;
+            JsonValue payload(JsonValue::object_tag);
+            try {
+              payload = godot_autopilot::dispatch::call_handler(
+                  tool, arguments,
+                  godot_autopilot::dispatch::capture_depth_context());
+              if (godot_autopilot::dispatch::has_deferred_marker(payload)) {
+                payload = godot_autopilot::dispatch::resolve_deferred_wait(
+                    tool, std::move(payload));
+              }
+            } catch (const std::exception &error) {
+              payload = JsonValue(JsonValue::object_tag);
+              payload["error"] = JsonValue(std::string(error.what()));
+              payload["code"] = JsonValue("internal_error");
+            } catch (...) {
+              payload = JsonValue(JsonValue::object_tag);
+              payload["error"] = JsonValue("unexpected C++ exception");
+              payload["code"] = JsonValue("internal_error");
             }
             if (cancelled->load(std::memory_order_acquire)) {
               if (release) {
@@ -172,13 +186,13 @@ public:
               return;
             }
             gda::control::InvocationResult final;
-            if (godot_autopilot::tool_result_is_error(call.payload)) {
+            if (godot_autopilot::tool_result_is_error(payload)) {
               final.status = gda::gcp::Status::error;
               final.error = gda::gcp::ErrorCode::result_unknown;
-              final.error_message = call.payload.Dump();
+              final.error_message = payload.Dump();
             } else {
               final.status = gda::gcp::Status::ok;
-              final.payload = call.result.Dump();
+              final.payload = payload.Dump();
             }
             final.task_id = task_id;
             queue->submit([jobs, task_id, instance_id, generation,
@@ -221,66 +235,6 @@ private:
   std::function<void()> release_in_flight_;
   std::string instance_id_;
 };
-
-struct NativeParsed {
-  bool ok{false};
-  bool is_request{false};
-  JsonValue id;
-  std::string method;
-  JsonValue params;
-  std::string error;
-};
-
-NativeParsed parse_native_document(const JsonValue &doc) {
-  NativeParsed parsed;
-  if (!doc.IsObject()) {
-    parsed.error = "message parse failed: root is not an object";
-    return parsed;
-  }
-  const JsonValue *jsonrpc = doc.Find("jsonrpc");
-  if (jsonrpc == nullptr || !jsonrpc->IsString() ||
-      jsonrpc->GetString() != "2.0") {
-    parsed.error = "message parse failed: jsonrpc must be 2.0";
-    return parsed;
-  }
-  const JsonValue *method = doc.Find("method");
-  if (method == nullptr || !method->IsString()) {
-    parsed.error = "message parse failed: method must be a string";
-    return parsed;
-  }
-  parsed.method = method->GetString();
-  const JsonValue *id = doc.Find("id");
-  if (id != nullptr) {
-    parsed.is_request = true;
-    parsed.id = *id;
-  }
-  const JsonValue *params = doc.Find("params");
-  parsed.params = params != nullptr && params->IsObject()
-                      ? *params
-                      : JsonValue(JsonValue::object_tag);
-  parsed.ok = true;
-  return parsed;
-}
-
-std::string task_state_text(gda::gcp::TaskState state) {
-  switch (state) {
-    case gda::gcp::TaskState::succeeded:
-      return "completed";
-    case gda::gcp::TaskState::failed:
-      return "failed";
-    case gda::gcp::TaskState::cancelled:
-      return "cancelled";
-    case gda::gcp::TaskState::cancelling:
-      return "cancelling";
-    case gda::gcp::TaskState::running:
-      return "working";
-    case gda::gcp::TaskState::blocked:
-      return "blocked";
-    case gda::gcp::TaskState::pending:
-      return "pending";
-  }
-  return "pending";
-}
 
 } // namespace
 
@@ -473,8 +427,27 @@ bool ServerContext::start() {
     gcp_dispatcher_ = std::make_unique<gda::control::GcpDispatcher>(
         *gcp_control_, gcp_instance_id_, gcp_sink_.get());
 
+    const auto queue_protocol_error = [this](std::uint64_t connection_id,
+                                             const std::string &message) {
+      gda::gcp::GcpEnvelope envelope;
+      envelope.v = gda::gcp::kEnvelopeVersion;
+      envelope.kind = gda::gcp::Kind::response;
+      envelope.id = "gcp-protocol-error";
+      envelope.instance_id = gcp_instance_id_;
+      envelope.status = gda::gcp::Status::error;
+      envelope.error = gda::gcp::ErrorCode::result_unknown;
+      envelope.error_message = message;
+      envelope.request_id = std::string("unknown");
+      std::string frame;
+      if (gda::control::GcpDispatcher::encode(envelope, frame)) {
+        ipc_transport::ipc_transport_instance().queue_line(connection_id,
+                                                           std::move(frame));
+      }
+    };
+
     ipc_transport::ipc_transport_instance().set_line_handler(
-        [this](std::uint64_t connection_id, const std::string &line) {
+        [this, &queue_protocol_error](std::uint64_t connection_id,
+                                      const std::string &line) {
           auto &ipc = ipc_transport::ipc_transport_instance();
           JsonValue doc;
           try {
@@ -482,201 +455,48 @@ bool ServerContext::start() {
                 line, godot_autopilot::util::DuplicateKeyPolicy::strict,
                 ipc_transport::ipc_parse_limits());
           } catch (...) {
-            ipc.queue_line(connection_id,
-                           gda::control::native::jsonrpc_error(
-                               JsonValue(), -32700, "message parse failed"));
+            queue_protocol_error(connection_id, "message parse failed");
             return;
           }
-          if (gcp_dispatcher_ != nullptr &&
-              gda::control::GcpDispatcher::looks_like_gcp(doc)) {
-            if (!ipc.acquire_in_flight()) {
-              gda::gcp::GcpEnvelope envelope;
-              envelope.v = gda::gcp::kEnvelopeVersion;
-              envelope.kind = gda::gcp::Kind::response;
-              envelope.id = "gcp-backpressure";
-              envelope.instance_id = gcp_instance_id_;
-              envelope.method = "hello";
-              envelope.trace.traceparent =
-                  gda::control::TraceService::make_traceparent(
-                      gda::control::TraceService::new_trace_id(),
-                      gda::control::TraceService::new_span_id());
-              envelope.status = gda::gcp::Status::error;
-              envelope.error = gda::gcp::ErrorCode::backpressure_exceeded;
-              envelope.error_message = "too many in-flight IPC requests";
-              envelope.request_id = std::string("unknown");
-              std::string frame;
-              if (gda::control::GcpDispatcher::encode(envelope, frame)) {
-                ipc.queue_line(connection_id, std::move(frame));
-              }
-              return;
-            }
-            const gda::control::DispatchResult result =
-                gcp_dispatcher_->handle_frame(connection_id, doc);
-            if (!result.response_text.empty()) {
-              ipc.queue_line(connection_id, result.response_text);
-            }
-            for (const gda::control::OutboxEntry &event :
-                 gcp_dispatcher_->drain_events()) {
-              ipc.queue_line(event.connection_id, event.frame);
-            }
-            if (result.state != gda::control::DispatchState::awaiting) {
-              ipc.release_in_flight();
-            }
+          if (gcp_dispatcher_ == nullptr ||
+              !gda::control::GcpDispatcher::looks_like_gcp(doc)) {
+            queue_protocol_error(connection_id,
+                                 "only GCP frames are supported");
             return;
           }
           if (!ipc.acquire_in_flight()) {
-            ipc.queue_line(connection_id,
-                           gda::control::native::jsonrpc_error(
-                               JsonValue(), -32003,
-                               "too many in-flight IPC requests"));
+            gda::gcp::GcpEnvelope envelope;
+            envelope.v = gda::gcp::kEnvelopeVersion;
+            envelope.kind = gda::gcp::Kind::response;
+            envelope.id = "gcp-backpressure";
+            envelope.instance_id = gcp_instance_id_;
+            envelope.method = "hello";
+            envelope.trace.traceparent =
+                gda::control::TraceService::make_traceparent(
+                    gda::control::TraceService::new_trace_id(),
+                    gda::control::TraceService::new_span_id());
+            envelope.status = gda::gcp::Status::error;
+            envelope.error = gda::gcp::ErrorCode::backpressure_exceeded;
+            envelope.error_message = "too many in-flight IPC requests";
+            envelope.request_id = std::string("unknown");
+            std::string frame;
+            if (gda::control::GcpDispatcher::encode(envelope, frame)) {
+              ipc.queue_line(connection_id, std::move(frame));
+            }
             return;
           }
-          const NativeParsed parsed = parse_native_document(doc);
-          if (!parsed.ok) {
-            ipc.queue_line(connection_id,
-                           gda::control::native::jsonrpc_error(
-                               JsonValue(), -32700, parsed.error));
+          const gda::control::DispatchResult result =
+              gcp_dispatcher_->handle_frame(connection_id, doc);
+          if (!result.response_text.empty()) {
+            ipc.queue_line(connection_id, result.response_text);
+          }
+          for (const gda::control::OutboxEntry &event :
+               gcp_dispatcher_->drain_events()) {
+            ipc.queue_line(event.connection_id, event.frame);
+          }
+          if (result.state != gda::control::DispatchState::awaiting) {
             ipc.release_in_flight();
-            return;
           }
-          if (!parsed.is_request) {
-            ipc.release_in_flight();
-            return;
-          }
-          const std::string method = parsed.method;
-          if (method == "tools/call") {
-            const JsonValue *name = parsed.params.Find("name");
-            if (name == nullptr || !name->IsString() ||
-                name->GetString().empty()) {
-              ipc.queue_line(connection_id,
-                             gda::control::native::jsonrpc_error(
-                                 parsed.id, -32602, "name is required"));
-              ipc.release_in_flight();
-              return;
-            }
-            JsonValue arguments(JsonValue::object_tag);
-            if (const JsonValue *raw = parsed.params.Find("arguments");
-                raw != nullptr && raw->IsObject()) {
-              arguments = *raw;
-            }
-            std::string traceparent;
-            if (const JsonValue *meta = parsed.params.Find("_meta");
-                meta != nullptr && meta->IsObject()) {
-              if (const JsonValue *value = meta->Find("traceparent");
-                  value != nullptr && value->IsString()) {
-                traceparent = value->GetString();
-              }
-            }
-            const JsonValue *input_responses =
-                parsed.params.Find("inputResponses");
-            bool accepted = false;
-            try {
-              accepted = ipc_waiters_.spawn(
-                  [connection_id, id = parsed.id, name = name->GetString(),
-                   arguments, traceparent,
-                   input_responses_copy =
-                       input_responses == nullptr
-                           ? JsonValue()
-                           : *input_responses](const auto &cancelled) {
-                    gda::control::native::NativeCallResult call =
-                        gda::control::native::call_tool(
-                            name, arguments, traceparent,
-                            input_responses_copy.IsObject()
-                                ? &input_responses_copy
-                                : nullptr);
-                    if (call.pending) {
-                      call = gda::control::native::await_pending(call,
-                                                                 60000);
-                    }
-                    if (cancelled->load(std::memory_order_acquire)) {
-                      ipc_transport::ipc_transport_instance()
-                          .release_in_flight();
-                      return;
-                    }
-                    ipc_transport::ipc_transport_instance().queue_line(
-                        connection_id,
-                        gda::control::native::jsonrpc_result(id,
-                                                             call.result));
-                    ipc_transport::ipc_transport_instance()
-                        .release_in_flight();
-                  });
-            } catch (...) {
-              accepted = false;
-            }
-            if (!accepted) {
-              ipc.queue_line(connection_id,
-                             gda::control::native::jsonrpc_error(
-                                 parsed.id, -32003, "too many IPC waiters"));
-              ipc.release_in_flight();
-            }
-            return;
-          }
-          if (method == "ping") {
-            ipc.queue_line(connection_id,
-                           gda::control::native::jsonrpc_result(
-                               parsed.id, JsonValue(JsonValue::object_tag)));
-            ipc.release_in_flight();
-            return;
-          }
-          if (method == "tools/list") {
-            JsonValue tools(JsonValue::array_tag);
-            if (catalog_ != nullptr) {
-              for (const ToolInfo &info : catalog_->get_all_tools()) {
-                JsonValue item(JsonValue::object_tag);
-                item["name"] = JsonValue(info.name);
-                item["description"] = JsonValue(info.description);
-                item["inputSchema"] = info.input_schema;
-                tools.PushBack(std::move(item));
-              }
-            }
-            JsonValue result(JsonValue::object_tag);
-            result["tools"] = std::move(tools);
-            ipc.queue_line(connection_id,
-                           gda::control::native::jsonrpc_result(parsed.id,
-                                                                result));
-            ipc.release_in_flight();
-            return;
-          }
-          if (method == "tasks/get") {
-            gcp_control_->jobs().expire(now_epoch_ms());
-            const JsonValue *task_id = parsed.params.Find("taskId");
-            const std::string id = task_id != nullptr && task_id->IsString()
-                                       ? task_id->GetString()
-                                       : std::string();
-            JsonValue result(JsonValue::object_tag);
-            result["taskId"] = JsonValue(id);
-            if (id.empty() || gcp_control_ == nullptr) {
-              result["status"] = JsonValue("failed");
-              result["error"] = JsonValue("task not found");
-            } else {
-              std::int64_t generation = 0;
-              if (const JsonValue *value = parsed.params.Find("generation");
-                  value != nullptr && value->IsInt()) {
-                generation = value->GetInt();
-              }
-              const gda::control::TaskKey key{instance_id_, generation, id};
-              const auto record = gcp_control_->jobs().get(key);
-              if (!record.has_value()) {
-                result["status"] = JsonValue("failed");
-                result["error"] = JsonValue("task not found");
-              } else {
-                result["status"] = JsonValue(task_state_text(record->state));
-                result["state"] = JsonValue(task_state_text(record->state));
-                result["result"] = JsonValue(record->result);
-                result["error"] = JsonValue(record->error_message);
-              }
-            }
-            ipc.queue_line(connection_id,
-                           gda::control::native::jsonrpc_result(parsed.id,
-                                                                result));
-            ipc.release_in_flight();
-            return;
-          }
-          ipc.queue_line(connection_id,
-                         gda::control::native::jsonrpc_error(
-                             parsed.id, -32601,
-                             "method not supported: " + method));
-          ipc.release_in_flight();
         });
 
     register_tools();

@@ -1,6 +1,5 @@
 #include "tools/base/register_all.hpp"
 #include "core/command_queue.hpp"
-#include "core/error_watermark.hpp"
 #include "core/export_guard.hpp"
 #include "core/observability/log_system.hpp"
 #include "core/observability/monitor.hpp"

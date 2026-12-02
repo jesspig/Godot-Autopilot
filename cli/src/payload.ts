@@ -5,10 +5,15 @@ import path from "node:path";
 import type { GlobalOptions } from "./args";
 import type { NativeCallOutcome } from "./discovery";
 import { CliError, exitCodeForGcpError, ExitCode } from "./errors";
-import type { JsonRpcResponse } from "./rpc/client";
 import { activeCommandName, err, writeJson } from "./output";
 
 const DEFAULT_TIMEOUT_SEC = 60;
+
+export interface JsonRpcResponse {
+  id: number;
+  result?: unknown;
+  error?: { code: number; message?: string; data?: unknown };
+}
 
 export interface ExtractOptions {
   saveImages?: string;

@@ -311,7 +311,7 @@ TEST(IpcTransportTest, RejectsWrongTokenAndAcceptsCorrectToken) {
                                  const std::string &) {
     handled.fetch_add(1);
     transport.queue_line(connection_id,
-                         "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{}}");
+                         "{\"v\":1,\"kind\":\"response\",\"id\":\"7\",\"status\":\"ok\"}");
   });
   std::thread pump([&]() {
     while (running.load()) {
@@ -417,7 +417,7 @@ TEST(IpcTransportTest, RejectsMissingTokenInInitialize) {
                                  const std::string &) {
     handled.fetch_add(1);
     transport.queue_line(connection_id,
-                         "{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{}}");
+                         "{\"v\":1,\"kind\":\"response\",\"id\":\"9\",\"status\":\"ok\"}");
   });
   std::thread pump([&]() {
     while (running.load()) {
@@ -663,8 +663,8 @@ TEST(IpcTransportTest, AuthenticatedConnectionAcceptsLargeFrame) {
   EXPECT_NE(recv_frame(socket).find("\"auth_response\""), std::string::npos);
 
   const std::string large =
-      "{\"id\":2,\"method\":\"tools/call\",\"params\":{\"data\":\"" +
-      std::string(200 * 1024, 'b') + "\"}}";
+      "{\"v\":1,\"kind\":\"request\",\"id\":\"2\",\"method\":\"call.start\",\"params\":[{\"key\":\"data\",\"value\":\"" +
+      std::string(200 * 1024, 'b') + "\"}]}";
   ASSERT_TRUE(send_all(socket,
                        godot_autopilot::ipc_framing::encode_length_prefixed(large)));
   EXPECT_EQ(recv_frame(socket), "large-ok");
