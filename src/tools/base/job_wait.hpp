@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 
+#include "core/control/control_service.hpp"
 #include "core/control/job_service.hpp"
 #include "util/json_value.hpp"
 
@@ -17,7 +18,7 @@ namespace godot_autopilot {
 namespace job_wait {
 
 constexpr const char *kDeferredKey = "__gda_job_task";
-constexpr const char *kOwner = "wait";
+constexpr const char *kOwner = gda::control::kDeferredTaskOwner;
 constexpr std::size_t kMaxConcurrent = 16;
 constexpr std::int64_t kExpiryGraceMs = 2000;
 constexpr std::int64_t kDefaultTimeoutMs = 3000;
@@ -28,9 +29,14 @@ inline std::int64_t now_ms() {
       .count();
 }
 
-inline gda::control::JobService &service() {
-  static gda::control::JobService instance;
+inline gda::control::ControlService &standalone_control_service() {
+  static gda::control::ControlService instance;
   return instance;
+}
+
+inline gda::control::JobService &service() {
+  gda::control::JobService *injected = gda::control::active_job_service();
+  return injected != nullptr ? *injected : standalone_control_service().jobs();
 }
 
 inline std::mutex &mutex() {

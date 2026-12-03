@@ -19,6 +19,8 @@ class ExportGuard;
 namespace gda {
 namespace control {
 
+constexpr const char *kDeferredTaskOwner = "wait";
+
 class Clock {
 public:
   virtual ~Clock() = default;
