@@ -29,6 +29,38 @@ import {
   parseHarnessSetup,
 } from "../../devtools/main";
 
+const REPO_ROOT = path.resolve(import.meta.dir, "..", "..");
+const CATALOG_BASELINE = path.join(REPO_ROOT, "tests", "data", "tool_catalog_baseline.json");
+
+type CatalogBaseline = {
+  catalog_total: number;
+  domain_total: number;
+  meta_total: number;
+  system_total: number;
+  tool_names: string[];
+};
+
+function readRuntimeCatalogBaseline(): CatalogBaseline {
+  return JSON.parse(fs.readFileSync(CATALOG_BASELINE, "utf8")) as CatalogBaseline;
+}
+
+function countSourceToolSpecs(text: string): number {
+  return text.match(/ToolSpec::builder\(\)/g)?.length ?? 0;
+}
+
+function countRegisteredToolSpecs(): number {
+  const domainsDir = path.join(REPO_ROOT, "src", "tools", "domains");
+  let count = 0;
+  for (const entry of fs.readdirSync(domainsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const header = path.join(domainsDir, entry.name, entry.name + "_tools.hpp");
+    count += countSourceToolSpecs(fs.readFileSync(header, "utf8"));
+  }
+  return count + countSourceToolSpecs(
+    fs.readFileSync(path.join(REPO_ROOT, "src", "tools", "base", "register_all.cpp"), "utf8"),
+  );
+}
+
 let tmp: string;
 
 beforeEach(() => {
@@ -98,11 +130,16 @@ function traceLine(
 }
 
 describe("IF-04 canonical catalog", () => {
-  test("exports the 253 canonical names without aliases", () => {
+  test("derives the canonical names from the runtime baseline and source registrations", () => {
     const catalog = getCanonicalCatalog();
+    const baseline = readRuntimeCatalogBaseline();
     expect(auditCatalog()).toEqual(catalog);
-    expect(catalog.length).toBe(253);
-    expect(new Set(catalog).size).toBe(253);
+    expect(catalog).toEqual(baseline.tool_names);
+    expect(new Set(catalog).size).toBe(catalog.length);
+    expect(baseline.catalog_total).toBe(
+      baseline.domain_total + baseline.meta_total + baseline.system_total,
+    );
+    expect(countRegisteredToolSpecs()).toBe(baseline.catalog_total);
     expect(catalog).toContain("property_get");
     expect(catalog).toContain("get_scene_tree");
     expect(catalog).not.toContain("ping");
@@ -222,14 +259,15 @@ describe("coverage parsing and computation", () => {
     expect(result.suspected_gaming).toBe(false);
   });
 
-  test("uses the real 253 catalog and flags coverage with no evidence", () => {
+  test("uses the real runtime catalog and flags coverage with no evidence", () => {
+    const expectedTotal = readRuntimeCatalogBaseline().catalog_total;
     const records = parseTraceJsonl(
       Array.from({ length: 12 }, (_, index) => traceLine("property_get", { wall_end_ms: index })).join(
         "\n",
       ),
     );
     const result = computeCoverage(records, getCanonicalCatalog(), 0);
-    expect(result.catalog_total).toBe(253);
+    expect(result.catalog_total).toBe(expectedTotal);
     expect(result.coverage_used).toBe(1);
     expect(result.suspected_gaming).toBe(true);
     const many = computeCoverage(
@@ -298,7 +336,8 @@ describe("coverage parsing and computation", () => {
 });
 
 describe("IF-02 coverage command", () => {
-  test("writes coverage.json and snapshot and prints catalog_total=253", () => {
+  test("writes coverage.json and snapshot and prints the source-derived catalog_total", () => {
+    const expectedTotal = readRuntimeCatalogBaseline().catalog_total;
     const round = path.join(tmp, "round");
     fs.mkdirSync(round, { recursive: true });
     fs.writeFileSync(
@@ -316,7 +355,7 @@ describe("IF-02 coverage command", () => {
     } finally {
       capture.restore();
     }
-    expect(capture.read()).toContain("catalog_total=253");
+    expect(capture.read()).toContain("catalog_total=" + expectedTotal);
     const coverage = JSON.parse(fs.readFileSync(path.join(round, "coverage.json"), "utf8")) as {
       catalog_total: number;
       used: string[];
@@ -330,9 +369,9 @@ describe("IF-02 coverage command", () => {
       evidence_rows: number;
       suspected_gaming: boolean;
     };
-    expect(coverage.catalog_total).toBe(253);
+    expect(coverage.catalog_total).toBe(expectedTotal);
     expect(coverage.used).toEqual(["property_get"]);
-    expect(coverage.unused).toHaveLength(252);
+    expect(coverage.unused).toHaveLength(expectedTotal - 1);
     expect(coverage.by_domain).toBeTruthy();
     expect(coverage.alias_excluded).toEqual([]);
     expect(coverage.round_start_ms).toBe(10);
@@ -384,6 +423,7 @@ describe("IF-02 coverage command", () => {
   });
 
   test("reads an exported trace snapshot via --trace", () => {
+    const expectedTotal = readRuntimeCatalogBaseline().catalog_total;
     const round = path.join(tmp, "round-trace");
     const snapshot = path.join(tmp, "trace.jsonl");
     fs.writeFileSync(snapshot, `${traceLine("property_set", { wall_end_ms: 5 })}\n`, "utf8");
@@ -397,7 +437,7 @@ describe("IF-02 coverage command", () => {
       used: string[];
     };
     expect(coverage.used).toEqual(["property_set"]);
-    expect(capture.read()).toContain('"catalog_total": 253');
+    expect(capture.read()).toContain('"catalog_total": ' + expectedTotal);
   });
 
   test("writes coverage scoped to the round start for a named round directory", () => {
@@ -478,7 +518,7 @@ const EVIDENCE = [
 ].join("\n");
 
 const COVERAGE = JSON.stringify({
-  catalog_total: 253,
+  catalog_total: readRuntimeCatalogBaseline().catalog_total,
   used: ["property_get", "get_scene_tree"],
   unused: ["set_theme_color"],
   coverage_used: 2,
