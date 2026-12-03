@@ -1,5 +1,6 @@
 import type { GlobalOptions } from "../args";
 import { fnv1a32 } from "../hash";
+import { ENVELOPE_SCHEMA_VERSION, PROTOCOL_VERSION } from "../protocol-version";
 import { CLI_VERSION } from "../version";
 import { CliError, ExitCode } from "../errors";
 import { nativeInvokeForTarget } from "../discovery";
@@ -23,7 +24,7 @@ export function buildStatus(target: ResolvedTarget, payload: Record<string, unkn
   const toolCount =
     typeof payload.tool_count === "number" ? payload.tool_count : 0;
   return {
-    schema_version: 1,
+    schema_version: ENVELOPE_SCHEMA_VERSION,
     ok: true,
     command: "editor.status",
     project:
@@ -35,7 +36,7 @@ export function buildStatus(target: ResolvedTarget, payload: Record<string, unkn
     instance_id: target.pluginRecord?.instanceId ?? target.instance?.id ?? "",
     plugin_version: pluginVersion,
     cli_version: CLI_VERSION,
-    protocol_version: "1",
+    protocol_version: String(PROTOCOL_VERSION),
     port: target.port,
     ipc_kind: target.ipcEndpoint?.kind ?? "",
     toolset_hash: fnv1a32(`${pluginVersion}:${toolCount}`),

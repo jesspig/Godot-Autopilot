@@ -7,21 +7,21 @@ tags:
   - 领域工具
   - A组
   - action
-timestamp: "2026-11-30T18:18:34+08:00"
+timestamp: "2026-12-03T12:00:00+08:00"
 resource: src/tools/domains/
 ---
 
 # 领域工具模块（src/tools/domains/，A 组 15 域 133 工具）
 
-> 审计日期：2026-11-23（增量同步）。数值取自 [tool_surface_report.md](../tool_surface_report.md) 与当前源码 catalog 基线逐项统计：catalog 252 = 246 个域工具 + 5 个元工具 + `system_status` 1，35 个域文件；生产别名 325、schema 235 非空 / 17 空、能力矩阵 561 行缺失 0。本轮工具名、域数与 action 表未变，改动集中在 handler 校验与事务增强；副作用口径变化见报告页。本页覆盖其中 15 个域、133 个 canonical 工具。
+> 审计日期：2026-12-03（当前 catalog 251 = 247 域工具 + 3 元工具 + `system_status`，36 个域文件、29 个 category；生产别名 317、schema 234 非空 / 17 空、能力矩阵 562 域行 / 566 catalog 行，mapped 315 / kept 251 / missing 0。全局数值以 [测试体系](../tests.md)「数值核算总表」为准；本页覆盖其中 15 个域的 canonical 工具与 action 表。）
 
 ## 口径与别名窗口
 
 - **canonical 工具**是本页表格第一列的真实工具名，也是 `search_tools`、`get_tool_detail`、`ToolCatalog` 唯一呈现的名字。
-- **旧工具名**只存在于“旧名（别名）”列。它们不占 catalog、不进 BM25 索引，只经 `call_tool` / `batch_execute` 解析到 canonical；调用成功时结果顶层附 `deprecated_alias`、`canonical_name`、`alias_removal_version`、`deprecated_since`。契约见 [tool_surface_conventions.md](../tool_surface_conventions.md)。
-- 全部 325 个生产别名统一 `deprecated_since="0.4.0"`、`removal_version="0.6.0"`；`VERSION` 当前为开发版 0.3.7-dev。到期删除别名，不恢复为正式工具。
+- **旧工具名**只存在于“旧名（别名）”列。它们不占 catalog、不进 BM25 索引，由 `dispatch::resolve_alias_canonical` 与 `ToolSurface` 解析到 canonical；调用成功时结果顶层附 `deprecated_alias`、`canonical_name`、`alias_removal_version`、`deprecated_since`。契约见 [tool_surface_conventions.md](../tool_surface_conventions.md)。
+- 当前生产别名 317 个；数值与弃用窗口以 [测试体系](../tests.md)「数值核算总表」及 [tool_surface_conventions.md](../tool_surface_conventions.md) 为准，本页不固化版本窗口。
 - action 工具的单工具 action 上限 8 个；action 专用参数在 schema 中为可选，handler 按 action 校验必填。每个工具至少一条示例存于 `ToolSpec.examples`，经 `get_tool_detail` 的 `tool.examples` 查看。
-- 本页只列 canonical 行为；handler 级历史细节已由 [tool_surface_report.md](../tool_surface_report.md) 与 [changelog/2026-11-16-log.md](../changelog/2026-11-16-log.md) 承接，不再复述已删除的工具。
+- 本页只列 canonical 行为；handler 级细节见 [tool_surface_report.md](../tool_surface_report.md)，历史沿革见 [changelog/2026-11-16-log.md](../changelog/2026-11-16-log.md)。
 
 ## Scene（7）
 
@@ -190,7 +190,7 @@ resource: src/tools/domains/
 | `editor_info` | theme / scale / language / paths / multi_window / distraction_free / toast | 读编辑器主题/缩放/语言/路径并推 toast | ShowsAlert | — |
 | `editor_ui_action` | click / type / shortcut | 按元素 path 点击、输入文本、注入快捷键 | ModifiesWindow | `click_editor_element`、`type_editor_element_text`、`run_editor_shortcut` |
 | `editor_config` | main_scene / plugin_enable | 设置主场景、启停插件 | WritesConfig | `set_editor_main_scene`、`set_editor_plugin_enabled` |
-| `build_csharp_assembly` | — | `dotnet build` 构建 C# 工程，返回构建结果与后续动作；改为有界 deferred，先回 `__gda_wait` 再解析结果，digest 与错误行截断上报 | Process | — |
+| `build_csharp_assembly` | — | `dotnet build` 构建 C# 工程，返回构建结果与后续动作；有界 deferred 任务由 `call.start` 提交、`call.get` 按 `task_id` 取回，digest 与错误行截断上报 | Process | — |
 | `dotnet_environment` | — | 探测 .NET/C# 环境，不触发构建 | Process | — |
 
 ## Analysis（1）
@@ -208,13 +208,15 @@ resource: src/tools/domains/
 
 ## 调用示例
 
-```json
-{"name":"edit_scene_node","arguments":{"action":"rename","path":"Player/Sprite2D","new_name":"Hero"}}
-{"name":"create_scene_node","arguments":{"mode":"scene","path":"res://scenes/Enemy.tscn","editable_instance":true}}
-{"name":"physics_query","arguments":{"dimension":3,"mode":"intersect_ray","space_rid":7,"from":{"x":0,"y":1,"z":0},"to":{"x":0,"y":1,"z":-10}}}
-{"name":"resource_create","arguments":{"action":"curve","name":"enemy_curve"}}
-{"name":"editor_undo","arguments":{"action":"history"}}
+```text
+gda call edit_scene_node --args '{"action":"rename","path":"Player/Sprite2D","new_name":"Hero"}'
+gda call create_scene_node --args '{"mode":"scene","path":"res://scenes/Enemy.tscn","editable_instance":true}'
+gda call physics_query --args '{"dimension":3,"mode":"intersect_ray","space_rid":7,"from":{"x":0,"y":1,"z":0},"to":{"x":0,"y":1,"z":-10}}'
+gda call resource_create --args '{"action":"curve","name":"enemy_curve"}'
+gda call editor_undo --args '{"action":"history"}'
 ```
+
+底层对应 `call.start`（提交工具名、参数与 `confirm`）→ `call.get`（按 `task_id` 取回结果）。
 
 旧名迁移示例：`rename_scene_node` → `edit_scene_node` + `action=rename`；`get_scene_node_screen_rect` → `get_scene_tree` + `paths`；`intersect_physics_3d_ray` → `physics_query` + `dimension=3, mode=intersect_ray`；`load_resource` → `resource_load` + `action=load`；`play_editor_current_scene` → `editor_scene_control` + `action=play`。所有旧名调用在别名窗口内仍可用，返回顶层附弃用字段。
 

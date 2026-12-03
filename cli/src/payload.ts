@@ -9,7 +9,7 @@ import { activeCommandName, err, writeJson } from "./output";
 
 const DEFAULT_TIMEOUT_SEC = 60;
 
-export interface JsonRpcResponse {
+export interface CliToolResult {
   id: number;
   result?: unknown;
   error?: { code: number; message?: string; data?: unknown };
@@ -58,7 +58,7 @@ function readRpcError(envelope: unknown): RpcErrorInfo | null {
 
 function formatRpcError(info: RpcErrorInfo): string {
   const text = info.message.trim();
-  const body = text === "" ? "the server returned a JSON-RPC error envelope" : text;
+  const body = text === "" ? "the response carried an error envelope" : text;
   const structured =
     info.data !== null && typeof info.data === "object" && !Array.isArray(info.data)
       ? (info.data as Record<string, unknown>).structured_error
@@ -146,7 +146,7 @@ export interface ToolOutcomeLike {
   payload?: unknown;
 }
 
-function errorEnvelope(code: number, message: string): JsonRpcResponse {
+function errorEnvelope(code: number, message: string): CliToolResult {
   return { id: 1, error: { code: code === 0 ? -32000 : code, message } };
 }
 
@@ -155,7 +155,7 @@ export function toolOutcomeExitCode(outcome: ToolOutcomeLike): number {
   return outcome.code === 0 ? ExitCode.ToolFailure : exitCodeForGcpError(outcome.code);
 }
 
-export function toolOutcomeEnvelope(outcome: ToolOutcomeLike): JsonRpcResponse {
+export function toolOutcomeEnvelope(outcome: ToolOutcomeLike): CliToolResult {
   if (!outcome.ok) {
     return errorEnvelope(outcome.code, outcome.message === "" ? `tool failure (code ${String(outcome.code)})` : outcome.message);
   }
@@ -173,7 +173,7 @@ export function toolOutcomeEnvelope(outcome: ToolOutcomeLike): JsonRpcResponse {
   return nativeResultEnvelope(native);
 }
 
-export function nativeResultEnvelope(outcome: NativeCallOutcome): JsonRpcResponse {
+export function nativeResultEnvelope(outcome: NativeCallOutcome): CliToolResult {
   if (outcome.ok) {
     const payload = outcome.payload;
     if (payload !== null && typeof payload === "object" && !Array.isArray(payload) &&
@@ -198,10 +198,10 @@ export function nativeExitCode(outcome: NativeCallOutcome): number {
 }
 
 export function extractPayload(
-  envelope: JsonRpcResponse | NativeCallOutcome,
+  envelope: CliToolResult | NativeCallOutcome,
   opts: ExtractOptions = {},
 ): ExtractedPayload {
-  const rpc: JsonRpcResponse = isNativeOutcome(envelope) ? nativeResultEnvelope(envelope) : envelope;
+  const rpc: CliToolResult = isNativeOutcome(envelope) ? nativeResultEnvelope(envelope) : envelope;
   const rpcError = readRpcError(rpc);
   if (rpcError !== null) {
     const display = opts.raw === true

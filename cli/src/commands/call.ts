@@ -2,7 +2,7 @@ import type { GlobalOptions } from "../args";
 import { toolRisk } from "../command-spec";
 import { CliError, ConfirmationRequiredError, ExitCode } from "../errors";
 import { nativeInvokeForTarget, type NativeCallOutcome } from "../discovery";
-import { err, promptConfirmation, writeJson, type ConfirmationSummary } from "../output";
+import { err, requireConfirmation, writeJson, type ConfirmationSummary } from "../output";
 import { assertCallFamilyUsage, callTimeoutSec, extractPayload, loadToolArguments, nativeExitCode } from "../payload";
 import { findById, findLiveByProject } from "../registry";
 import { resolveTarget, type TargetContext, type ResolvedTarget } from "../target";
@@ -73,7 +73,7 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
     : undefined);
   const summary = confirmationSummary(tool, args, target);
   if (toolRisk(tool) === "high" || opts.confirm === true) {
-    await promptConfirmation(summary, opts);
+    requireConfirmation(summary, opts);
   }
 
   const timeoutSec = callTimeoutSec(opts);

@@ -39,14 +39,18 @@ for (let attempt = 0; attempt < 100; attempt += 1) {
           let body = {};
           try { body = JSON.parse(text); } catch {}
           if (body.method === "notifications/initialized") continue;
-          const payload = Buffer.from(JSON.stringify({
-            jsonrpc: "2.0",
-            id: body.id ?? 1,
-            result: { content: [{ type: "text", text: JSON.stringify({ ok: true }) }] },
-          }), "utf8");
-          const header = Buffer.alloc(4);
-          header.writeUInt32BE(payload.length, 0);
-          socket.write(Buffer.concat([header, payload]));
+          const respond = (envelope) => {
+            const payload = Buffer.from(JSON.stringify(envelope), "utf8");
+            const header = Buffer.alloc(4);
+            header.writeUInt32BE(payload.length, 0);
+            socket.write(Buffer.concat([header, payload]));
+          };
+          if (body.kind === "auth") {
+            respond({ v: 1, kind: "auth_response", id: body.id, request_id: body.id, status: "ok", error: 0, error_message: "" });
+            continue;
+          }
+          const result = JSON.stringify({ payload: { ok: true }, task_id: "", request_id: body.id });
+          respond({ v: 1, kind: "response", id: body.id, request_id: body.id, instance_id: "", method: body.method, status: "ok", error: 0, error_message: "", params: [{ key: "result", value: result }] });
         }
       });
     });
@@ -62,21 +66,19 @@ for (let attempt = 0; attempt < 100; attempt += 1) {
 }
 if (server === undefined) process.exit(4);
 if (home !== "" && project !== "" && port > 0) {
-  const index = path.join(home, ".godot-autopilot", "instances.json");
-  fs.mkdirSync(path.dirname(index), { recursive: true });
-  fs.writeFileSync(index, JSON.stringify({ instances: [{
+  const instances = path.join(home, ".godot-autopilot", "projects", "fixture", "instances");
+  fs.mkdirSync(instances, { recursive: true });
+  fs.writeFileSync(path.join(instances, "fake-" + process.pid + ".json"), JSON.stringify({
     instance_id: "fake-" + process.pid,
     port,
     pid: process.pid,
     project_path: project,
-    api_token: "fake-token",
     endpoints: {
-      ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "native-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 }
+      ipc: { kind: "tcp", host: "127.0.0.1", port, token: "fake-ipc-token", protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 }
     },
     started_at: Date.now(),
-    version: "0.3.1",
-    port_source: "persisted"
-  }] }));
+    version: "0.3.7-dev"
+  }));
 }
 `;
 
@@ -265,7 +267,7 @@ async function stubbornProcess(): Promise<number> {
   return pid;
 }
 
-describe.skip("restart", () => {
+describe("restart", () => {
   test("重启成功：停止旧实例并按原端口、原 headless、原 godot 重新启动", async () => {
     const projectDir = makeProjectDir();
     const port = await findFreePort();
