@@ -7,6 +7,7 @@ export interface GlobalOptions {
   pretty?: boolean;
   raw?: boolean;
   timeoutText?: string;
+  authTimeoutText?: string;
   category?: string;
   tagsText?: string;
   tag?: string[];
