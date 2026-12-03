@@ -434,7 +434,7 @@ std::pair<std::uint64_t, std::uint64_t> socket_identity(
 
 TEST(IpcOwnershipTest, TwoInstancesListenOnDistinctOwnedSockets) {
   const std::filesystem::path dir =
-      gda_test::test_temp_root() /
+      gda_test::short_temp_root() /
       ("gda-t09-two-" +
        std::to_string(std::chrono::steady_clock::now()
                           .time_since_epoch()
@@ -467,7 +467,7 @@ TEST(IpcOwnershipTest, TwoInstancesListenOnDistinctOwnedSockets) {
 
 TEST(IpcOwnershipTest, StopDoesNotRemoveReplacedInode) {
   const std::filesystem::path dir =
-      gda_test::test_temp_root() /
+      gda_test::short_temp_root() /
       ("gda-t09-inode-" +
        std::to_string(std::chrono::steady_clock::now()
                           .time_since_epoch()
@@ -491,7 +491,7 @@ TEST(IpcOwnershipTest, StopDoesNotRemoveReplacedInode) {
 
 TEST(IpcOwnershipTest, DeadPidCleanupRemovesOnlyItsOwnSocket) {
   const std::filesystem::path home =
-      gda_test::test_temp_root() /
+      gda_test::short_temp_root() /
       ("gda-t09-deadpid-" +
        std::to_string(std::chrono::steady_clock::now()
                           .time_since_epoch()
