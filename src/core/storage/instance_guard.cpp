@@ -10,20 +10,16 @@
 #include "core/path_util.hpp"
 
 #ifdef _WIN32
-#ifndef _WIN32
-#include <afunix.h>
-#endif
-#endif
-
-#ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <afunix.h>
 #else
 #include <arpa/inet.h>
 #include <cerrno>
 #include <netinet/in.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 #endif
 
