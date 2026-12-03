@@ -48,7 +48,9 @@ describe("Alias 与迁移映射", () => {
     const manifest = buildManifest();
     expect(manifest.schema_version).toBe(1);
     expect(manifest.command_count).toBe(COMMAND_SPECS.length);
-    expect(manifest.flag_migrations.length).toBe(FLAG_MIGRATIONS.length);
-    expect(manifest.exit_codes.map((entry) => entry.code)).toEqual([0, 1, 2, 3, 4, 5, 130]);
+    expect(manifest.flag_migrations.length).toBe(FLAG_MIGRATIONS.filter((entry) => entry.from !== "--port").length);
+    expect(manifest.flag_migrations.some((entry) => entry.from === "--port")).toBe(false);
+    expect(manifest.exit_codes.map((entry) => entry.code)).toEqual([0, 1, 2, 3, 4, 130]);
+    expect(help).not.toContain("user declined confirmation");
   });
 });

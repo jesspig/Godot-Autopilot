@@ -271,7 +271,31 @@ class Runner {
   }
 
   private async gameEval(source: string): Promise<CmdResult> {
-    return this.cli(["game", "eval", "--source", source, "--confirm"]);
+    return this.cli(["call", "execute_script", "--args", JSON.stringify({ source_code: source }), "--confirm"]);
+  }
+
+  private async callTool(tool: string, args: Record<string, unknown> = {}, confirm = false): Promise<CmdResult> {
+    const argv = ["call", tool, "--args", JSON.stringify(args)];
+    if (confirm) argv.push("--confirm");
+    return this.cli(argv);
+  }
+
+  private async gcpCall(tool: string, args: Record<string, unknown> = {}, confirm = false): Promise<CmdResult> {
+    const result = await this.callTool(tool, args, confirm);
+    const json = parseJson(result.stdout);
+    const taskId = String(field(json, "meta", "task_id") ?? "");
+    if (result.code !== 0 || taskId === "") return result;
+    const deadline = Date.now() + this.opts.timeoutSec * 1000;
+    let current = result;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      current = this.cli(["job", "get", taskId]);
+      const currentJson = parseJson(current.stdout);
+      const state = String(field(currentJson, "data", "state") ?? field(currentJson, "state") ?? "");
+      if (["succeeded", "success", "completed", "complete", "failed", "error", "cancelled", "canceled"].includes(state)) break;
+      if (current.code !== 0) break;
+    }
+    return current;
   }
 
   async execute(): Promise<void> {
@@ -390,7 +414,7 @@ class Runner {
     });
 
     await this.step("gcp_status", "GCP system_status", "system_status 返回 ok=true 且 tool_count>0", () => {
-      const result = this.cli(["tool", "call", "system_status", "--args", "{}"]);
+      const result = this.gcpCall("system_status");
       const json = parseJson(result.stdout);
       const payload = toolPayload(json) ?? {};
       const ok = result.code === 0 && json?.ok === true && Number(deepField(payload, "tool_count") ?? 0) > 0;
@@ -412,7 +436,7 @@ class Runner {
 
     await this.step("scene_create", "创建场景节点", "create_scene_node 返回 ok=true 且节点名回显", () => {
       const args = JSON.stringify({ type: "Node2D", name: "SmokeRoot", parent_path: "." });
-      const result = this.cli(["tool", "call", "create_scene_node", "--args", args]);
+      const result = this.gcpCall("create_scene_node", JSON.parse(args));
       const json = parseJson(result.stdout);
       const ok = result.code === 0 && json?.ok === true;
       return { observed: toolPayload(json) ?? json ?? { raw: shorten(result.stdout) }, ok, error: ok ? undefined : failText(result), stdout: result.stdout, stderr: result.stderr };
@@ -420,7 +444,7 @@ class Runner {
 
     await this.step("scene_save", "保存场景", "save_editor_scene 落盘 res://smoke_scene.tscn 且 ok=true", () => {
       const args = JSON.stringify({ action: "save_as", path: "res://smoke_scene.tscn" });
-      const result = this.cli(["tool", "call", "save_editor_scene", "--args", args]);
+      const result = this.gcpCall("save_editor_scene", JSON.parse(args));
       const json = parseJson(result.stdout);
       const ok = result.code === 0 && json?.ok === true;
       const saved = path.join(o.project, "smoke_scene.tscn");
@@ -429,7 +453,7 @@ class Runner {
 
     await this.step("gdscript_exec", "编译执行 GDScript", "execute_script 返回引擎版本且 AutopilotTools 单例已注册", () => {
       const source = "return {\"version\": Engine.get_version_info().get(\"string\", \"\"), \"autopilot_singleton\": Engine.has_singleton(\"AutopilotTools\")}";
-      const result = this.cli(["tool", "call", "execute_script", "--args", JSON.stringify({ source_code: source }), "--confirm"]);
+      const result = this.gcpCall("execute_script", { source_code: source }, true);
       const json = parseJson(result.stdout);
       const payload = toolPayload(json) ?? {};
       const version = deepField(payload, "version");
@@ -522,7 +546,7 @@ class Runner {
       const dir = path.join(o.project, "artifacts", "screenshots");
       fs.mkdirSync(dir, { recursive: true });
       const args = JSON.stringify({ target: "game", save: true, save_dir: dir });
-      const result = this.cli(["tool", "call", "capture_editor_viewport", "--args", args]);
+      const result = this.gcpCall("capture_editor_viewport", JSON.parse(args));
       const pngs = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name.toLowerCase().endsWith(".png")) : [];
       this.artifacts.screenshots = dir;
       const ok = result.code === 0 && pngs.length > 0;
@@ -555,7 +579,7 @@ class Runner {
     });
 
     await this.step("export_guard", "导出期拒绝入口", "导出期工具/资源/提示词入口均返回 editor is exporting", () => {
-      const tool = this.cli(["tool", "call", "ping", "--args", "{}"]);
+      const tool = this.gcpCall("ping");
       const list = this.cli(["resources", "list"]);
       const listJson = parseJson(list.stdout);
       const uriCandidates = deepField(listJson, "resources") ?? [];
