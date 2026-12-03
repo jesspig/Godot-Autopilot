@@ -72,7 +72,7 @@ describe("黄金用例：全局 flag 位置、别名、重复与冲突", () => {
     const after = parseLikeCli(["editor", "status", "--pretty"]);
     expect(before.options["--pretty"]).toBe(true);
     expect(after.options["--pretty"]).toBe(true);
-    expect(before.optsPretty).toBeUndefined();
+    expect((before as unknown as { optsPretty?: unknown }).optsPretty).toBeUndefined();
     expect(before.options.pretty).toBe(true);
     expect(after.options.pretty).toBe(true);
   });
