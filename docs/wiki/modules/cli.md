@@ -193,7 +193,6 @@ resource:
 | 2 | `Transport` | transport or environment failure（连接拒绝、超时、IPC 帧错误、引擎缺失、文档导出失败） | 是（传输侧可重试；但 IPC 请求已写出时结果未知，**不得重发**） |
 | 3 | `Usage` | usage error（未知命令、缺参、非法选项） | 否（须修正用法） |
 | 4 | `ConfirmationRequired` | confirmation required (nothing was sent) | 否（须显式加 `--confirm` 后重新调用） |
-| 5 | `UserDeclined` | user declined confirmation | 否（用户已拒绝，操作未执行） |
 | 130 | `Interrupted` | interrupted（SIGINT） | 否（先确认中断前是否已产生副作用，不盲目重发） |
 
 ### 输出契约（[`src/output.ts`](../../../cli/src/output.ts) + [`src/payload.ts`](../../../cli/src/payload.ts)）

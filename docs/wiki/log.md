@@ -13,11 +13,11 @@
 ## 2026-11-25
 
 - **0.3.5 正式发布收口**：根 `VERSION` / `CLI_VERSION` 去 `-dev` 后缀为 `0.3.5`，`cli/assets/skills.json` 由官方脚本重新生成；新增发布说明 [release-notes/0.3.5.md](../release-notes/0.3.5.md)，汇总脚本能力、确认协议、hello 握手、C# 供给、场景持久化与 CI 跨平台稳定性修复。`build.md` / `modules/cli.md` / `modules/skills.md` / `modules/tools_ops_a.md` / `tool_surface_report.md` 的“当前正式版”表述与 `timestamp` 同步。仅改本地文件，未打 tag / 推送 / 触发发布流程。详见 [changelog/2026-11-25-log.md](changelog/2026-11-25-log.md)。
-- **根因修复批次**：脚本能力模型统一编辑器可运行性与运行时可挂载性，`update_autoloads` 接受非 Tool C# 脚本；call_tool 确认协议归一；`gda:hello` 握手替代 fire-and-forget ready 并提供 `ready_diagnosis`；C# autoload 显式供给与缺桥诊断；play 响应显式报告 Godot 运行前 autosave。详见 `.handoff/evidence/ST-01/summary.txt` 与 `.handoff/STATE.md`。
+- **根因修复批次**：脚本能力模型统一编辑器可运行性与运行时可挂载性，`update_autoloads` 接受非 Tool C# 脚本；GCP 原生 call.start 确认参数归一；`gda:hello` 握手替代 fire-and-forget ready 并提供 `ready_diagnosis`；C# autoload 显式供给与缺桥诊断；play 响应显式报告 Godot 运行前 autosave。详见 `.handoff/evidence/ST-01/summary.txt` 与 `.handoff/STATE.md`。
 
 ## 2026-11-24
 
-- **游戏运行时监视器**：编辑器启动的游戏运行逐帧记录 59 项引擎监视器与自动发现的标准 API 自定义监控，JSONL 落盘；新增 `game_monitor` MCP 工具与 `gda monitor` CLI，支持按会话调取与离线分析。工具面 252→253、ctest 1101 全绿。详见 [changelog/2026-11-24-log.md](changelog/2026-11-24-log.md) 与 [modules/game_monitor.md](modules/game_monitor.md)。
+- **游戏运行时监视器**：编辑器启动的游戏运行逐帧记录 59 项引擎监视器与自动发现的标准 API 自定义监控，JSONL 落盘；新增 `game_monitor` 工具与 `gda monitor` CLI，支持按会话调取与离线分析。工具面 252→253、ctest 1101 全绿。详见 [changelog/2026-11-24-log.md](changelog/2026-11-24-log.md) 与 [modules/game_monitor.md](modules/game_monitor.md)。
 
 ## 2026-11-23
 
@@ -49,7 +49,7 @@
 
 ## 2026-11-16
 
-- **版本标记改为开发版 `0.3.4-dev`**：根 `VERSION` 与 `CLI_VERSION` 同步为 `0.3.4-dev`；CMake 取数字前缀 `0.3.4` 建 project，完整字符串写入 `GDA_VERSION`，`gda status` / `--version` / MCP `server_info` 均显示后缀；`version_sync_guard` 放行预发布后缀，技能资产重新生成；五语 README 安装钉改为 `develop`。递增规则写入 `AGENTS.md`：发布格式固定 `0.y.x`，默认只增 `x`；只有用户明确要求才增 `y`；未经许可不得去掉 `-dev` 或发布。release workflow 的 tag 校验会阻止带后缀发布。
+- **版本标记改为开发版 `0.3.4-dev`**：根 `VERSION` 与 `CLI_VERSION` 同步为 `0.3.4-dev`；CMake 取数字前缀 `0.3.4` 建 project，完整字符串写入 `GDA_VERSION`，`gda status` / `--version` / GCP 状态信息 均显示后缀；`version_sync_guard` 放行预发布后缀，技能资产重新生成；五语 README 安装钉改为 `develop`。递增规则写入 `AGENTS.md`：发布格式固定 `0.y.x`，默认只增 `x`；只有用户明确要求才增 `y`；未经许可不得去掉 `-dev` 或发布。release workflow 的 tag 校验会阻止带后缀发布。
 
 - **工具面压缩收口（T-25 文档）**：catalog 459→**252**（246 域 + 5 元 + `system_status`）、生产别名 **325**、schema **235/17**、能力矩阵 561 行 mapped 315 / missing 0；35 个域文件（新增 Image、Mesh）。重写 [overview.md](overview.md) 工具面与 [modules/tools_ops_a.md](modules/tools_ops_a.md) / [modules/tools_ops_b.md](modules/tools_ops_b.md)（按 canonical action 工具列表，旧名只留别名列与迁移说明），[tool_surface_baseline.md](tool_surface_baseline.md) 改为最终 252 基线，新增 [changelog/2026-11-16-log.md](changelog/2026-11-16-log.md) 压缩段；五语 README 的 badge/描述改为 252 并换用 canonical 示例名，非 EN/ZH 版标注以 EN 为准。旧名残留与相对链接已自查；本轮未编译、未测试，真实引擎 e2e 留待 T-26。详见 [changelog/2026-11-16-log.md](changelog/2026-11-16-log.md)。
 
