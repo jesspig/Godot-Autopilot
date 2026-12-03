@@ -1,4 +1,5 @@
 #include "core/command_queue.hpp"
+#include "tools/base/dispatch.hpp"
 
 #include <gtest/gtest.h>
 
@@ -6,9 +7,22 @@
 #include <chrono>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 #include <thread>
 
 using godot_autopilot::CommandQueue;
+using godot_autopilot::dispatch::SubmitOutcome;
+using godot_autopilot::util::JsonValue;
+
+namespace {
+
+JsonValue value_result(int64_t value) {
+  JsonValue result(JsonValue::object_tag);
+  result["value"] = JsonValue(value);
+  return result;
+}
+
+} // namespace
 
 namespace {
 
@@ -145,84 +159,123 @@ TEST(CommandQueueTest, LastDrainAgeAdvancesAfterDrain) {
     EXPECT_GE(q.last_drain_age_ms(), 1);
 }
 
-TEST(CommandQueueTest, BoundedSubmitCompletesWithinBudget) {
+TEST(CommandQueueTest, ProductionBudgetSubmitCompletesWithinBudget) {
     constexpr int64_t kBudgetMs = 1000;
     CommandQueue q;
     QueueDrainer drainer(q);
     std::thread::id executed_on;
-    auto submission = q.submit_tracked_bounded(
+    const SubmitOutcome outcome = godot_autopilot::dispatch::submit_with_budget(
+        q, godot_autopilot::dispatch::make_submit_request("budget_ok", kBudgetMs),
         [&executed_on] {
           executed_on = std::this_thread::get_id();
-          return 42;
-        },
-        kBudgetMs);
-    EXPECT_FALSE(submission.timed_out);
-    EXPECT_FALSE(submission.cancelled);
-    EXPECT_GE(submission.waited_ms, 0);
-    EXPECT_LE(submission.waited_ms, kBudgetMs);
-    EXPECT_EQ(submission.future.get(), 42);
+          return value_result(42);
+        });
+    EXPECT_TRUE(outcome.ok);
+    EXPECT_FALSE(outcome.timed_out);
+    EXPECT_FALSE(outcome.cancelled);
+    EXPECT_GE(outcome.waited_ms, 0);
+    EXPECT_LE(outcome.waited_ms, kBudgetMs);
+    ASSERT_NE(outcome.result.Find("value"), nullptr);
+    EXPECT_EQ(outcome.result["value"].GetInt(), 42);
     EXPECT_NE(executed_on, std::thread::id());
     EXPECT_NE(executed_on, std::this_thread::get_id());
 }
 
-TEST(CommandQueueTest, BoundedSubmitOwnerThreadRejectsWithoutRunning) {
+TEST(CommandQueueTest, ProductionBudgetSubmitRunsInlineOnOwnerThread) {
     constexpr int64_t kBudgetMs = 1000;
     CommandQueue q;
     q.drain();
     ASSERT_TRUE(q.is_main_thread());
     bool ran = false;
     const CommandQueue::Stats before = q.stats();
-    auto submission = q.submit_tracked_bounded(
+    const SubmitOutcome outcome = godot_autopilot::dispatch::submit_with_budget(
+        q, godot_autopilot::dispatch::make_submit_request("budget_inline", kBudgetMs),
         [&ran] {
           ran = true;
-          return 7;
-        },
-        kBudgetMs);
-    EXPECT_FALSE(submission.timed_out);
-    EXPECT_FALSE(submission.cancelled);
-    EXPECT_FALSE(ran);
-    EXPECT_GE(submission.waited_ms, 0);
-    EXPECT_THROW(submission.future.get(), CommandQueue::Rejected);
+          return value_result(7);
+        });
+    EXPECT_TRUE(outcome.ok);
+    EXPECT_FALSE(outcome.timed_out);
+    EXPECT_FALSE(outcome.cancelled);
+    EXPECT_TRUE(ran);
+    EXPECT_GE(outcome.waited_ms, 0);
     EXPECT_EQ(q.stats().pending, 0u);
     EXPECT_EQ(q.stats().submitted, before.submitted);
     EXPECT_EQ(q.stats().executed, before.executed);
 }
 
-TEST(CommandQueueTest, BoundedSubmitNonPositiveBudgetRejectsImmediately) {
+TEST(CommandQueueTest, ProductionBudgetSubmitChecksInlineBudgetOnOwnerThread) {
+    CommandQueue q;
+    q.drain();
+    ASSERT_TRUE(q.is_main_thread());
+    const SubmitOutcome outcome = godot_autopilot::dispatch::submit_with_budget(
+        q, godot_autopilot::dispatch::make_submit_request("budget_inline_slow", 1),
+        [] {
+          std::this_thread::sleep_for(std::chrono::milliseconds(5));
+          return value_result(9);
+        });
+    EXPECT_FALSE(outcome.ok);
+    EXPECT_TRUE(outcome.timed_out);
+    EXPECT_FALSE(outcome.cancelled);
+    EXPECT_GE(outcome.waited_ms, 1);
+    const JsonValue *code = outcome.result.Find("code");
+    ASSERT_NE(code, nullptr);
+    EXPECT_EQ(code->GetString(), "main_thread_timeout");
+}
+
+TEST(CommandQueueTest, ProductionBudgetSubmitNonPositiveBudgetTimesOutOffThread) {
     CommandQueue q;
     const uint64_t cancelled_before = q.stats().cancelled;
-    auto submission = q.submit_tracked_bounded([] { return 5; }, 0);
-    EXPECT_TRUE(submission.timed_out);
-    EXPECT_TRUE(submission.cancelled);
-    EXPECT_GE(submission.waited_ms, 0);
-    EXPECT_EQ(q.stats().cancelled, cancelled_before + 1);
-    EXPECT_THROW(submission.future.get(), std::runtime_error);
-}
-
-TEST(CommandQueueTest, BoundedSubmitNegativeBudgetRejectsImmediately) {
-    CommandQueue q;
-    auto submission = q.submit_tracked_bounded([] { return 5; }, -5);
-    EXPECT_TRUE(submission.timed_out);
-    EXPECT_TRUE(submission.cancelled);
-    EXPECT_THROW(submission.future.get(), std::runtime_error);
-}
-
-TEST(CommandQueueTest, BoundedSubmitTimeoutCancelsPendingTask) {
-    CommandQueue q;
     bool ran = false;
-    auto submission = q.submit_tracked_bounded([&ran] { ran = true; }, 50);
-    EXPECT_TRUE(submission.timed_out);
-    EXPECT_TRUE(submission.cancelled);
-    EXPECT_GE(submission.waited_ms, 0);
+    const SubmitOutcome outcome = godot_autopilot::dispatch::submit_with_budget(
+        q, godot_autopilot::dispatch::make_submit_request("budget_zero", 0),
+        [&ran] {
+          ran = true;
+          return value_result(5);
+        });
+    EXPECT_FALSE(outcome.ok);
+    EXPECT_TRUE(outcome.timed_out);
+    EXPECT_TRUE(outcome.cancelled);
+    EXPECT_GE(outcome.waited_ms, 0);
+    EXPECT_EQ(q.stats().cancelled, cancelled_before + 1);
     q.drain();
     EXPECT_FALSE(ran);
 }
 
-TEST(CommandQueueTest, BoundedSubmitTimeoutIncrementsCancelledCounter) {
+TEST(CommandQueueTest, ProductionBudgetSubmitNegativeBudgetTimesOutOffThread) {
+    CommandQueue q;
+    const SubmitOutcome outcome = godot_autopilot::dispatch::submit_with_budget(
+        q, godot_autopilot::dispatch::make_submit_request("budget_negative", -5),
+        [] { return value_result(5); });
+    EXPECT_FALSE(outcome.ok);
+    EXPECT_TRUE(outcome.timed_out);
+    EXPECT_TRUE(outcome.cancelled);
+}
+
+TEST(CommandQueueTest, ProductionBudgetSubmitTimeoutCancelsPendingTask) {
+    CommandQueue q;
+    bool ran = false;
+    const SubmitOutcome outcome = godot_autopilot::dispatch::submit_with_budget(
+        q, godot_autopilot::dispatch::make_submit_request("budget_timeout", 50),
+        [&ran] {
+          ran = true;
+          return value_result(1);
+        });
+    EXPECT_FALSE(outcome.ok);
+    EXPECT_TRUE(outcome.timed_out);
+    EXPECT_TRUE(outcome.cancelled);
+    EXPECT_GE(outcome.waited_ms, 0);
+    q.drain();
+    EXPECT_FALSE(ran);
+}
+
+TEST(CommandQueueTest, ProductionBudgetSubmitTimeoutIncrementsCancelledCounter) {
     CommandQueue q;
     const uint64_t cancelled_before = q.stats().cancelled;
-    auto submission = q.submit_tracked_bounded([] { return 7; }, 30);
-    EXPECT_TRUE(submission.timed_out);
+    const SubmitOutcome outcome = godot_autopilot::dispatch::submit_with_budget(
+        q, godot_autopilot::dispatch::make_submit_request("budget_cancel", 30),
+        [] { return value_result(7); });
+    EXPECT_TRUE(outcome.timed_out);
     EXPECT_EQ(q.stats().cancelled, cancelled_before + 1);
 }
 
@@ -248,68 +301,78 @@ TEST(CommandQueueTest, ClosedQueueRejectsSubmitOnFormerMainThread) {
     EXPECT_EQ(q.stats().rejected_closed, 1u);
 }
 
-TEST(CommandQueueTest, ClosedQueueRejectsBoundedSubmitOnFormerMainThread) {
+TEST(CommandQueueTest, ProductionBudgetSubmitRejectsClosedQueueBeforeSubmitting) {
     CommandQueue q;
     q.drain();
     q.close();
     bool ran = false;
-    auto submission = q.submit_tracked_bounded([&ran] { ran = true; }, 1000);
-    EXPECT_FALSE(submission.timed_out);
-    EXPECT_FALSE(submission.cancelled);
+    const SubmitOutcome outcome = godot_autopilot::dispatch::submit_with_budget(
+        q, godot_autopilot::dispatch::make_submit_request("budget_closed", 1000),
+        [&ran] {
+          ran = true;
+          return value_result(1);
+        });
+    EXPECT_FALSE(outcome.ok);
+    EXPECT_FALSE(outcome.timed_out);
+    EXPECT_FALSE(outcome.cancelled);
     EXPECT_FALSE(ran);
-    EXPECT_THROW(submission.future.get(), CommandQueue::Rejected);
-    EXPECT_EQ(q.stats().rejected_closed, 1u);
+    ASSERT_NE(outcome.result.Find("error"), nullptr);
+    EXPECT_NE(outcome.result.Find("error")->GetString().find("closed"),
+              std::string::npos);
+    EXPECT_EQ(q.stats().rejected_closed, 0u);
 }
 
-TEST(CommandQueueTest, ClosedQueueRejectsZeroBudgetBoundedSubmit) {
-    CommandQueue q;
-    q.drain();
-    q.close();
-    bool ran = false;
-    auto submission = q.submit_tracked_bounded([&ran] { ran = true; }, 0);
-    EXPECT_FALSE(submission.timed_out);
-    EXPECT_FALSE(submission.cancelled);
-    EXPECT_FALSE(ran);
-    EXPECT_THROW(submission.future.get(), CommandQueue::Rejected);
-    EXPECT_EQ(q.stats().rejected_closed, 1u);
-}
-
-TEST(CommandQueueTest, MainThreadZeroBudgetBoundedSubmitRejectsWithoutRunning) {
+TEST(CommandQueueTest, ProductionBudgetSubmitRunsInlineOnOwnerThreadWithZeroBudget) {
     CommandQueue q;
     q.drain();
     bool ran = false;
     const uint64_t cancelled_before = q.stats().cancelled;
-    auto submission = q.submit_tracked_bounded([&ran] { ran = true; }, 0);
-    EXPECT_FALSE(submission.timed_out);
-    EXPECT_FALSE(submission.cancelled);
-    EXPECT_FALSE(ran);
+    const SubmitOutcome outcome = godot_autopilot::dispatch::submit_with_budget(
+        q, godot_autopilot::dispatch::make_submit_request("budget_owner_zero", 0),
+        [&ran] {
+          ran = true;
+          return value_result(3);
+        });
+    EXPECT_TRUE(outcome.ok);
+    EXPECT_FALSE(outcome.timed_out);
+    EXPECT_FALSE(outcome.cancelled);
+    EXPECT_TRUE(ran);
     EXPECT_EQ(q.stats().cancelled, cancelled_before);
-    EXPECT_THROW(submission.future.get(), CommandQueue::Rejected);
 }
 
-TEST(CommandQueueTest, MainThreadNegativeBudgetBoundedSubmitRejectsWithoutRunning) {
+TEST(CommandQueueTest, ProductionBudgetSubmitRunsInlineOnOwnerThreadWithNegativeBudget) {
     CommandQueue q;
     q.drain();
     bool ran = false;
-    auto submission = q.submit_tracked_bounded([&ran] { ran = true; }, -1);
-    EXPECT_FALSE(submission.timed_out);
-    EXPECT_FALSE(submission.cancelled);
-    EXPECT_FALSE(ran);
-    EXPECT_THROW(submission.future.get(), CommandQueue::Rejected);
+    const SubmitOutcome outcome = godot_autopilot::dispatch::submit_with_budget(
+        q, godot_autopilot::dispatch::make_submit_request("budget_owner_negative", -1),
+        [&ran] {
+          ran = true;
+          return value_result(4);
+        });
+    EXPECT_TRUE(outcome.ok);
+    EXPECT_FALSE(outcome.timed_out);
+    EXPECT_FALSE(outcome.cancelled);
+    EXPECT_TRUE(ran);
 }
 
-TEST(CommandQueueTest, FullQueueDoesNotChangeOwnerThreadBoundedRejection) {
+TEST(CommandQueueTest, FullQueueDoesNotBlockOwnerThreadBudgetSubmit) {
     CommandQueue q(1);
     q.drain();
     auto pending = q.submit([] { return 11; });
     bool ran = false;
     const uint64_t rejected_before = q.stats().rejected_full;
-    auto submission = q.submit_tracked_bounded([&ran] { ran = true; }, 1000);
-    EXPECT_FALSE(submission.timed_out);
-    EXPECT_FALSE(submission.cancelled);
-    EXPECT_FALSE(ran);
+    const SubmitOutcome outcome = godot_autopilot::dispatch::submit_with_budget(
+        q, godot_autopilot::dispatch::make_submit_request("budget_full_owner", 1000),
+        [&ran] {
+          ran = true;
+          return value_result(11);
+        });
+    EXPECT_TRUE(outcome.ok);
+    EXPECT_FALSE(outcome.timed_out);
+    EXPECT_FALSE(outcome.cancelled);
+    EXPECT_TRUE(ran);
     EXPECT_EQ(q.stats().rejected_full, rejected_before);
-    EXPECT_THROW(submission.future.get(), CommandQueue::Rejected);
     EXPECT_EQ(q.stats().pending, 1u);
     q.drain();
     EXPECT_EQ(pending.get(), 11);

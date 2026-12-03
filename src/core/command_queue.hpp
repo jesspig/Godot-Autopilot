@@ -146,8 +146,6 @@ class CommandQueue {
 
   static constexpr const char *kTaskCancelledMessage =
       "CommandQueue task cancelled before execution";
-  static constexpr const char *kBoundedSubmitMainThreadMessage =
-      "CommandQueue bounded submission cannot run on the main thread";
 
   explicit CommandQueue(size_t capacity = DEFAULT_CAPACITY) : capacity_(capacity) {
     if (capacity == 0) {
@@ -269,50 +267,6 @@ class CommandQueue {
     removed->reject(std::make_exception_ptr(std::runtime_error(
         kTaskCancelledMessage)));
     return true;
-  }
-
-  template <typename Fn>
-  auto submit_tracked_bounded(Fn &&fn, int64_t budget_ms)
-      -> TrackedSubmission<std::invoke_result_t<Fn>> {
-    using Result = std::invoke_result_t<Fn>;
-    TrackedSubmission<Result> out;
-    auto task = std::make_unique<Task<Fn>>(std::forward<Fn>(fn));
-    out.future = task->promise.get_future();
-    const auto start = std::chrono::steady_clock::now();
-    bool rejected_on_main_thread = false;
-    {
-      const auto lock_start = std::chrono::steady_clock::now();
-      std::lock_guard<std::mutex> lock(mutex_);
-      lock_wait_ns_.fetch_add(elapsed_ns(lock_start), std::memory_order_relaxed);
-      if (!closed_ && main_thread_id_ == std::this_thread::get_id()) {
-        rejected_on_main_thread = true;
-        task->reject(std::make_exception_ptr(
-            Rejected(kBoundedSubmitMainThreadMessage)));
-      }
-    }
-    if (rejected_on_main_thread) {
-      out.waited_ms = elapsed_ms_since(start);
-      return out;
-    }
-    if (!enqueue(std::move(task), &out.id)) {
-      out.waited_ms = elapsed_ms_since(start);
-      return out;
-    }
-    if (budget_ms <= 0) {
-      out.timed_out = true;
-      out.cancelled = cancel(out.id);
-      out.waited_ms = elapsed_ms_since(start);
-      return out;
-    }
-    if (out.future.wait_for(std::chrono::milliseconds(budget_ms)) ==
-        std::future_status::ready) {
-      out.waited_ms = elapsed_ms_since(start);
-      return out;
-    }
-    out.timed_out = true;
-    out.cancelled = cancel(out.id);
-    out.waited_ms = elapsed_ms_since(start);
-    return out;
   }
 
   bool drain() {
