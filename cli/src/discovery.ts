@@ -7,6 +7,7 @@ import { buildAuthFrame, isAuthResponse, type GcpAuthResponse } from "./ipc/clie
 import { fnv1a32 } from "./hash";
 import type { IpcEndpoint } from "./ipc/client";
 import { gdaRoot } from "./platform";
+import { PROTOCOL_VERSION } from "./protocol-version";
 export type { IpcEndpoint } from "./ipc/client";
 import { makeTraceparent } from "./trace";
 
@@ -71,10 +72,8 @@ export interface CatalogDocument {
   tools: NativeCatalogEntry[];
 }
 
-const GCP_VERSION = 1;
 const DEFAULT_NATIVE_TIMEOUT_MS = 30_000;
 const MAX_FRAME_BYTES = 4 * 1024 * 1024;
-const CATALOG_SCHEMA_VERSION = 1;
 
 let requestCounter = 0;
 
@@ -87,7 +86,7 @@ export function buildGcpRequest(
 ): GcpEnvelopeLike {
   requestCounter += 1;
   return {
-    v: GCP_VERSION,
+    v: PROTOCOL_VERSION,
     kind: "request",
     id: id ?? `gda-${process.pid}-${requestCounter}`,
     instance_id: instanceId,
@@ -464,7 +463,7 @@ export function computeCatalogHash(tools: NativeCatalogEntry[]): string {
 }
 
 export function makeCatalogDocument(tools: NativeCatalogEntry[]): CatalogDocument {
-  return { schema_version: CATALOG_SCHEMA_VERSION, hash: computeCatalogHash(tools), tools: [...tools] };
+  return { schema_version: PROTOCOL_VERSION, hash: computeCatalogHash(tools), tools: [...tools] };
 }
 
 export function readOfflineCatalog(): CatalogDocument {
@@ -485,14 +484,14 @@ export function readOfflineCatalog(): CatalogDocument {
     throw new CliError(ExitCode.Transport, `cannot parse the offline catalog at ${file}.`);
   }
   const doc = parsed as Partial<CatalogDocument>;
-  if (doc.schema_version !== CATALOG_SCHEMA_VERSION || !Array.isArray(doc.tools) || typeof doc.hash !== "string") {
+  if (doc.schema_version !== PROTOCOL_VERSION || !Array.isArray(doc.tools) || typeof doc.hash !== "string") {
     throw new CliError(ExitCode.Transport, `unsupported offline catalog schema at ${file}.`);
   }
   const tools = doc.tools.filter(isCatalogEntry);
   if (computeCatalogHash(tools) !== doc.hash) {
     throw new CliError(ExitCode.Transport, `offline catalog hash mismatch at ${file}; the file was modified or truncated.`);
   }
-  return { schema_version: CATALOG_SCHEMA_VERSION, hash: doc.hash, tools };
+  return { schema_version: PROTOCOL_VERSION, hash: doc.hash, tools };
 }
 
 export function hasOfflineCatalog(): boolean {
