@@ -8,8 +8,10 @@
 #include <atomic>
 #include <chrono>
 #include <future>
+#include <fstream>
 #include <memory>
 #include <mutex>
+#include <sstream>
 
 #include "core/command_queue.hpp"
 #include "core/export_guard.hpp"
@@ -62,7 +64,8 @@ struct NativeRegistrationFixture : ::testing::Test {
   godot_autopilot::Bm25Index index;
 
   void SetUp() override {
-    godot_autopilot::install_tool_handlers(queue, catalog, index, 9527);
+    const auto registry = godot_autopilot::install_tool_handlers(queue, 9527);
+    godot_autopilot::refresh_derived(registry, catalog, index);
     queue.drain();
     godot_autopilot::runtime_ops::set_editor_queue(&queue);
   }
@@ -322,8 +325,8 @@ TEST_F(NativeRegistrationFixture, CallHandlerOversizedArgsKeepsFixedError) {
 }
 
 TEST_F(NativeRegistrationFixture, ReinstallHandlersIsIdempotent) {
-  const auto registry = godot_autopilot::install_tool_handlers(
-      queue, catalog, index, 9527);
+  const auto registry = godot_autopilot::install_tool_handlers(queue, 9527);
+  godot_autopilot::refresh_derived(registry, catalog, index);
   ASSERT_NE(registry, nullptr);
   EXPECT_EQ(registry->meta_size(), kMetaToolCount);
   EXPECT_EQ(catalog.size(), catalog.get_all_tools().size());
@@ -341,7 +344,8 @@ TEST_F(NativeRegistrationFixture, TwoIndependentRegistrationsAreIsolated) {
   godot_autopilot::CommandQueue queue2;
   godot_autopilot::ToolCatalog catalog2;
   godot_autopilot::Bm25Index index2;
-  const auto registry2 = godot_autopilot::install_tool_handlers(queue2, catalog2, index2, 9528);
+  const auto registry2 = godot_autopilot::install_tool_handlers(queue2, 9528);
+  godot_autopilot::refresh_derived(registry2, catalog2, index2);
   ASSERT_NE(registry2, nullptr);
   EXPECT_EQ(registry2->meta_size(), kMetaToolCount);
   EXPECT_EQ(registry2->all_any().size(), catalog2.size());
@@ -356,8 +360,8 @@ TEST(RegisterAllSurfaceTest, FullSurfaceRegistersAllTools) {
   godot_autopilot::ToolCatalog full_catalog;
   godot_autopilot::Bm25Index full_index;
   const auto registry = godot_autopilot::install_tool_handlers(
-      full_queue, full_catalog, full_index, 9530,
-      godot_autopilot::ToolSurfaceMode::Full);
+      full_queue, 9530, godot_autopilot::ToolSurfaceMode::Full);
+  godot_autopilot::refresh_derived(registry, full_catalog, full_index);
   ASSERT_NE(registry, nullptr);
   EXPECT_EQ(full_catalog.size(), full_index.size());
   EXPECT_EQ(registry->all_any().size(), full_catalog.size());
@@ -371,9 +375,10 @@ TEST(RegisterAllSurfaceTest, FullSurfaceDynamicRefreshKeepsRegistryInSync) {
   godot_autopilot::CommandQueue full_queue;
   godot_autopilot::ToolCatalog full_catalog;
   godot_autopilot::Bm25Index full_index;
-  godot_autopilot::install_tool_handlers(
-      full_queue, full_catalog, full_index, 9531,
-      godot_autopilot::ToolSurfaceMode::Full);
+  const auto initial =
+      godot_autopilot::install_tool_handlers(full_queue, 9531,
+                                             godot_autopilot::ToolSurfaceMode::Full);
+  godot_autopilot::refresh_derived(initial, full_catalog, full_index);
   const size_t before = full_catalog.size();
   {
     std::lock_guard<std::mutex> lock(godot_autopilot::dynamic_specs::mutex());
@@ -386,6 +391,7 @@ TEST(RegisterAllSurfaceTest, FullSurfaceDynamicRefreshKeepsRegistryInSync) {
     godot_autopilot::dynamic_specs::store().push_back(std::move(spec));
   }
   godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), full_catalog, full_index);
   auto registry = godot_autopilot::get_active_registry();
   EXPECT_TRUE(full_catalog.get_tool("gda_test_dynamic_tool").has_value());
   EXPECT_NE(registry->find_any("gda_test_dynamic_tool"), nullptr);
@@ -394,6 +400,7 @@ TEST(RegisterAllSurfaceTest, FullSurfaceDynamicRefreshKeepsRegistryInSync) {
     godot_autopilot::dynamic_specs::store().clear();
   }
   godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), full_catalog, full_index);
   registry = godot_autopilot::get_active_registry();
   EXPECT_FALSE(full_catalog.get_tool("gda_test_dynamic_tool").has_value());
   EXPECT_EQ(registry->find_any("gda_test_dynamic_tool"), nullptr);
@@ -406,8 +413,8 @@ TEST(RegisterAllSurfaceTest, RetiredMetaToolNamesAreUnknown) {
   godot_autopilot::CommandQueue task_queue;
   godot_autopilot::ToolCatalog task_catalog;
   godot_autopilot::Bm25Index task_index;
-  const auto registry = godot_autopilot::install_tool_handlers(
-      task_queue, task_catalog, task_index, 9532);
+  const auto registry = godot_autopilot::install_tool_handlers(task_queue, 9532);
+  godot_autopilot::refresh_derived(registry, task_catalog, task_index);
   ASSERT_NE(registry, nullptr);
   godot_autopilot::runtime_ops::set_editor_queue(&task_queue);
   task_queue.drain();
@@ -686,4 +693,29 @@ TEST(RegisterAllSurfaceTest, ConcurrentInvocationSeesSingleConsistentSnapshot) {
   godot_autopilot::runtime_ops::set_editor_queue(nullptr);
   godot_autopilot::dispatch::clear_handlers();
   godot_autopilot::clear_active_registry();
+}
+
+TEST(RegisterAllSurfaceTest, LegacyMutableViewsStayRemoved) {
+  const char *const roots[] = {
+      "src/tools/base/register_all.cpp", "../src/tools/base/register_all.cpp",
+      "../../src/tools/base/register_all.cpp",
+      "../../../src/tools/base/register_all.cpp"};
+  std::string source;
+  for (const char *root : roots) {
+    std::ifstream stream(root);
+    if (!stream.good()) {
+      continue;
+    }
+    std::ostringstream buffer;
+    buffer << stream.rdbuf();
+    source = buffer.str();
+    break;
+  }
+  ASSERT_FALSE(source.empty());
+  EXPECT_EQ(source.find("g_legacy_catalog_view"), std::string::npos);
+  EXPECT_EQ(source.find("g_legacy_index_view"), std::string::npos);
+  EXPECT_EQ(source.find("g_port"), std::string::npos);
+  EXPECT_EQ(source.find("ToolCatalog &catalog, Bm25Index &index, int port"),
+            std::string::npos);
+  EXPECT_EQ(source.find("const_pointer_cast<ToolRegistry>"), std::string::npos);
 }

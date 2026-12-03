@@ -607,7 +607,15 @@ inline godot_autopilot::util::JsonValue SpecTool::execute(const godot_autopilot:
     return confirmation::risk_ack(spec_.name, spec_.side_effect, args);
   }
   godot_autopilot::util::JsonValue call_args = args;
-  if (call_args.IsObject() && call_args.Find("confirm") != nullptr) {
+  bool declares_confirm = false;
+  for (const ParamSpec &param : spec_.params) {
+    if (param.name == "confirm") {
+      declares_confirm = true;
+      break;
+    }
+  }
+  if (!declares_confirm && call_args.IsObject() &&
+      call_args.Find("confirm") != nullptr) {
     call_args.GetObject().erase("confirm");
   }
   const godot_autopilot::util::JsonValue validation =

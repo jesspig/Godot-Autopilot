@@ -15,6 +15,7 @@
 #include "core/protocol/gcp_envelope.hpp"
 #include "core/transport/ipc_framing.hpp"
 #include "core/transport/ipc_transport.hpp"
+#include "tools/base/job_wait.hpp"
 #include "support/gcp_dispatcher_fixture.hpp"
 #include "util/json_value.hpp"
 
@@ -296,6 +297,33 @@ TEST(GcpIpcContractTest, WrittenRequestIsNotRetriedAndMarksResultUnknown) {
   EXPECT_EQ(retry.state, control::DispatchState::duplicate_rejected);
   EXPECT_EQ(retry_response.error, gcp::ErrorCode::result_unknown);
   EXPECT_EQ(sink.call_count(), 1u);
+}
+
+TEST(GcpIpcContractTest, TaskCancelCancelsToolSideDeferredInSharedJobService) {
+  control::ControlService service;
+  control::GcpDispatcher dispatcher(service, "inst-1");
+  EXPECT_EQ(&service.jobs(), &godot_autopilot::job_wait::service());
+
+  const std::string task_id =
+      godot_autopilot::job_wait::start("game", 77, 1000, "eval");
+  ASSERT_FALSE(task_id.empty());
+  ASSERT_TRUE(godot_autopilot::job_wait::get(task_id).has_value());
+
+  const std::string cancel_text = control::fixture::make_request_json(
+      "task.cancel", "cancel-deferred", "inst-1",
+      {{"generation", "0"}, {"task_id", task_id}});
+  const control::DispatchResult result = dispatcher.handle_frame(11, cancel_text);
+  bool parsed = false;
+  const gcp::GcpEnvelope response =
+      control::fixture::parse_response(result.response_text, parsed);
+  ASSERT_TRUE(parsed);
+  EXPECT_EQ(response.status, gcp::Status::ok);
+
+  const std::optional<control::TaskRecord> record =
+      godot_autopilot::job_wait::get(task_id);
+  ASSERT_TRUE(record.has_value());
+  EXPECT_EQ(record->state, gcp::TaskState::cancelling);
+  EXPECT_TRUE(godot_autopilot::job_wait::release(task_id));
 }
 
 TEST(GcpIpcContractTest, EventOutboxFramesAreLengthPrefixedGcpEvents) {

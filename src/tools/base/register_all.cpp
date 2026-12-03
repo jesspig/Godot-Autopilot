@@ -240,10 +240,6 @@ static SurfacePtr g_surface = [] {
   surface->registry = std::make_shared<ToolRegistry>();
   return surface;
 }();
-static ToolCatalog *g_legacy_catalog_view = nullptr;
-static Bm25Index *g_legacy_index_view = nullptr;
-static int g_port = 0;
-
 SurfacePtr acquire_tool_surface() {
   return std::atomic_load_explicit(&g_surface, std::memory_order_acquire);
 }
@@ -486,22 +482,32 @@ static godot_autopilot::util::JsonValue meta_get_tool_detail_impl(
     return result;
 }
 
-static void publish_surface(const std::shared_ptr<ToolRegistry>& registry,
-                            ToolCatalog *catalog_view, Bm25Index *index_view) {
+struct DerivedSnapshot {
+    std::vector<ToolInfo> catalog_tools;
+    std::vector<Bm25Index::Entry> index_entries;
+    std::unordered_map<std::string, std::string> aliases;
+};
+
+static DerivedSnapshot build_derived_snapshot(
+    const std::shared_ptr<const ToolRegistry>& registry) {
+    DerivedSnapshot snapshot;
+    for (const auto& t : registry->all_any()) {
+        snapshot.catalog_tools.push_back(make_tool_info(*t));
+        snapshot.index_entries.push_back({t->meta().name, t->meta().description,
+                                          t->meta().category, t->meta().tags});
+    }
+    snapshot.aliases = registry->alias_map();
+    return snapshot;
+}
+
+static void publish_surface(const std::shared_ptr<const ToolRegistry>& registry,
+                            int port, const DerivedSnapshot &derived) {
     const auto derived_start = std::chrono::steady_clock::now();
     auto snapshot_catalog = std::make_shared<ToolCatalog>();
     auto snapshot_index = std::make_shared<Bm25Index>();
-    std::vector<ToolInfo> catalog_tools;
-    std::vector<Bm25Index::Entry> index_entries;
-    for (const auto& t : registry->all_any()) {
-        catalog_tools.push_back(make_tool_info(*t));
-        index_entries.push_back({t->meta().name, t->meta().description,
-                                 t->meta().category, t->meta().tags});
-    }
-    const auto aliases = registry->alias_map();
-    snapshot_catalog->replace_tools(catalog_tools);
-    snapshot_catalog->replace_aliases(aliases);
-    snapshot_index->replace_entries(index_entries);
+    snapshot_catalog->replace_tools(derived.catalog_tools);
+    snapshot_catalog->replace_aliases(derived.aliases);
+    snapshot_index->replace_entries(derived.index_entries);
 
     auto handlers = std::make_shared<dispatch::HandlerMap>();
     auto meta_handlers = std::make_shared<dispatch::HandlerMap>();
@@ -519,7 +525,7 @@ static void publish_surface(const std::shared_ptr<ToolRegistry>& registry,
     }
 
     auto gcp_catalog = std::make_shared<std::vector<gda::control::CatalogEntry>>();
-    for (const ToolInfo& info : catalog_tools) {
+    for (const ToolInfo& info : derived.catalog_tools) {
         gda::control::CatalogEntry entry;
         entry.name = info.name;
         entry.description = info.description;
@@ -531,7 +537,7 @@ static void publish_surface(const std::shared_ptr<ToolRegistry>& registry,
             effect = side_effect_of(*tool);
         }
         entry.high_risk = confirmation::required_for(effect);
-        for (const auto& alias : aliases) {
+        for (const auto& alias : derived.aliases) {
             if (alias.second == info.name) {
                 entry.aliases.push_back(alias.first);
             }
@@ -559,16 +565,8 @@ static void publish_surface(const std::shared_ptr<ToolRegistry>& registry,
     next->meta_handlers = std::move(meta_handlers);
     next->gcp_catalog = std::move(gcp_catalog);
     next->param_types = std::move(param_types);
-    next->port = g_port;
+    next->port = port;
     publish_tool_surface(std::move(next));
-
-    if (catalog_view != nullptr) {
-        catalog_view->replace_tools(catalog_tools);
-        catalog_view->replace_aliases(aliases);
-    }
-    if (index_view != nullptr) {
-        index_view->replace_entries(index_entries);
-    }
     const int64_t derived_duration_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - derived_start)
@@ -582,9 +580,14 @@ static void publish_surface(const std::shared_ptr<ToolRegistry>& registry,
              {"duration_ms", std::to_string(derived_duration_ms)}}));
 }
 
-void refresh_derived(const std::shared_ptr<ToolRegistry>& registry,
+void refresh_derived(const std::shared_ptr<const ToolRegistry>& registry,
                      ToolCatalog& catalog, Bm25Index& index) {
-    publish_surface(registry, &catalog, &index);
+    const DerivedSnapshot derived = build_derived_snapshot(registry);
+    const SurfacePtr current = acquire_tool_surface();
+    publish_surface(registry, current != nullptr ? current->port : 0, derived);
+    catalog.replace_tools(derived.catalog_tools);
+    catalog.replace_aliases(derived.aliases);
+    index.replace_entries(derived.index_entries);
 }
 
 static std::shared_ptr<ToolRegistry> build_registry(int port) {
@@ -895,9 +898,8 @@ void refresh_dynamic_tools() {
     if (!current || !current->registry) {
         return;
     }
-    g_port = current->port;
-    auto registry = build_registry(g_port);
-    publish_surface(registry, g_legacy_catalog_view, g_legacy_index_view);
+    auto registry = build_registry(current->port);
+    publish_surface(registry, current->port, build_derived_snapshot(registry));
     std::size_t dynamic_count = 0;
     {
         std::lock_guard<std::mutex> lock(dynamic_specs::mutex());
@@ -908,36 +910,13 @@ void refresh_dynamic_tools() {
         monitor::build_attrs({{"dynamic_tools", std::to_string(dynamic_count)}}));
 }
 
-std::shared_ptr<ToolRegistry> install_tool_handlers(CommandQueue &queue, ToolCatalog &catalog,
-                                         Bm25Index &index, int port,
-                                         ToolSurfaceMode surface) {
-    (void)queue;
-    (void)surface;
-    install_domain_hooks();
-    g_legacy_catalog_view = &catalog;
-    g_legacy_index_view = &index;
-    g_port = port;
-    auto registry = build_registry(port);
-    publish_surface(registry, &catalog, &index);
-    const auto count = catalog.size();
-    LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
-        std::to_string(count) + " tools registered via registry");
-    monitor::lifecycle(
-        "tools_registered",
-        monitor::build_attrs({{"count", std::to_string(count)}}));
-    return registry;
-}
-
 std::shared_ptr<ToolRegistry> install_tool_handlers(CommandQueue &queue, int port,
                                          ToolSurfaceMode surface) {
     (void)queue;
     (void)surface;
     install_domain_hooks();
-    g_legacy_catalog_view = nullptr;
-    g_legacy_index_view = nullptr;
-    g_port = port;
     auto registry = build_registry(port);
-    publish_surface(registry, nullptr, nullptr);
+    publish_surface(registry, port, build_derived_snapshot(registry));
     const auto count = registry->all_any().size();
     LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
         std::to_string(count) + " tools registered via registry");
@@ -947,19 +926,12 @@ std::shared_ptr<ToolRegistry> install_tool_handlers(CommandQueue &queue, int por
     return registry;
 }
 
-std::shared_ptr<ToolRegistry> get_active_registry() {
+std::shared_ptr<const ToolRegistry> get_active_registry() {
     const SurfacePtr surface = acquire_tool_surface();
-    if (!surface) {
-        return nullptr;
-    }
-    return std::const_pointer_cast<ToolRegistry>(surface->registry);
+    return surface != nullptr ? surface->registry : nullptr;
 }
 
-void clear_active_registry() {
-    g_legacy_catalog_view = nullptr;
-    g_legacy_index_view = nullptr;
-    clear_tool_surface();
-}
+void clear_active_registry() { clear_tool_surface(); }
 
 
 }

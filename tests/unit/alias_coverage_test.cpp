@@ -128,7 +128,8 @@ struct AliasCoverageTest : ::testing::Test {
   godot_autopilot::Bm25Index index;
 
   void SetUp() override {
-    godot_autopilot::install_tool_handlers(queue, catalog, index, 9541);
+    const auto registry = godot_autopilot::install_tool_handlers(queue, 9541);
+    godot_autopilot::refresh_derived(registry, catalog, index);
     queue.drain();
   }
 
@@ -165,7 +166,7 @@ TEST_F(AliasCoverageTest, CapabilityMatrixAliasRowsResolveWithoutConflicts) {
     }
   }
 
-  const std::shared_ptr<godot_autopilot::ToolRegistry> registry =
+  const std::shared_ptr<const godot_autopilot::ToolRegistry> registry =
       godot_autopilot::get_active_registry();
   ASSERT_NE(registry.get(), nullptr);
 
