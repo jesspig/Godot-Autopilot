@@ -24,7 +24,6 @@ type Context = typeof CTX_MAIN | typeof CTX_MANAGED | typeof CTX_FOREIGN;
 const THREAD_CONTEXT_RULES: ReadonlyArray<readonly [string, Context, string]> = [
   ["src/core/command_queue.hpp", CTX_FOREIGN, "队列任务体可在 transport 线程构造，只有 drain 后才在主线程执行。"],
   ["src/core/config.hpp", CTX_FOREIGN, "被 transport 线程的工具层直接包含。"],
-  ["src/core/error_watermark.hpp", CTX_FOREIGN, "错误水位由 transport 线程累计。"],
   ["src/core/observability/log_persist.cpp", CTX_FOREIGN, "transport 线程经 SpecTool::execute 入队日志与轨迹并镜像写盘。"],
   ["src/core/observability/log_persist.hpp", CTX_FOREIGN, "transport 线程经 SpecTool::execute 入队日志与轨迹并镜像写盘。"],
   ["src/core/observability/log_system.cpp", CTX_FOREIGN, "transport 线程直接写日志。"],
@@ -37,7 +36,6 @@ const THREAD_CONTEXT_RULES: ReadonlyArray<readonly [string, Context, string]> = 
   ["src/core/server_context.hpp", CTX_FOREIGN, "native control plane 绑定与端口解析发生在 transport 线程。"],
   ["src/core/observability/trace_recorder.cpp", CTX_FOREIGN, "transport 线程直接记录轨迹事件。"],
   ["src/core/observability/trace_recorder.hpp", CTX_FOREIGN, "transport 线程直接记录轨迹事件。"],
-  ["src/tools/base/authorization.hpp", CTX_FOREIGN, "能力判定由 transport 线程的元工具路径触发。"],
   ["src/tools/base/dispatch.cpp", CTX_FOREIGN, "工具分发在 transport 线程发起，只有提交到队列后才在主线程执行。"],
   ["src/tools/base/dispatch.hpp", CTX_FOREIGN, "工具分发在 transport 线程发起，只有提交到队列后才在主线程执行。"],
   ["src/tools/base/dynamic_spec_store.hpp", CTX_FOREIGN, "动态工具规格由 transport 线程读写。"],

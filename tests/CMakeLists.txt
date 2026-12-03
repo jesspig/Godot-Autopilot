@@ -268,7 +268,7 @@ add_test(NAME source_manifest_guard
 add_test(NAME source_manifest_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/source_manifest_guard.ts" --self-test)
 
-# ── ctest 注册: MCP 迁移基线守卫（默认统计，T-16 再启用 --strict） ──
+# ── ctest 注册: MCP/旧协议迁移守卫（strict 已启用，禁止回退） ──
 add_test(NAME no_mcp_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/no_mcp_guard.ts"
             --root "${CMAKE_SOURCE_DIR}" --strict)
@@ -323,6 +323,16 @@ add_test(NAME contract_fixture_guard
             --root "${CMAKE_SOURCE_DIR}")
 add_test(NAME contract_fixture_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/contract_fixture_guard.ts" --self-test)
+# ── ctest 注册: 跨语言契约守卫（C++ 错误码表 / CLI 退出码 / fixture 数字映射与协议版本）──
+add_test(NAME cross_language_contract_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/cross_language_contract_guard.ts"
+            --root "${CMAKE_SOURCE_DIR}")
+add_test(NAME cross_language_contract_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/cross_language_contract_guard.ts" --self-test)
+set_tests_properties(cross_language_contract_guard cross_language_contract_guard_self_test PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    TIMEOUT 60
+    LABELS "guard")
 add_test(NAME cli_contract_e2e
     COMMAND "${GDA_BUN_EXECUTABLE}" test cli/tests/contract-e2e.test.ts)
 set_tests_properties(contract_fixture_guard contract_fixture_guard_self_test cli_contract_e2e PROPERTIES
@@ -422,7 +432,7 @@ set_tests_properties(
 
 set_tests_properties(cli_contract cli_unit PROPERTIES LABELS "cli")
 # engine 层在盘点中显式可见：设置 GDA_GODOT_BIN 时注册真实 smoke；
-# 未提供时保留一条禁用条目，提示 77 个引擎用例需手动执行。
+# 未提供时保留一条禁用条目；steps 由 tests/engine/smoke.ts 动态注册，需手动执行。
 if(DEFINED ENV{GDA_GODOT_BIN})
     add_test(NAME engine_smoke
         COMMAND ${GDA_BUN_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/engine/smoke.ts
@@ -435,6 +445,6 @@ if(DEFINED ENV{GDA_GODOT_BIN})
     set_tests_properties(engine_smoke PROPERTIES LABELS "engine;integration" TIMEOUT 900)
 else()
     add_test(NAME engine_smoke_manual
-        COMMAND ${CMAKE_COMMAND} -E echo "[engine] skipped: set GDA_GODOT_BIN to run the real Godot smoke (77 manual cases)")
+        COMMAND ${CMAKE_COMMAND} -E echo "[engine] skipped: set GDA_GODOT_BIN to run the real Godot smoke (manual steps registered by tests/engine/smoke.ts)")
     set_tests_properties(engine_smoke_manual PROPERTIES LABELS "engine;integration" DISABLED TRUE)
 endif()
