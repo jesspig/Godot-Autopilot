@@ -172,7 +172,7 @@ jobs:
         run: cmake --preset debug
 
       - name: Build GCP contract tests
-        run: cmake --build --preset debug --target gda_gcp_contract_tests
+        run: cmake --build --preset debug --target gda_gcp_contract_tests gda_contract_server
 
       - name: GCP contract tests
         run: ctest --preset debug -L gcp_contract --output-on-failure
