@@ -18,16 +18,6 @@ InvocationResult FakeSink::dispatch(const InvocationRequest &request) {
   return result;
 }
 
-bool FakeWaiter::wait(const std::string &task_id, std::int64_t deadline_ms,
-                      InvocationResult &out) {
-  ++calls;
-  last_task_id = task_id;
-  if (!completed) {
-    return false;
-  }
-  out = result;
-  return true;
-}
 
 std::string traceparent(unsigned int seed) {
   static const char hex[] = "0123456789abcdef";
