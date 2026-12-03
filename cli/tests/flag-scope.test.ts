@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  buildManifest,
   COMMAND_SPECS,
   FLAG_MIGRATIONS,
   findSpec,
@@ -53,6 +54,20 @@ describe("Flag 作用域与已退役 flag 删除", () => {
         expect(REMOVED_FLAGS).not.toContain(flag.name);
       }
     }
+  });
+
+  test("--port 只保留迁移提示，不出现在帮助、flag 清单与 manifest", () => {
+    expect(rootHelpText()).not.toContain("--port");
+    expect(globalFlags().some((flag) => flag.name === "--port")).toBe(false);
+    for (const entry of COMMAND_SPECS) {
+      expect(entry.flags.some((flag) => flag.name === "--port")).toBe(false);
+    }
+    const manifest = buildManifest();
+    for (const entry of manifest.commands) {
+      for (const flag of entry.flags) expect(flag.name).not.toBe("--port");
+    }
+    expect(manifest.flag_migrations.some((migration) => migration.from === "--port")).toBe(true);
+    expect(catchUsage(() => parseGlobalOptions(["--port", "9527", "ping"])).message).toContain("--port 不再支持");
   });
 
   test("--json 归一为 --format json 兼容 alias", () => {
