@@ -1,0 +1,3 @@
+export const PROTOCOL_VERSION = 1;
+
+export const ENVELOPE_SCHEMA_VERSION = PROTOCOL_VERSION;
