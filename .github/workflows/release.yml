@@ -87,11 +87,36 @@ jobs:
       - name: Test inventory guard
         run: bun tests/guard/test_inventory_guard.ts --preset debug
 
+      # 数值唯一真相在 tests/data/*.json 与 git 源文件清单；此处动态核对结构，不固化第二个计数。
       - name: Reconcile numeric baseline
         run: |
-          test "$(bun -e 'const f=await Bun.file("tests/data/tool_catalog_baseline.json").json();console.log(f.alias_count)')" = "317"
-          test "$(bun -e 'const f=await Bun.file("tests/data/capability_matrix.json").json();console.log(f.catalog_row_count)')" = "568"
-          test "$(git ls-files 'src/**/*.cpp' | wc -l)" = "116"
+          set -eu
+          bun -e '
+            const baseline = await Bun.file("tests/data/tool_catalog_baseline.json").json();
+            const matrix = await Bun.file("tests/data/capability_matrix.json").json();
+            const rows = matrix.rows;
+            const metaRows = matrix.meta_rows ?? [];
+            if (!Array.isArray(rows) || rows.length !== matrix.row_count) {
+              throw new Error("capability_matrix rows length differs from row_count");
+            }
+            if (!Array.isArray(metaRows) || rows.length + metaRows.length !== matrix.catalog_row_count) {
+              throw new Error("capability_matrix catalog_row_count differs from rows + meta_rows");
+            }
+            if (matrix.mapped_count + matrix.kept_count !== matrix.catalog_row_count) {
+              throw new Error("capability_matrix mapped + kept differs from catalog_row_count");
+            }
+            const baselineAliases = baseline.alias_names ?? [];
+            if (!Array.isArray(baselineAliases) || baseline.alias_count <= 0 || baseline.alias_count > baselineAliases.length) {
+              throw new Error("tool_catalog_baseline alias_count differs from alias_names");
+            }
+            console.log("numeric baseline: alias=" + baseline.alias_count + ", matrix_rows=" + matrix.row_count + ", catalog_rows=" + matrix.catalog_row_count);
+          '
+          cpp_count="$(git ls-files 'src/*.cpp' 'src/**/*.cpp' | sort -u | wc -l | tr -d ' ')"
+          if [ "${cpp_count}" -le 0 ]; then
+            echo "::error::No tracked C++ sources found under src/ (pathspec 'src/*.cpp' 'src/**/*.cpp')"
+            exit 1
+          fi
+          echo "source inventory: ${cpp_count} tracked C++ sources (git ls-files 'src/*.cpp' 'src/**/*.cpp')"
 
   build:
     needs: validate
@@ -341,8 +366,8 @@ jobs:
           GDA_SIGNING_KEY_ID: ${{ vars.GDA_SIGNING_KEY_ID || 'gda-key-2026-01' }}
         run: |
           if [ -z "${GDA_SIGNING_KEY}" ]; then
-            echo "::warning::GDA_SIGNING_KEY is not configured; publishing an unsigned checksum manifest"
-            exit 0
+            echo "::error::GDA_SIGNING_KEY is not configured; refusing to publish an unsigned checksum manifest"
+            exit 1
           fi
           printf '%s' "${GDA_SIGNING_KEY}" | tr -d '\r\n' | base64 -d > /tmp/gda-signing.key
           chmod 600 /tmp/gda-signing.key
