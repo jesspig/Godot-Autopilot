@@ -24,7 +24,7 @@ gda shell --protocol ndjson --confirm --timeout <sec>
 empty argv are rejected, and every request needs `--confirm`.
 
 Global options may appear before the command: target flags such as `--id`,
-`--project`, `--port` and `--socket`; output flags `--format json`, `--json`,
+`--project` and `--socket`; output flags `--format json`, `--json`,
 `--pretty` and `--raw`; and `--timeout`. Short JSON goes in `--args`, while long
 or shell-quoted JSON goes in `--args-file`. A single `-` reads arguments from
 stdin. The two argument flags are mutually exclusive.
