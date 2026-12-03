@@ -66,7 +66,7 @@ describe("Flag 作用域与已退役 flag 删除", () => {
     for (const entry of manifest.commands) {
       for (const flag of entry.flags) expect(flag.name).not.toBe("--port");
     }
-    expect(manifest.flag_migrations.some((migration) => migration.from === "--port")).toBe(true);
+    expect(manifest.flag_migrations.some((migration) => migration.from === "--port")).toBe(false);
     expect(catchUsage(() => parseGlobalOptions(["--port", "9527", "ping"])).message).toContain("--port 不再支持");
   });
 

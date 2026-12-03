@@ -1383,7 +1383,6 @@ export const EXIT_CODE_HELP: ReadonlyArray<readonly [number, string]> = [
   [2, "transport or environment failure"],
   [3, "usage error"],
   [4, "confirmation required"],
-  [5, "user declined confirmation"],
   [130, "interrupted"],
 ];
 
@@ -1880,7 +1879,7 @@ export function buildManifest(): CommandManifest {
         invoke: `gda ${spec.path.replace(".", " ")}`,
       })),
     aliases: [...COMMAND_ALIASES.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([from, to]) => ({ from, to })),
-    flag_migrations: FLAG_MIGRATIONS,
+    flag_migrations: FLAG_MIGRATIONS.filter((migration) => migration.from !== "--port"),
     exit_codes: EXIT_CODE_HELP.map(([code, meaning]) => ({ code, meaning })),
   };
 }
