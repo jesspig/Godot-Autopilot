@@ -1,7 +1,7 @@
 ---
 type: 模块文档
 title: CLI 载体（gda）
-description: Bun + TypeScript 源码直跑的 CLI-only 本机控制载体：分发、命令参考、五级寻址链、登记表与集中根位置、本机通道、生命周期与重启、握手与已知限制
+description: Bun + TypeScript 源码直跑的 CLI-only 本机控制载体：分发、命令参考、四级寻址链、登记表与集中根位置、GCP 原生 IPC 通道、生命周期与重启、鉴权帧与已知限制
 tags:
   - 模块
   - CLI
@@ -9,7 +9,7 @@ tags:
   - TypeScript
   - CLI-only
   - IPC
-timestamp: "2026-11-30T18:18:34+08:00"
+timestamp: "2026-12-03T12:00:00+08:00"
 resource:
   - cli/
   - package.json
@@ -18,7 +18,7 @@ resource:
 
 # CLI 载体（`cli/`，命令 `gda`）
 
-> 审计日期：2026-11-23（batch 单操作失败不中断整批、注册表读改写单锁原子、stop 端点存活二次确认、IPC 已发出不回退重发、安装校验后登记 manifest 与失败回滚；命令与测试数值以命令参考表与 [tests.md](../tests.md) 为准）
+> 审计日期：2026-12-03（GCP 原生 IPC 鉴权帧与 9 个现役方法、四级寻址链与退役 `--port`、CLI 自有 `cli-instances.json`、插件 per-instance 登记；命令与测试数值以命令参考表与 [tests.md](../tests.md) 为准）
 
 ## 定位与分发
 
@@ -63,7 +63,7 @@ resource:
 | `describe <tool>` | `tool.describe` | Show one tool's schema and side effects |
 | `call <tool>` | `tool.call` | Call a tool |
 | `batch --args-file <path>` | CLI 原生入口（`COMMANDS.batch`；不在 manifest 112 条内） | Run multiple tool calls over one native IPC session（`-` 读 stdin）；单条失败只记入该条结果，不中断整批 |
-| `list` | `editor.list` | List running Godot instances（`--probe-port` 追加指定端口探测） |
+| `list` | `editor.list` | List running Godot instances（`--socket` 直连指定端点） |
 | `docs sync` | `docs.sync` | Export engine docs into the local cache（always） |
 | `docs status` | `docs.status` | Show the resolved engine, project pin, and cache state |
 | `docs search <query>` | `docs.search` | Search classes, members, and global utilities |
@@ -75,7 +75,7 @@ resource:
 | `tools list` | `tool.list` | List canonical tools from a live instance（`--category`/`--tag`） |
 | `projects` | `project.list` | List known Godot projects（offline） |
 | `start` | `editor.start` | Start a Godot editor |
-| `stop` | `editor.stop` | Stop a Godot editor（`<id>` / `--id` / `--port` / `--project`） |
+| `stop` | `editor.stop` | Stop a Godot editor（`<id>` / `--id` / `--project`） |
 | `restart` | `editor.restart` | Restart a Godot editor with the same port and settings |
 | `logs` | `logs.show` | Show an instance log |
 | `cache list` | `cache.list` | List cache manifests |
@@ -126,7 +126,7 @@ resource:
 
 | 选项 | 类型 | 适用 | 说明 |
 |---|---|---|---|
-| `--port <text>` | 字符串 | 连接命令 | Target connection port（never a listen port），1–65535；`start` 不接受 |
+| `--socket <path>` | 字符串 | 连接命令 | 直连插件 IPC socket；优先级高于登记发现 |
 | `--id <text>` | 字符串 | 连接命令/stop/restart | Target instance id from the registry |
 | `--project <text>` | 字符串 | 连接命令/start/stop/restart | Project directory |
 | `--socket <path>` | 字符串 | 连接命令 | Connect through the plugin's local IPC socket |
@@ -158,8 +158,8 @@ resource:
 | `--force-install` | 布尔 | install/update | Overwrite existing managed files |
 | `--all-projects` | 布尔 | list/editor.list | Include projects with no running instance |
 | `--all-buckets` | 布尔 | docs clear | Remove every docs cache bucket |
-| `--probe-level <level>` | 字符串 | start | Liveness level `light`（默认，TCP）/ `strict`（HTTP 探活） |
-| `--probe-port <port>` | 字符串 | list | Probe a specific port（不扫描） |
+| `--probe-level <level>` | 字符串 | start | Liveness level `light`（默认，端点可达）/ `strict`（加身份确认） |
+
 | `--report-file <path>` | 字符串 | debug.report | Write a debug report |
 | `--skill-file <rel>` | 字符串 | skills.show | Read an auxiliary skill file |
 | `--input-file <path>` | 字符串 | monitor.report | Read offline monitor JSONL |
@@ -179,9 +179,9 @@ resource:
 | `--confirm` | 布尔 | tool.call / 高风险命令 | Approve the shown tool/target/risk/argument summary |
 | `--help` / `--version` | 布尔 | — | Show this help / Show the version |
 
-`--quiet`、旧 `--force`、`--all`、`--file`、`--probe`、`--input`、`--transport`、`--no-fallback` 均不在 `gda --help` 中；legacy 名按 manifest `flag_migrations` 迁移到上表的新名（`--force` → `--force-stop`/`--force-clear`/`--force-install`，`--all` → `--all-projects`/`--all-buckets`，`--file` → `--report-file`/`--skill-file`/`--input-file`，`--probe` → `--probe-level`/`--probe-port`，`--input` → `--confirm`）。传入已迁移的旧名报用法错误（退出码 3）。
+`--port`、`--quiet`、旧 `--force`、`--all`、`--file`、`--probe`、`--input`、`--transport`、`--no-fallback` 均不在 `gda --help` 中；其中 `--port` 已退役而非迁移，出现即报用法错误，其余 legacy 名按 manifest `flag_migrations` 迁移到新名。
 
-选项支持 `--opt=value` 与 `--opt value` 两种形式；`--` 之后全为位置参数。`--id`/`--port`/`--project` 互斥（同时指定报 `use only one of --id/--port/--project`）。
+选项支持 `--opt=value` 与 `--opt value` 两种形式；`--` 之后全为位置参数。`--id`/`--project` 互斥；`--port` 已退役，传入报用法错误。
 ### 退出码（[`src/errors.ts`](../../../cli/src/errors.ts)）
 
 与 `gda --help`、`cli/src/errors.ts` 的 `ExitCode` 及 manifest 的 `exit_codes` 一致，共七态；`可重试` 列只给出通用策略，业务载荷的 `retryable` 字段优先。
@@ -190,7 +190,7 @@ resource:
 |---|---|---|---|
 | 0 | `Success` | success | 否（已成功） |
 | 1 | `ToolFailure` | tool or business failure（业务载荷含 `error`，读载荷不读传输层） | 条件重试：仅当载荷带 `retryable=true`；否则先读状态确认副作用是否落地 |
-| 2 | `Transport` | transport or environment failure（连接拒绝、超时、HTTP 非 2xx、引擎缺失、文档导出失败） | 是（传输侧可重试；但 IPC 请求已写出时结果未知，**不得重发**） |
+| 2 | `Transport` | transport or environment failure（连接拒绝、超时、IPC 帧错误、引擎缺失、文档导出失败） | 是（传输侧可重试；但 IPC 请求已写出时结果未知，**不得重发**） |
 | 3 | `Usage` | usage error（未知命令、缺参、非法选项） | 否（须修正用法） |
 | 4 | `ConfirmationRequired` | confirmation required (nothing was sent) | 否（须显式加 `--confirm` 后重新调用） |
 | 5 | `UserDeclined` | user declined confirmation | 否（用户已拒绝，操作未执行） |
@@ -208,8 +208,8 @@ resource:
 - 离线族（无运行实例也可用）：`gda skills list` 与 `gda skills show <name> [--skill-file <rel>]` 列出/打印 1 张入口技能卡与 23 篇 references；`gda projects` 按 `<集中根>/projects/*` 聚合工程（名/路径/hash/实例数/最后活动/存活）。
 - 工具发现（live）：`gda tools list`（注册路径 `tool.list`，`--category`/`--tag`/`--tags`）输出 `{tools, total}`；`gda search [query]`（`tool.search`）无 query 输出 `{categories}`、有 query 输出 `{results}`（服务端默认 20 条）。统一调用入口为 `gda call <tool>`（`tool.call`，支持 `--args`/`--args-file`/`--confirm`）；`gda tool describe <tool>` 查详情。没有 `--refresh`，旧一级 `prompts`/`resources`/`tasks` 与 `tool batch` 已下线。
 - 资产安装、更新与缓存：`gda install skills [--offline] [--path <dir>] [--prune]` 安装 1 张入口卡 + 23 篇 references；`gda install plugin [--with-csharp-runtime]` 把插件装进工程；`gda update <cli|skills|plugin|all> [--check] [--force-install]`（`update.check` 为独立子命令）；`gda cache list|info|clear`（`clear` 需 `--force-clear`，`--artifact` 过滤 cli/plugin/skills；`cli` 资产按当前平台键筛选）。归档解压后做 zip-slip 防护：逐项以 realpath 校验是否越界，越界即报传输错误。
-- `gda list`（`editor.list`）支持 `--all-projects`（含未运行工程）、`--projects`（按工程聚合）、`--stale`（仅非存活）、`--probe-port <port>`（探测指定端口，不扫描）；条目 `live` 保留布尔并新增 `liveDetail {pid, endpoint}` 两级。
-- IPC 通道（2026-11-13 T-03）：`--socket <path>` 或实例索引的 `endpoints.ipc` 使 `gda call` 直连插件本机通道；帧为 4 字节大端长度前缀 + JSON（单帧 4 MiB），首帧 `initialize` 必须在 `params._meta.gda_token` 带令牌；Windows 走 loopback TCP，POSIX 走 AF_UNIX。连接失败仅在请求尚未写出时回退端口通道。**请求一旦写出即不因丢响应而重发**：超时或连接中断时若请求已发出，按传输错误退出码 2 并提示「the execution result is unknown and the call was not retried」，避免重复副作用；IPC 返回令牌错误（code -32001/-32002）时不回退到无鉴权的 HTTP。实现见 [`src/ipc/client.ts`](../../../cli/src/ipc/client.ts) 与 [`src/rpc/client.ts`](../../../cli/src/rpc/client.ts)。
+- `gda list`（`editor.list`）支持 `--all-projects`（含未运行工程）、`--projects`（按工程聚合）、`--stale`（仅非存活）；`--socket <path>` 可直连指定端点（不扫描端口）；条目 `live` 保留布尔并新增 `liveDetail {pid, endpoint}` 两级。
+- IPC 通道：`--socket <path>` 或 per-instance 登记的 `endpoints.ipc` 使 `gda call` 直连插件原生通道；帧为 4 字节大端长度前缀 + JSON（单帧 4 MiB），首帧发 `{v:1,kind:"auth",id,params:{gda_token}}` 并回 `auth_response`；工具调用走 `call.start` / `call.get`。Windows 走 loopback TCP，POSIX 走 AF_UNIX。请求一旦写出即不重发，鉴权失败不回退（见 [端口与实例登记](ports.md)）。
 
 ## 离线引擎文档（`gda docs`）
 
@@ -227,38 +227,33 @@ resource:
 
 ## 寻址链（[`src/target.ts`](../../../cli/src/target.ts)）
 
-`--id`/`--port`/`--project` 互斥（同时指定报 `use only one of --id/--port/--project`）。解析为**五级优先链**，每一级记录来源（`source`）与链位（`chain`）：
+目标选择支持 `--id` / `--socket` / `--project` / cwd，解析为**四级优先链**，每一级记录来源（`source`）与链位（`chain`）：
 
 | 优先级 | 链位 `chain` | 来源 | `source` | 行为 |
 |---|---|---|---|---|
-| 1 | `port` | `--port` | `cli` | 直接端口（1–65535，非法报用法错误） |
-| 2 | `id` | `--id` | `id` | CLI 本地注册表按实例 ID 查找，**须进程存活**，否则报 `unknown instance` |
-| 3 | `env` | `GODOT_AUTOPILOT_PORT` 环境变量 | `env` | 环境变量端口 |
-| 4 | `plugin-index` | 插件全局实例索引 | `project` / `cwd` | 读 `<集中根>/instances.json`，按工程路径匹配（**不要求进程存活**） |
-| 5 | `cli-registry` | CLI 本地注册表 | `project` / `cwd` | 按工程路径（`--project` 或当前工作目录）找**存活**实例 |
+| 1 | `id` | `--id` | `id` | CLI 本地注册表按实例 ID 查找，须进程存活 |
+| 2 | `socket` | `--socket` | `cli` | 显式 IPC socket 路径，直连插件端点 |
+| 3 | `plugin-index` | `--project` / cwd | `project` / `cwd` | `readPluginInstanceIndex` 遍历 `<gda_home>/projects/*/instances/*.json`，按 `project_path` 匹配 |
+| 4 | `cli-registry` | `--project` / cwd | `project` / `cwd` | CLI 本地 `cli-instances.json` 按工程路径找存活实例 |
 
-无显式选项时的环境链为 **env → 插件全局索引 → CLI 本地注册表**；均未命中时报 `no running Godot Autopilot instance for <path>`，不再有默认端口回退。
+`--port` 与 `GODOT_AUTOPILOT_PORT` 均已退役：出现即报用法错误（`RETIRED_FLAGS` / `rejectPortSelector` / `rejectLegacyTransportEnv`）。无显式选项时的环境链为 plugin-index → cli-registry；均未命中时报 `no running Godot Autopilot instance for <path>`。连接失败时错误信息携带命中的来源与链位，便于回溯。
 
-**错误回溯**：连接失败时错误信息携带命中的端口、`source` 与 `chain`，便于判断是哪一级解析出的目标。
-
-**存活校验两级**（[`src/probe.ts`](../../../cli/src/probe.ts)）：轻量（默认）只做 TCP 连接探测（800ms 超时），能连上即视为存活；严格级在轻量之上再对端点 URL 发一次 HTTP GET，能应答才算存活，可识别「端口被非 HTTP 服务占用」的假阳性。
-
+**存活校验两级**（[`src/probe.ts`](../../../cli/src/probe.ts)）：轻量只做端点可达探测；严格级在轻量之上加一次身份确认，可识别端点被其它服务占用的假阳性，但不校验协议内容——协议身份由 IPC 鉴权帧确认。
 ## 集中根与两套注册表
 
 **集中根解析**（[`src/platform.ts`](../../../cli/src/platform.ts) `gdaHome()` / `gdaRoot()`）：`GODOT_AUTOPILOT_HOME` 显式覆写 > `os.homedir()`，其下固定目录名 `.godot-autopilot`（`GDA_HOME_DIR_NAME`），CLI 侧只有这两级。插件侧为四级（另含平台环境变量与派生兜底，候选必须是已存在目录），差异见 [端口与实例登记](ports.md)「已知限制」。
 
 | 注册表 | 位置 | 记录者 | 用途 |
 |---|---|---|---|
-| CLI 本地注册表 | `<集中根>/cli/instances.json`（state dir 可由 `GODOT_AUTOPILOT_CLI_HOME` 覆写） | `gda start` | CLI 自己拉起的编辑器实例 |
-| 插件全局实例索引 | `<集中根>/instances.json` | 插件（编辑器进程内） | 所有在跑的插件实例，含端口、进程号与 IPC 端点 |
+| CLI 本地注册表 | `<集中根>/cli/cli-instances.json`（`CLI_REGISTRY_FILE`，state dir 可由 `GODOT_AUTOPILOT_CLI_HOME` 覆写） | `gda start` | CLI 自己拉起的编辑器实例 |
+| 插件 per-instance 登记 | `<gda_home>/projects/<项目>/instances/*.json` | 插件 `InstanceRegistry::write` | 所有在跑的插件实例，含 IPC 端点与令牌 |
 
-插件全局索引是 CLI 发现插件实例的权威来源；不保存 REST 令牌（REST 面已于 0.3.2 移除），实例鉴权走 IPC 端点自带的 `gda_token`。
-
+CLI 从插件侧发现的权威来源是 per-instance 文件（`readPluginInstanceIndex`），不再读全局汇总索引。插件实例的鉴权走 `endpoints.ipc.token`，CLI 在首帧 `{v:1,kind:"auth",id,params:{gda_token}}` 中提交。
 ## 登记表（[`src/registry.ts`](../../../cli/src/registry.ts)）
 
 **state dir 解析**：`GODOT_AUTOPILOT_CLI_HOME` 显式覆写 > `<集中根>/cli/`（即 `gdaRoot()` 下固定目录名 `cli`）。无法确定时报错并提示设 `GODOT_AUTOPILOT_CLI_HOME`。
 
-**`instances.json` schema**：
+**`cli-instances.json` schema**：
 
 ```json
 {
@@ -282,7 +277,7 @@ resource:
 
 - 锁文件 `instances.lock`，`wx` 排他创建；50ms 重试间隔、2000ms 总超时。
 - 死锁窃取：mtime 超 10s 且锁内 pid 不存活时删除锁继续。
-- 原子写：tmp 文件（`instances.json.<pid>.tmp`）+ `rename`。
+- 原子写：tmp 文件（`cli-instances.json.<pid>.tmp`）+ `rename`。
 - 读改写原子化（`withRegistryLock`）：`start` 登记、`stop` 移除等改动把「加载 → 修改 → 原子写」纳入同一把锁内执行，避免并发实例登记互相覆盖。
 - 加载时过滤死 pid 条目（`isAlive` 探测），有清理则写回。`isAlive` 在 Windows 上解析 `tasklist /FI "PID eq N" /NH /FO CSV` 输出的 pid 字段，**与系统语言无关**；POSIX 走 `process.kill(pid, 0)`。
 
@@ -290,60 +285,56 @@ resource:
 
 ### start（[`src/commands/start.ts`](../../../cli/src/commands/start.ts) + [`src/process.ts`](../../../cli/src/process.ts)）
 
-1. **同工程活跃实例预检**（[`src/preflight.ts`](../../../cli/src/preflight.ts)）：**启动编辑器之前**判断工程是否已有活跃实例，命中即**拒绝启动**（退出码 2），消息给出已有实例端口与进程号，suggestion 给出 `gda stop --project <工程>`、`--port <端口>` 或 `GODOT_AUTOPILOT_ALLOW_MULTI_INSTANCE=1` 三条路径。
-   - **活跃判定**（任一命中）：① CLI 本地注册表按工程路径找**进程存活**条目（`findLiveByProject`）；② 插件全局索引（`<集中根>/instances.json`）中**工程路径相同**且**进程存活**的记录，再用两级存活校验确认端口在应答（`--probe-level` 级别，默认轻量 TCP，严格级加 HTTP GET）。陈旧登记不触发拒绝。
-   - **显式 `--port` 按用户意图处理**：用户要另起实例，故**不拒绝**，改为在 stderr 提示冲突（已有实例的端口与进程号 +「同一个工程开第二个编辑器可能静默崩溃」）；端口相同则点明已被占用。
+1. **同工程活跃实例预检**（[\`src/preflight.ts\`](../../../cli/src/preflight.ts)）：**启动编辑器之前**判断工程是否已有活跃实例，命中即**拒绝启动**（退出码 2），消息给出已有实例 pid 与端点，suggestion 给出 \`gda stop --project <工程>\` 或豁免开关。
+   - **活跃判定**（任一命中）：① CLI 本地 \`cli-instances.json\` 按工程路径找进程存活条目（\`findLiveByProject\`）；② 插件 per-instance 登记中工程路径相同且进程存活的记录，再按端点可达性确认。
+   - **显式 \`--socket\` / \`--id\`**：指向另一个实例的端点时不拒绝，改为在 stderr 提示冲突（已有实例 pid 与端点）。
    - **豁免开关**：`GODOT_AUTOPILOT_ALLOW_MULTI_INSTANCE`（与插件侧同名同语义，空串与 `0`/`false`/`off`/`no` 视为关闭）开启时跳过拒绝并改为告警。
    - 提示只含端口与进程号，**不含令牌等敏感信息**。
 2. **Godot 可执行文件链**：`--godot` > PATH 搜索（Windows: `godot.exe`/`godot4.exe`；其他: `godot`/`godot4`）。**不读 `GODOT_PATH`，也不读 `<project>/.env`**——前者历史上仅服务 L2 引擎测试（2026-11 删除），生产环境无需嗅探；未指定且 PATH 未命中即报错并提示 `--godot`。
-3. **端口**：由插件在启动时分配并持久化（首次在 20000–29999 随机，重启复用；显式 `GODOT_AUTOPILOT_PORT` 可覆盖）；`gda start` 不再选择或注入端口，传 `--port` 会报用法错误，就绪后从插件实例索引读取实际端口。
+3. **端点**：由插件在启动时建立 GCP 原生 IPC（Windows loopback TCP 端口由 OS 分配，POSIX 用 AF_UNIX）；`gda start` 不选择或注入端口，`--port` 与 `GODOT_AUTOPILOT_PORT` 均报用法错误，就绪后从 per-instance 登记读取端点。
 4. **导入预步**：默认执行 `--headless --import --path`（120s 超时，失败非致命仅告警）；`--no-import` 跳过。
-5. **启动与脱父**：直连 `spawn` 拉起编辑器（stdin 忽略、stdout/stderr 重定向日志，注入 `GODOT_AUTOPILOT_PORT`）。Windows 置 `detached: true` 脱离父进程与控制台（避免 Bun 直系子进程随 CLI 退出被作业对象连带杀掉），再 `unref()`；**pid 由 `spawn` 直接返回**，不做端口反查。非 Windows 不设 `detached`。引擎不可执行时抛 `failed to launch the editor executable: ENOENT: …`，suggestion 为 `check the --godot path points at a runnable Godot binary`；此时编辑器未启动，不进回滚，pending 日志直接删除。
-6. **就绪探测**：TCP + `gda ping`（`direct: true`，500ms 间隔，默认 60s，`--wait` 覆盖，0=不等待）；提前退出或超时均报传输错误并附日志路径。**失败回滚**（`rollbackFailedStart`）：终止编辑器并删除 pending 日志，不写登记表；终止三态均带 pid——`the editor process (pid N) was terminated` / `the editor process (pid N) had already exited` / `the editor process (pid N) could not be terminated, stop it manually: taskkill /F /T /PID N`（POSIX 为 `kill -9 N`）；日志处置附消息尾（`its pending log was removed` / `its pending log could not be removed (…)`）。
-7. **登记**：就绪后经 `withRegistryLock` 原子写入 registry（id = `p<pid>`），日志从 `.pending-<port>-<ts>.log` 重命名为 `<id>.log`。
+5. **启动与脱父**：直连 `spawn` 拉起编辑器（stdin 忽略、stdout/stderr 重定向日志，注入插件启动环境）。Windows 置 `detached: true` 脱离父进程与控制台（避免 Bun 直系子进程随 CLI 退出被作业对象连带杀掉），再 `unref()`；**pid 由 `spawn` 直接返回**，不做端口反查。非 Windows 不设 `detached`。引擎不可执行时抛 `failed to launch the editor executable: ENOENT: …`，suggestion 为 `check the --godot path points at a runnable Godot binary`；此时编辑器未启动，不进回滚，pending 日志直接删除。
+6. **就绪探测**：原生 `hello` + `gda ping`（`direct: true`，500ms 间隔，默认 60s，`--wait` 覆盖，0=不等待）；提前退出或超时均报传输错误并附日志路径。**失败回滚**（`rollbackFailedStart`）：终止编辑器并删除 pending 日志，不写登记表；终止三态均带 pid——`the editor process (pid N) was terminated` / `the editor process (pid N) had already exited` / `the editor process (pid N) could not be terminated, stop it manually: taskkill /F /T /PID N`（POSIX 为 `kill -9 N`）；日志处置附消息尾（`its pending log was removed` / `its pending log could not be removed (…)`）。
+7. **登记**：就绪后经 `withRegistryLock` 原子写入 CLI 自有 registry（id = `p<pid>`），日志从 `.pending-<ts>.log` 重命名为 `<id>.log`。
 8. **`--play`**：就绪后调 `play_editor_current_scene`（非致命，失败仅告警）。
 
 ### stop（[`src/commands/stop.ts`](../../../cli/src/commands/stop.ts)）
 
 - **停止方法按窗口状态选择**（`stopMethod(force, headless)`）：显式 `--force-stop` **或目标实例 `headless: true`** 时强制停止，否则优雅停止。无窗口实例收不到不带 `/F` 的 `taskkill` 关闭请求，故必须直接强制；此时输出的 `method: "force"` 是**预期值**，不是优雅停止超时后的降级。
-- **停止前端点存活二次确认**：以实例登记端口（优先 `instancePort`）取 `cachedEndpointAlive` 的 TTL 探测结果；端点端口存在且探测为不存活（身份不符）时，仍按 pid 停止但向 stderr 告警 `endpoint on port <port> did not confirm identity; falling back to pid-based stop`。无缓存或已过期（返回 `null`）时静默按 pid 停止。
+- **停止前端点存活二次确认**：以实例登记的 IPC 端点取 `cachedEndpointAlive` 的 TTL 探测结果；端点存在且探测为不存活（身份不符）时，仍按 pid 停止但向 stderr 告警 `IPC endpoint did not confirm identity; falling back to pid-based stop`。无缓存或已过期（返回 `null`）时静默按 pid 停止。
 - **有窗口实例默认优雅**（Windows `taskkill /PID`，其他 `SIGTERM`，默认等 10s，`--wait` 覆盖）；**失败只报告**：超时未退出输出 `ok: false` + hint（`the process is still running; retry with --force`；CLI 接收的 flag 实际为 `--force-stop`），退出码 2 并**保留登记**，不会静默升级为强制停止。
 - **`--force-stop` 强杀**：Windows `taskkill /F /T /PID`，其他 `SIGKILL`；仍存活报 `the process survived a force stop`。停止成功后经 `withRegistryLock` 从 registry 移除条目。
 - **失败诊断识别任务存储中毒（11-18 新增）**：优雅停止失败时经 `collectTaskStorePoisoning`（[`src/commands/stop-diagnosis.ts`](../../../cli/src/commands/stop-diagnosis.ts)）读该工程最新 `gda-*.log` 尾部 64 KiB，命中签名 `task store: failed to persist` 即在 hint 输出中毒诊断（SDK FileTaskStore compaction bug on Windows，非瞬时磁盘错误）+ `retry with --force (this discards unsaved scene edits)` 风险提示；未命中保持原 hint。退出码不变，仅增诊断文本。
 
 ### restart（[`src/commands/restart.ts`](../../../cli/src/commands/restart.ts)）
 
-- **定位规则与 `stop` 一致**：位置参数 `<id>`，或 `--id` / `--port` / `--project` 三选一（同时给出报用法错误）。只作用于 **CLI 本地注册表**的实例（`source="cli"`）；插件索引中不由 CLI 拉起的编辑器（`source="plugin"`）只用于展示与寻址，不能 `stop`/`restart`。
-- **流程**：定位条目 → 进程存活时按 `stop` 规则停止（**无窗口或显式 `--force-stop` 强制**；有窗口优雅：Windows `taskkill /PID`、其他 `SIGTERM`）→ 等待 `--wait` 秒（默认 10 秒）→ 从注册表移除旧条目 → 以**原工程、原 headless、原 godot 路径**调用 `start`（不显式传端口，端口由插件分配；`--wait` 在此阶段生效，默认 60 秒就绪超时；`--no-import` / `--play` / `--probe-level` 随本次调用传入）→ 输出 `{ok: true, restarted: true, previous: {id, pid, port}, ...新实例视图}`。
-- **端口可能变化**：实例端口由插件持有，重启不保证复用原端口；新端口与原端口不同时，回包额外附 `note: restarted on port <新端口>; the instance port is owned by the plugin, so it may differ from the previous port <原端口>`。
+- **定位规则与 `stop` 一致**：位置参数 `<id>`，或 `--id` / `--project` 二选一（同时给出报用法错误）。只作用于 **CLI 本地注册表**的实例（`source="cli"`）；插件索引中不由 CLI 拉起的编辑器（`source="plugin"`）只用于展示与寻址，不能 `stop`/`restart`。
+- **流程**：定位条目 → 进程存活时按 `stop` 规则停止（**无窗口或显式 `--force-stop` 强制**；有窗口优雅：Windows `taskkill /PID`、其他 `SIGTERM`）→ 等待 `--wait` 秒（默认 10 秒）→ 从注册表移除旧条目 → 以**原工程、原 headless、原 godot 路径**调用 `start`（端点由插件重新建立；`--wait` 在此阶段生效，默认 60 秒就绪超时；`--no-import` / `--play` / `--probe-level` 随本次调用传入）→ 输出 `{ok: true, restarted: true, previous: {id, pid, port}, ...新实例视图}`。
+- **端点可能变化**：IPC 端点由插件持有，重启不保证复用原端点；回包给出新实例的端点信息。
 - **失败语义**：优雅停止等待超时仍未退出 → **不启动替代实例**，退出码 2，建议改用 `--force-stop` 或手工停止，并保留登记（同一工程同时开两个编辑器可能静默崩溃，见 [端口与实例登记](ports.md)「同一工程的多实例：默认拒绝」）。suggestion 同样经 `gracefulRestartSuggestion(poisoned)` 识别任务存储中毒签名并附 `--force-stop` 风险提示（11-18 新增，诊断源与 stop 相同）。启动阶段失败时，错误消息追加「原实例已被停止」。
-- 目标实例本就已退出时，跳过停止与等待，直接按登记的工程 / headless / godot 路径重新拉起（端口仍由插件分配）。
+- 目标实例本就已退出时，跳过停止与等待，直接按登记的工程 / headless / godot 路径重新拉起（端点仍由插件建立）。
 
 ### logs / list
 
 - `logs <id>`：读 state dir `logs/<id>.log`，输出末尾 `--tail` 行（默认 50）。
 - `list`：输出**合并后的实例数组**，每项 `{id, source, project, port, pid, headless, startedAt, live}`（`source=probe` 时 `pid` 为空）——
   1. **CLI 本地注册表**条目（`source="cli"`）原样输出，`live` 由 `isAlive(pid)` 实时判定；
-  2. **插件全局实例索引**（`<集中根>/instances.json`）中 `pid`/`port` 非空、进程存活且未被 CLI 条目按 `pid`/`port` 占用的记录（`source="plugin"`，`id=instance_id`，`project=projectPath`，`startedAt` 由 epoch ms 转 ISO，`live=true`），按 `startedAt` 倒序；
-  3. `--probe-port <port>` 指定的端口经轻量 TCP 探针可达时追加 `{id: "probe:<port>", source: "probe", project: "", pid: null, live: true}`；只探测该端口，**不做端口扫描**。
-- 空列表时：带 `--probe-port` 输出「probed port 无存活实例」提示；未带时输出「没有 CLI 启动或插件索引的实例，可加 `--probe-port <port>` 探测特定端口（不扫描）」，均以退出码 0 结束。
+  2. **插件 per-instance 登记**（`<gda_home>/projects/*/instances/*.json`）中进程存活且未被 CLI 条目占用的记录（`source="plugin"`，`id=instance_id`，`project=project_path`，`startedAt` 由 epoch ms 转 ISO，`live=true`），按 `startedAt` 倒序；
+  3. 显式 `--socket <path>` 可达时追加对应端点条目；只探测该 socket，**不做端口扫描**。
+- 空列表时输出「没有 CLI 启动或插件登记的实例，可用 `--socket <path>` 直连」，以退出码 0 结束。
 
-## 控制面（已移除）
+## CLI 控制面
 
-0.3.2 起移除 `gda serve`、`gda api`、`gda endpoints` 与插件 REST `/api`、API token。CLI 现在只通过本机通道连接插件；历史控制面口径仅保留在 [changelog](../changelog/2026-10-23-log.md)。
+CLI 不提供本地代理端口与 REST 面；历史控制面口径只保留在 [changelog](../changelog/2026-10-23-log.md)。当前所有命令都通过 GCP 原生 IPC 连接插件。
+## 本机连接协议（[`src/ipc/client.ts`](../../../cli/src/ipc/client.ts) + [`src/rpc/client.ts`](../../../cli/src/rpc/client.ts)）
 
-## 本机连接协议（[`src/rpc/client.ts`](../../../cli/src/rpc/client.ts)）
+**鉴权帧**：连接建立后 CLI 先发 `{v:1,kind:"auth",id,params:{gda_token}}`，插件回 `auth_response`；令牌取自 per-instance 登记的 `endpoints.ipc.token`，显式 `--socket` 时也可由 `GODOT_AUTOPILOT_IPC_TOKEN` 提供。Windows 走 loopback TCP，POSIX 走 AF_UNIX，帧为 4 字节大端长度 + UTF-8 JSON（单帧 4 MiB）。
 
-**标准握手**：`initialize`（protocolVersion `2025-11-25`，clientInfo `gda-cli`）→ `notifications/initialized` → 工具调用。首次调用遇 400 + `-32600`（未初始化）时自动补握手并重试一次；握手状态按目标键控，切换目标各自握手。
+**现役方法**：`hello`、`capabilities.get`、`catalog.list`、`catalog.search`、`catalog.describe`、`call.start`、`call.get`、`events.subscribe`、`events.resume`。请求体为 `{v:1,kind:"request",id,instance_id,method,params:[{key,value,typed_value?}],trace,deadline_ms}`。
 
-**协议版本对齐（2026-10-19）**：声明版本取 SDK 旧世代当前版本 `kLegacyProtocolVersion = "2025-11-25"`——GDA 未配置 `ServerOptions::protocol_version`，客户端声明受支持的旧版时服务端原样尊重（封顶 `2025-11-25`；modern `2026-07-28` 仅 `server/discover` 路径可达）。握手成功后从 initialize 响应 `result.protocolVersion` 学习协商版本，同一目标的后续 POST 携带协议版本头；学习值为 modern 或不在已知五版本表（2024-11-05 / 2025-03-26 / 2025-06-18 / 2025-11-25 / 2026-07-28）内时不发头——modern 头会触发 stateless 传输 hold-open 长连接，与单响应客户端不兼容；握手失败不留下学习值。
+**工具调用**：`catalog.list` / `catalog.search` / `catalog.describe` 做发现，`call.start` 提交工具名、参数与 `confirm`，`call.get` 按 `task_id` 取回结果；`events.subscribe` / `events.resume` 承载事件流。没有握手方法或通知方法，也没有 SSE / HTTP 响应解析通道。
 
-**直连工具集**（`META_DIRECT_TOOLS`）：探活、搜索、类别、详情、批量与脚本执行走原生 CLI 命令；其余工具经统一调用命令执行。
-
-**响应解析**：SSE（`text/event-stream`，`data:` 帧拼接）与纯 JSON 双通道。
-
-**SDK 0.3.7 握手升级（历史问题）**：依赖 SDK 0.3.7 起要求完整握手，旧懒握手只发 `notifications/initialized` 被拒 `-32600`；CLI 改为标准 `initialize`（`840e648`）。`cli/tests/contract.test.ts` 的 mock 服务器模拟该语义（initialize 返回 200 SSE、notifications/initialized 返回 202、未初始化 tools/call 被拒 400 + `-32600`）。
-
+**不重发契约**：请求一旦写出，超时或断连不重发，按传输错误退出码 2 并提示结果未知；鉴权失败也不回退到无鉴权通道。
 ## 与技能书阶梯的关系
 
 三级调用阶梯（[`godot-autopilot/SKILL.md`](../../../skills/godot-autopilot/SKILL.md)）：
@@ -366,14 +357,14 @@ resource:
 
 | 层 | 位置 | 规模 | 说明 |
 |---|---|---|---|
-| TS 单测 | [`cli/tests/`](../../../cli/tests/) | 47 文件；源码 `test()`/`it()` 静态声明 417 项（含 `describe.skip`/`skipIf` 块级跳过；2026-11-23 按源码统计，本轮未运行测试，实测 pass/skip 见 [tests.md](../tests.md)） | `bun test cli/tests` |
+| TS 单测 | [`cli/tests/`](../../../cli/tests/) | 69 个 `*.test.ts` 文件、源码 `test()`/`it()` 静态声明 611 项（本轮只读静态复算，未运行测试；实测 pass/skip 以 [tests.md](../tests.md) 为准） | `bun test cli/tests` |
 | ctest `cli_unit` | [`tests/CMakeLists.txt`](../../../tests/CMakeLists.txt) | 直接执行 `bun test cli/tests` | Bun 缺失即 configure 失败，无 SKIP 降级 |
 | ctest `cli_contract` | [`cli/tests/contract.test.ts`](../../../cli/tests/contract.test.ts) | CLI 载体 mock conformance | bun 驱动 gda CLI；Bun 缺失即 configure 失败，无 SKIP 降级 |
 | ctest `version_sync_guard` | [`tests/guard/version_sync_guard.ts`](../../../tests/guard/version_sync_guard.ts) | 全部版本钉与 `VERSION` 同值 | 扫描 `skills/` 全部文本文件 + 根 `README*.md` 的每一处版本钉，另含 `VERSION` 与 `CLI_VERSION` 两个值源 |
 
 ## 相关页面
 
-- [端口与实例登记](ports.md) — 端口模型、实例登记结构与五级发现链
+- [端口与实例登记](ports.md) — 原生端点、per-instance 登记与四级发现链
 - [支撑模块](support.md) — 编辑器 UI、技能书与参考文件（1 张入口卡 + 23 篇）
 - [安全边界与并发契约](../security_contract.md) — CLI 安全包络（§3.4）
 - [测试体系](../tests.md) — ctest 注册点与 TS 单测计数
