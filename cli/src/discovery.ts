@@ -595,10 +595,13 @@ function callOutcome(response: GcpEnvelopeLike, requestId: string): NativeCallOu
   const record: Record<string, unknown> = raw !== null && typeof raw === "object" && !Array.isArray(raw)
     ? raw as Record<string, unknown>
     : {};
+  const payload = record.payload !== undefined
+    ? record.payload
+    : record.result !== undefined ? record.result : raw ?? null;
   return {
-    ok: status === "ok",
+    ok: status === "ok" || (status === "pending" && payload !== null && payload !== undefined),
     status,
-    payload: record.payload !== undefined ? record.payload : raw ?? null,
+    payload,
     task_id: typeof record.task_id === "string" ? record.task_id : "",
     request_id: typeof record.request_id === "string" ? record.request_id : requestId,
     artifact_id: typeof record.artifact_id === "string" ? record.artifact_id : "",
