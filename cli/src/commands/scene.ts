@@ -4,7 +4,7 @@ import type { GlobalOptions } from "../args";
 import type { RiskLevel } from "../command-spec";
 import { nativeToolInvoke, type NativeCallOutcome } from "../discovery";
 import { CliError, ConfirmationRequiredError, ExitCode } from "../errors";
-import { promptConfirmation, type ConfirmationSummary } from "../output";
+import { requireConfirmation, type ConfirmationSummary } from "../output";
 import { findById, findLiveByProject } from "../registry";
 import { resolveNativeTarget } from "../target";
 import { writeJson } from "./json-output";
@@ -156,7 +156,7 @@ export async function invokeDomainCommand(
       risk: spec.risk,
       args: { ...args },
     };
-    await promptConfirmation(summary, opts);
+    requireConfirmation(summary, opts);
     args.confirm = true;
   }
   const outcome = await nativeToolInvoke(target.ipcEndpoint, instanceId, tool, args, {

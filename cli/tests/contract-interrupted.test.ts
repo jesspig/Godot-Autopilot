@@ -78,7 +78,7 @@ describe("中断契约一致性：flag 迁移", () => {
 describe("中断契约一致性：风险判定", () => {
   test("真实工具名得到高风险，服务端 side_effect 可覆盖", () => {
     expect(toolRisk("code_execute")).toBe("high");
-    expect(toolRisk("batch_execute")).toBe("high");
+    expect(toolRisk("editor_scene_control")).toBe("high");
     expect(toolRisk("delete_scene_node")).toBe("high");
     expect(toolRisk("os_process")).toBe("high");
     expect(toolRisk("ping")).toBe("none");

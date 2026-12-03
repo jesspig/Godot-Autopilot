@@ -37,7 +37,6 @@ export function batchExitCode(
     ExitCode.Usage,
     ExitCode.Transport,
     ExitCode.Interrupted,
-    ExitCode.UserDeclined,
     ExitCode.ConfirmationRequired,
   ];
   for (const code of priority) {

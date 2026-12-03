@@ -75,7 +75,6 @@ describe("CLI envelope 契约", () => {
       [ExitCode.Transport, "TRANSPORT_FAILURE"],
       [ExitCode.Usage, "USAGE_ERROR"],
       [ExitCode.ConfirmationRequired, "CONFIRMATION_REQUIRED"],
-      [ExitCode.UserDeclined, "USER_DECLINED"],
       [ExitCode.Interrupted, "INTERRUPTED"],
     ];
     for (const [code, expected] of cases) {
