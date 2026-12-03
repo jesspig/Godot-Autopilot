@@ -19,7 +19,6 @@ const GLOBAL_FLAG_TYPES: Record<string, FlagType> = {
   "--raw": "boolean",
   "--confirm": "boolean",
   "--timeout": "string",
-  "--port": "string",
   "--id": "string",
   "--socket": "string",
   "--project": "string",
@@ -37,7 +36,6 @@ const REPEATABLE_FLAGS: ReadonlySet<string> = new Set(["--tag", "--include"]);
 const RETIRED_FLAGS: ReadonlySet<string> = new Set(["--port"]);
 
 const LEGACY_GLOBAL_FLAG_TYPES: Readonly<Record<string, FlagType>> = {
-  "--port": "string",
   "--id": "string",
   "--project": "string",
   "--timeout": "string",
@@ -270,7 +268,6 @@ function targetFlags(): CommandFlag[] {
   return [
     stringFlag("--id", "Target instance id"),
     stringFlag("--socket", "Target native IPC socket"),
-    stringFlag("--port", "Target connection port"),
     stringFlag("--project", "Target project directory"),
   ];
 }
@@ -366,7 +363,6 @@ export const COMMAND_SPECS: ReadonlyArray<CommandSpec> = [
     positional: [positional("id", "Instance id", false)],
     flags: [
       stringFlag("--id", "Target instance id"),
-      stringFlag("--port", "Target connection port"),
       stringFlag("--project", "Target project directory"),
       boolFlag("--force-stop", "Force-stop the process", ["--wait"]),
       boolFlag("--force-any", "Confirm stopping without verifiable identity"),
@@ -622,7 +618,6 @@ export const COMMAND_SPECS: ReadonlyArray<CommandSpec> = [
     flags: [
       numberFlag("--tail", "Number of trailing lines"),
       stringFlag("--id", "Target instance id"),
-      stringFlag("--port", "Target connection port"),
       stringFlag("--project", "Target project directory"),
     ],
   }),

@@ -42,9 +42,10 @@ describe("全局选项只由 command-spec 解析", () => {
     expect(error.message).toContain("renamed");
   });
 
-  test("公开帮助由 spec 生成且不含 --quiet", () => {
+  test("公开帮助由 spec 生成且不含 --quiet 与 --port", () => {
     const help = rootHelpText();
     expect(help).not.toContain("--quiet");
+    expect(help).not.toContain("--port");
     expect(help).toContain("--format <json>");
   });
 

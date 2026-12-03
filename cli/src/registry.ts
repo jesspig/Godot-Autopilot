@@ -29,7 +29,6 @@ const LOCK_RETRY_TOTAL_MS = 2000;
 const LOCK_STALE_MS = 10000;
 const CLI_STATE_DIR_NAME = "cli";
 const CLI_REGISTRY_FILE = "cli-instances.json";
-const LEGACY_CLI_REGISTRY_FILE = "instances.json";
 
 export function stateDir(): string {
   const override = process.env.GODOT_AUTOPILOT_CLI_HOME;
@@ -43,24 +42,6 @@ export function stateDir(): string {
 
 function registryPath(): string {
   return joinPath(stateDir(), CLI_REGISTRY_FILE);
-}
-
-function legacyRegistryPath(): string {
-  return joinPath(stateDir(), LEGACY_CLI_REGISTRY_FILE);
-}
-
-function readRegistryText(p: string): string {
-  try {
-    return fs.readFileSync(p, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      if (p === registryPath()) {
-        return readRegistryText(legacyRegistryPath());
-      }
-      throw error;
-    }
-    throw error;
-  }
 }
 
 function lockPath(): string {
@@ -115,7 +96,7 @@ export function loadRegistry(): RegistryData {
     const p = registryPath();
     let raw: string;
     try {
-      raw = readRegistryText(p);
+      raw = fs.readFileSync(p, "utf8");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
         return { version: 1, instances: [] };
@@ -162,7 +143,7 @@ function loadRegistryDataUnlocked(): RegistryData {
   const p = registryPath();
   let raw: string;
   try {
-    raw = readRegistryText(p);
+    raw = fs.readFileSync(p, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       return { version: 1, instances: [] };

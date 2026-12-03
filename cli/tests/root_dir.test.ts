@@ -111,9 +111,11 @@ describe("注册表", () => {
       godot: "godot",
       log: path.join(tmp, "legacy.log"),
     };
-    fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({ version: 1, instances: [legacy] }, null, 2));
+    fs.writeFileSync(path.join(dir, "cli-instances.json"), JSON.stringify({ version: 1, instances: [legacy] }, null, 2));
+    fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({ version: 1, instances: [{ ...legacy, id: "legacy-ignored", port: 9541 }] }, null, 2));
     const loaded = loadRegistry();
     expect(loaded.instances).toHaveLength(1);
+    expect(loaded.instances[0].id).toBe("p2");
     expect(loaded.instances[0].projectPath).toBe(tmp);
     expect(loaded.instances[0].instancePort).toBe(9531);
     expect(loaded.instances[0].apiAvailable).toBe(false);

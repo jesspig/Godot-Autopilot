@@ -11,11 +11,12 @@ import { run as runPing } from "../src/commands/ping";
 import { run as runSearch } from "../src/commands/search";
 import { run as runTools } from "../src/commands/tools";
 import { CliError, ExitCode } from "../src/errors";
-import { pluginIndexPath, readPluginInstanceIndex } from "../src/instances";
+import { readPluginInstanceIndex } from "../src/instances";
+import { gdaRoot } from "../src/platform";
 import { parseSocketPathIdentity } from "../src/probe";
 import { AmbiguousTargetError, resolveNativeTarget, type TargetContext } from "../src/target";
 import type { NativeRequest, NativeSend } from "./support/native-ipc";
-import { authOk, authReject, authToken, contentResult, isAuthFrame, rpcError, rpcResult, sendHandshake, startNativeServer } from "./support/native-ipc";
+import { authOk, authReject, authToken, contentResult, gcpResultResponse, isAuthFrame, rpcError, rpcResult, sendHandshake, startNativeServer } from "./support/native-ipc";
 
 interface RecordingServer {
   port: number;
@@ -48,30 +49,50 @@ async function startAuthServer(token: string): Promise<AuthServer> {
       authOk(message, send);
       return;
     }
-    send(contentResult(message.id, { ok: true }));
+    const method = String(message.method ?? "");
+    if (method.startsWith("catalog.")) {
+      const business = method === "catalog.describe"
+        ? { name: "ping", description: "", category: "", schema: {} }
+        : [];
+      send(gcpResultResponse(message.id, business));
+      return;
+    }
+    if (method === "hello") {
+      send(gcpResultResponse(message.id, { instance_id: "gda-t3", capabilities: {} }));
+      return;
+    }
+    send(gcpResultResponse(message.id, { payload: { ok: true } }));
   });
   return { port: server.port, requests: server.requests, tokens, close: server.close };
 }
 
+function instanceDir(): string {
+  return path.join(gdaRoot(), "projects", "fixture", "instances");
+}
+
 function writeIndex(project: string, legacyPort: number, ipc: Record<string, unknown>): void {
-  const file = pluginIndexPath();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify([{
+  const dir = instanceDir();
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "gda-t3.json"), JSON.stringify({
     instance_id: "gda-t3",
     port: legacyPort,
     pid: process.pid,
     project_path: project,
     endpoints: { ipc },
     started_at: Date.now(),
-    version: "0.3.5",
-    port_source: "persisted",
-  }]), "utf8");
+    version: "0.3.7-dev",
+  }), "utf8");
 }
 
 function writeRecords(records: Array<Record<string, unknown>>): void {
-  const file = pluginIndexPath();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(records), "utf8");
+  const dir = instanceDir();
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  for (const record of records) {
+    const id = String(record.instance_id ?? "fixture");
+    fs.writeFileSync(path.join(dir, id + ".json"), JSON.stringify(record), "utf8");
+  }
 }
 
 function captureRun(fn: () => Promise<number>): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -104,11 +125,20 @@ function captureRun(fn: () => Promise<number>): Promise<{ code: number; stdout: 
 }
 
 function toolCalls(server: RecordingServer): NativeRequest[] {
-  return server.requests.filter((request) => request.method === "tools/call");
+  return server.requests.filter((request) => request.method === "call.start");
 }
 
 function callParams(request: NativeRequest): Record<string, unknown> {
-  return request.params ?? {};
+  const params = request.params;
+  if (Array.isArray(params)) {
+    const result: Record<string, unknown> = {};
+    for (const entry of params as Array<{ key?: unknown; value?: unknown; typed_value?: unknown }>) {
+      if (typeof entry.key !== "string") continue;
+      result[entry.key] = entry.typed_value !== undefined ? entry.typed_value : entry.value;
+    }
+    return result;
+  }
+  return params !== null && typeof params === "object" ? params as Record<string, unknown> : {};
 }
 
 let tmp: string;
@@ -154,7 +184,7 @@ describe("顶层命令 IPC 端点透传", () => {
       expect(JSON.parse(result.stdout).data).toEqual({ ok: true });
       expect(registered.tokens).toEqual(["registered-token"]);
       expect(toolCalls(registered).map(callParams)).toEqual([
-        { name: "ping", arguments: {} },
+        { tool: "ping" },
       ]);
       expect(legacy.requests).toHaveLength(0);
     } finally {
@@ -177,9 +207,8 @@ describe("顶层命令 IPC 端点透传", () => {
       const result = await captureRun(() => runTools(["list"], { project, timeoutText: "5" }));
       expect(result.code).toBe(ExitCode.Success);
       expect(registered.tokens).toEqual(["registered-token"]);
-      expect(toolCalls(registered).map(callParams)).toEqual([
-        { name: "search_tools", arguments: { limit: 0 } },
-      ]);
+      expect(toolCalls(registered)).toEqual([]);
+      expect(registered.requests.map((request) => request.method)).toContain("catalog.list");
       expect(legacy.requests).toHaveLength(0);
     } finally {
       await legacy.close();
@@ -187,11 +216,43 @@ describe("顶层命令 IPC 端点透传", () => {
     }
   });
 
-  const cases: Array<{ name: string; run(opts: GlobalOptions): Promise<number>; tool: string; args: Record<string, unknown> }> = [
-    { name: "categories", run: (opts) => runCategories([], opts), tool: "list_categories", args: {} },
-    { name: "search categories", run: (opts) => runSearch([], opts), tool: "list_categories", args: {} },
-    { name: "search tools", run: (opts) => runSearch(["needle"], opts), tool: "search_tools", args: { query: "needle" } },
-    { name: "describe", run: (opts) => runDescribe(["ping"], opts), tool: "get_tool_detail", args: { name: "ping" } },
+  test("旧全局 instances.json 不被读取，ping 只连到每实例登记端点", async () => {
+    const stale = await startRecordingServer({ route: "stale" });
+    const registered = await startAuthServer("registered-token");
+    try {
+      const legacyRoot = path.join(gdaRoot(), "instances.json");
+      fs.mkdirSync(path.dirname(legacyRoot), { recursive: true });
+      fs.writeFileSync(legacyRoot, JSON.stringify([{
+        instance_id: "gda-legacy",
+        port: stale.port,
+        pid: process.pid,
+        project_path: path.join(tmp, "proj"),
+        endpoints: { ipc: { kind: "tcp", host: "127.0.0.1", port: stale.port, token: "stale" } },
+        started_at: Date.now(),
+        version: "0.3.5",
+      }]), "utf8");
+      const project = path.join(tmp, "proj");
+      writeIndex(project, stale.port, {
+        kind: "tcp",
+        host: "127.0.0.1",
+        port: registered.port,
+        token: "registered-token",
+      });
+      const result = await captureRun(() => runPing([], { project, timeoutText: "5" }));
+      expect(result.code).toBe(ExitCode.Success);
+      expect(registered.tokens).toEqual(["registered-token"]);
+      expect(stale.requests).toHaveLength(0);
+    } finally {
+      await stale.close();
+      await registered.close();
+    }
+  });
+
+  const cases: Array<{ name: string; run(opts: GlobalOptions): Promise<number>; method: string; params: Record<string, unknown> }> = [
+    { name: "categories", run: (opts) => runCategories([], opts), method: "catalog.list", params: {} },
+    { name: "search categories", run: (opts) => runSearch([], opts), method: "catalog.list", params: {} },
+    { name: "search tools", run: (opts) => runSearch(["needle"], opts), method: "catalog.search", params: { query: "needle" } },
+    { name: "describe", run: (opts) => runDescribe(["ping"], opts), method: "catalog.describe", params: { name: "ping" } },
   ];
 
   for (const item of cases) {
@@ -209,9 +270,13 @@ describe("顶层命令 IPC 端点透传", () => {
         const result = await captureRun(() => item.run({ project, timeoutText: "5" }));
         expect(result.code).toBe(ExitCode.Success);
         expect(registered.tokens).toEqual(["registered-token"]);
-        expect(toolCalls(registered).map(callParams)).toEqual([
-          { name: item.tool, arguments: item.args },
-        ]);
+        expect(toolCalls(registered)).toEqual([]);
+        const matched = registered.requests.filter((request) => request.method === item.method);
+        expect(matched).toHaveLength(1);
+        const encoded = callParams(matched[0] as NativeRequest);
+        for (const [key, value] of Object.entries(item.params)) {
+          expect(String(encoded[key])).toBe(String(value));
+        }
         expect(legacy.requests).toHaveLength(0);
       } finally {
         await legacy.close();

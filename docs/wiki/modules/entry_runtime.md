@@ -6,13 +6,11 @@ tags:
   - 模块
   - 入口
   - 运行时桥接
-timestamp: "2026-11-23T17:28:29+08:00"
+timestamp: "2026-12-03T12:00:00+08:00"
 resource:
   - src/main.cpp
   - src/runtime/
 ---
-
-> **0.3.2**：编辑器级只注册 `GdaLogDock`；`McpConfigDock` 已删除。启动不再签发 API token、不再启动 REST `ApiServer`、不再写旧版 REST 端点字段。
 
 # 模块：入口与运行时桥接（entry_runtime）
 
@@ -52,7 +50,7 @@ resource:
 `GDCLASS(GodotAutopilotPlugin, godot::EditorPlugin)`，`_bind_methods()` 为空。成员：
 
 - 静态 `CommandQueue s_queue`，经 `queue()` 静态访问器暴露；`_process` 中 `s_queue.drain()` 即 AGENTS.md 所述"主线程排空"的实现点。
-- UI 成员：`GdaLogDock *log_dock`（`McpConfigDock *config_dock` 已于 0.3.2 删除）；`Ref<OutputCaptureLogger>`、`Ref<DebugCapturePlugin>`、`Ref<ExportGuard>`。
+- UI 成员：`GdaLogDock *log_dock`；`Ref<OutputCaptureLogger>`、`Ref<DebugCapturePlugin>`、`Ref<ExportGuard>`。
 - 覆写方法：`_enter_tree` / `_exit_tree` / `_process` / `_get_unsaved_status`。
 
 `_enter_tree()` 顺序（关键 UI/捕获步骤各自独立 try/catch，失败不中断后续；队列/脱敏/持久化初始化、ServerContext 创建与 export_guard 未包裹）：
@@ -79,7 +77,7 @@ resource:
 
 ### 1.6 主线程等待预算（09-29 起，dispatch.cpp）
 
-非主线程的领域工具调用统一经 `dispatch::run_on_main_thread_with_budget` 等待主线程（`call_tool` 代理与直连 meta 工具共用该入口；调用编排回调本身仍在协议线程执行）。预算由 `dispatch::main_thread_wait_budget_ms(flags, default_ms, health_ms, long_blocking_ms)` 决策（**2026-10-20 起 4 参**，新增 `long_blocking_ms`）：`kLongBlocking`（`code_execute`/`batch_execute`）用 `GDA_DISPATCH_WAIT_LONG_BLOCKING_MS = 29000ms`（= `GDA_DISPATCH_WAIT_MAX_MS`；env `GODOT_AUTOPILOT_LONG_BLOCKING_TIMEOUT_MS` 经 `env_int_clamped` 钳制在 `[1000, 29000]`，未设时生效 29000ms、设了只能下调；**不再是无界等待**；参数非正回退默认预算）；`kHealthProbe`（`ping`/`system_status`）用 5000ms（env `GODOT_AUTOPILOT_HEALTH_TIMEOUT_MS`）；其余默认 27000ms（env `GODOT_AUTOPILOT_DISPATCH_TIMEOUT_MS`，`static_assert` 低于 `GDA_TRANSPORT_TIMEOUT_MS=30000`）。超时时先 `cancel(id)` 取消未执行任务，再返回结构化 `main_thread_timeout` 错误（含 `retryable`/`tool`/`waited_ms`/`queue_depth`/`oldest_pending_ms`/`last_drain_age_ms`/`cancelled`），同时直写一条 trace 与 Transport Warning；队列缺失/关闭/满时返回 `code="queue_unavailable"`（`retryable=true`）。
+非主线程的领域工具调用统一经 `dispatch::run_on_main_thread_with_budget` 等待主线程（工具调用与直连元工具共用该入口；调用编排回调本身仍在 IPC 线程执行）。预算由 `dispatch::main_thread_wait_budget_ms(flags, default_ms, health_ms, long_blocking_ms)` 决策（**2026-10-20 起 4 参**，新增 `long_blocking_ms`）：`kLongBlocking`（`code_execute`）用 `GDA_DISPATCH_WAIT_LONG_BLOCKING_MS = 29000ms`（= `GDA_DISPATCH_WAIT_MAX_MS`；env `GODOT_AUTOPILOT_LONG_BLOCKING_TIMEOUT_MS` 经 `env_int_clamped` 钳制在 `[1000, 29000]`，未设时生效 29000ms、设了只能下调；**不再是无界等待**；参数非正回退默认预算）；`kHealthProbe`（`ping`/`system_status`）用 5000ms（env `GODOT_AUTOPILOT_HEALTH_TIMEOUT_MS`）；其余默认 27000ms（env `GODOT_AUTOPILOT_DISPATCH_TIMEOUT_MS`，`static_assert` 低于 `GDA_TRANSPORT_TIMEOUT_MS=30000`）。超时时先 `cancel(id)` 取消未执行任务，再返回结构化 `main_thread_timeout` 错误（含 `retryable`/`tool`/`waited_ms`/`queue_depth`/`oldest_pending_ms`/`last_drain_age_ms`/`cancelled`），同时直写一条 trace 与 Transport Warning；队列缺失/关闭/满时返回 `code="queue_unavailable"`（`retryable=true`）。
 
 `code_execute` 的 `timeout_ms` 参数上界与长阻塞预算同源：`code_exec_ops::max_timeout_ms()` 取 `min(GDA_CODE_EXEC_MAX_TIMEOUT_MS = 27000, 本节生效的长阻塞预算)`，默认环境下为 27000ms；该值同时写入 schema 的 `maximum` 与提示词，详见 [工具数据层与执行管线](../tool_base_design.md)。
 
@@ -147,8 +145,6 @@ resource:
 |---|---|---|
 | `GDA_NEW_SCENE_SWITCH_WAIT_MS` | `2000` | `src/tools/domains/editor/editor_ops.cpp`（`create_editor_scene` 的 `timeout_ms` 默认值，可被参数覆盖，范围 50-30000） |
 | `GDA_NEW_SCENE_POLL_MS` | `50` | `src/tools/domains/editor/editor_ops.cpp`（轮询步长） |
-| `GDA_AUTO_CONTINUE_ENV` | `GDA_AUTO_CONTINUE` | `src/tools/base/runtime_ops.cpp`（自动继续次数环境变量） |
-| `GDA_AUTO_CONTINUE_MAX` | `3` | `src/tools/base/runtime_ops.cpp`（默认上限） |
 
 `create_editor_scene` 的等待循环以 `timeout_ms` 为上限（默认 `GDA_NEW_SCENE_SWITCH_WAIT_MS`；非整数或越界直接报错，超时按 `GDA_NEW_SCENE_POLL_MS` 累计等待），失败返回 `waited_ms`/`timeout_ms`/`node_released`/`editor_state` 诊断并释放未被编辑器接管的临时根节点；多签占用在 add 前秒级拦截（09-17 起：`close_current` 关后编辑根仍非空即报邻签占用，不进入等待循环）。见 [A 组](tools_ops_a.md) 的 editor_ops 小节。
 
@@ -169,13 +165,13 @@ resource:
 - `GameBridgeLogger`（godot::Logger 子类）：`_log_error` 按错误类型（warning 判定码 3）经 `push_game_error` 入错误缓冲；`_log_message` 错误入错误缓冲、普通消息入输出缓冲。
 - 缓冲：`g_error_buffer`（环形，上限 200，每条带递增 `seq`，`g_error_seq` 单调）+ `g_output_buffer`（上限 500），互斥锁保护；`current_error_seq()` / `eval_error_delta(since_seq)` / `append_eval_runtime_errors` 供 eval 附加运行期错误增量（文本增量 + 仅首条的 `structured_error`）；`truncate_error_text` 超 8192 字节截断。
 - 状态与工具 op：`status`（版本/fps/physics_frame/paused/node_count（排除 `__gda_runtime` 子树，另报 `instrumentation_node_count`）/scene、活动字段）、`ping`（physics/process 帧 + 活动字段）、`cancel`（查 `g_cancel_handlers` 并调用 handler）、`capture`（根视口渲染存 PNG 到缓存目录，返回 path/width/height；09-14 起渲染后经 `capture_ops::prune_capture_files` 清理缓存目录，仅保留最近 20 张 `gda_capture*`）、`get_errors`（limit 默认 50）、`get_output`（limit 默认 200）、`get_tree`（DFS，深度上限 64、节点上限 2000）、`ui_elements`（08-24 新增，见下）、`ui_click`（09-16 补窗口坐标换算，见下）、`scene_tree`（09-29 新增：8 个 action 见 §2.2，受 `game_runtime` 门禁，编辑器侧 8 个 SceneTree 工具统一经此 op 转发）、`tween_create`（11-22 起：`kind="interval"` 不再要求 `node_path`，改用 `SceneTree` 单例建 tween；`kind="property"` 仍要求节点，并以属性初值的类型名作 `type_hint` 反序列化目标值，避免类型漂移）。
-- **`run_ui_click` 窗口坐标换算（09-16 起，`game_bridge.cpp`）**：`UiElement` 矩形来自 `Control::get_global_rect()`（画布空间），而 `InputEventMouseButton.position` 必须是窗口客户区坐标（引擎 `viewport.cpp:_make_input_local` 用 `get_final_transform()` 反变换回画布空间，stretch 与 letterbox 边距都在该链上）。实现取控件所属视口的 `get_screen_transform()` 复合 `get_canvas_transform()`（默认画布 Camera2D / CanvasLayer 层变换），经 `coords::viewport_rect_center_to_window`（`src/core/editor_coords.hpp/cpp` 纯函数，恒等变换原样返回）换算 rect 中心后注入；无 transform 按恒等处理（保持旧行为）。响应保留画布空间 `position`（向后兼容）并新增 `viewport_position`（同值）与 `window_position`（实际注入坐标）。MCP 工具侧见 [modules/tools_ops_b.md](tools_ops_b.md) 的 `click_game_ui_element` 小节。
+- **`run_ui_click` 窗口坐标换算（09-16 起，`game_bridge.cpp`）**：`UiElement` 矩形来自 `Control::get_global_rect()`（画布空间），而 `InputEventMouseButton.position` 必须是窗口客户区坐标（引擎 `viewport.cpp:_make_input_local` 用 `get_final_transform()` 反变换回画布空间，stretch 与 letterbox 边距都在该链上）。实现取控件所属视口的 `get_screen_transform()` 复合 `get_canvas_transform()`（默认画布 Camera2D / CanvasLayer 层变换），经 `coords::viewport_rect_center_to_window`（`src/core/editor_coords.hpp/cpp` 纯函数，恒等变换原样返回）换算 rect 中心后注入；无 transform 按恒等处理（保持旧行为）。响应保留画布空间 `position`（向后兼容）并新增 `viewport_position`（同值）与 `window_position`（实际注入坐标）。CLI 工具侧见 [modules/tools_ops_b.md](tools_ops_b.md) 的 `click_game_ui_element` 小节。
 - 辅助函数：`gda_string`（string_view → godot::String）、`error_result`/`ok_result`、`get_scene_tree`、`resolve_node`（空路径取当前场景，先场景内再根节点查询）。
 
 ### 3.2 game_bridge_input.cpp — 输入模拟
 
 - 取消机制实现在此文件：`g_cancel_handlers`（request_id → handler 映射）、`register_cancel_handler` / `unregister_cancel_handler`。
-- 注入方式：构造 `InputEventKey` / `InputEventMouseButton` / `InputEventAction` 经 `Input::parse_input_event` 注入并 `flush_buffered_events()`；`mode="api"` 时改走 `Input::action_press/action_release`；`mode="hold"` 时 `keep_pressed` 每帧重发 press 直到释放。`duration_ms=0`/缺省不调度释放（只 press）；`pressed && duration_ms>0` 才经 `schedule_release` 挂延时释放。注入不经视窗聚焦路径，`_unhandled_input` 收不到注入事件——游戏脚本观测注入输入应在 `_process` 轮询 `Input.is_action_pressed`（事件路由到 `_unhandled_input` 属未实施的增强议题）。释放恒立即 flush（09-17 起）：`DelayedRelease` 到期释放与 `inject_step` 的动作释放统一传 `flush=true`（此前按 mode/pressed 条件 flush），抬起事件不再滞留缓冲；MCP 工具侧见 [B 组](tools_ops_b.md)的游戏运行时小节。
+- 注入方式：构造 `InputEventKey` / `InputEventMouseButton` / `InputEventAction` 经 `Input::parse_input_event` 注入并 `flush_buffered_events()`；`mode="api"` 时改走 `Input::action_press/action_release`；`mode="hold"` 时 `keep_pressed` 每帧重发 press 直到释放。`duration_ms=0`/缺省不调度释放（只 press）；`pressed && duration_ms>0` 才经 `schedule_release` 挂延时释放。注入不经视窗聚焦路径，`_unhandled_input` 收不到注入事件——游戏脚本观测注入输入应在 `_process` 轮询 `Input.is_action_pressed`（事件路由到 `_unhandled_input` 属未实施的增强议题）。释放恒立即 flush（09-17 起）：`DelayedRelease` 到期释放与 `inject_step` 的动作释放统一传 `flush=true`（此前按 mode/pressed 条件 flush），抬起事件不再滞留缓冲；CLI 工具侧见 [B 组](tools_ops_b.md)的游戏运行时小节。
 - `GameBridgeInputWatcher`（Node，PROCESS_MODE_ALWAYS + physics process）：轮询动作的 `just_pressed`/`just_released`/`pressed` 三态，命中即回 `result: "matched"` + `matched_at_physics_frame`，超时（默认 2000ms，上限 30000ms）回错误；可被 cancel。
 - `GameBridgeDelayedRelease`（Node）：按键/鼠标/动作按下后按物理帧计数延时自动发送 release 事件（支持 `duration_ms` 与 hold）；hold 期间每物理帧重按，到期释放后 `queue_free` 自身。瞬态键态读回必须落在 hold 窗口内——到期自动释放后 `pressed` 恢复 false，持久效果（如累积位移）不受影响。
 - `GameBridgeInputSequence`（Node）：步骤数组按 `duration_ms` 间隔经 `SceneTreeTimer` 逐条执行 `inject_step`。
@@ -185,16 +181,16 @@ resource:
 - `op_input_status`：动作三态 + `physics_frame` + `paused`。
 - **`op_input_sequence`（08-24 新增，逐物理帧时间线）**：`inputs[]` 每项必须为对象且含非负整数 `at_frame`（相对首帧的物理帧偏移）与注入字段（复用 `inject_step` 的 type/keycode/action 等），上限 256 项；超时默认按 `max_at_frame × 33ms + 2000ms` 推导、可被 `timeout_ms` 覆盖并钳制 `GDA_MAX_TIMEOUT_MS=30000`。**`coord_space` 默认继承（10-11 起）**：顶层 `coord_space`（默认 `window`，非法报 `input_sequence coord_space must be window|viewport`）在装配 `FrameInputItem` 时填入无自带值的条目（条目非法报 `input_sequence item coord_space must be window|viewport`），`inject_step` 执行期再按视口坐标换算。校验通过后同步返回空 JSON，实际注入与响应由 `GameBridgeFrameSequence` 节点异步完成。
 - **`GameBridgeFrameSequence`（Node，PROCESS_MODE_ALWAYS + physics process，08-24 新增）**：`setup()` 记录起始物理帧（`Engine::get_physics_frames()`）与 ticks 后挂到场景根；每物理帧把 `at_frame <= 相对帧数` 的条目经 `inject_step` 注入（失败写入游戏错误缓冲并继续），队列清空即 `finish(true)`；超时未完成则 `finish(false)`。响应体 `{completed, executed}` 经 `ok_result` 包装异步发出，注册 cancel handler 支持中途取消。
-- **`op_ui_elements`（08-24 新增，运行中 Control 树枚举）**：从场景根 DFS 遍历（深度上限同 get_tree 的 64），命中 `Control` 节点即收集 `{path, type, visible, text?, global_rect:{position:{x,y}, size:{x,y}}}`；`max_elements` 默认 100、上限 1000，达到上限标 `truncated:true`。**窗口字段（10-11 起）**：每项在 `global_rect`（画布空间）之外另算 `window_rect{position,size}`（rect 四角经 `viewport->get_screen_transform() * ctrl->get_canvas_transform()` 换算后取包围盒）+ `window_center{x,y}`（`coords::viewport_rect_center_to_window`）+ `window_approx`（有视口 true，无视口回退视口值 false）。响应为 `ok_result({elements, count, truncated})` 包装。MCP 工具侧对应 `get_game_ui_elements`。
+- **`op_ui_elements`（08-24 新增，运行中 Control 树枚举）**：从场景根 DFS 遍历（深度上限同 get_tree 的 64），命中 `Control` 节点即收集 `{path, type, visible, text?, global_rect:{position:{x,y}, size:{x,y}}}`；`max_elements` 默认 100、上限 1000，达到上限标 `truncated:true`。**窗口字段（10-11 起）**：每项在 `global_rect`（画布空间）之外另算 `window_rect{position,size}`（rect 四角经 `viewport->get_screen_transform() * ctrl->get_canvas_transform()` 换算后取包围盒）+ `window_center{x,y}`（`coords::viewport_rect_center_to_window`）+ `window_approx`（有视口 true，无视口回退视口值 false）。响应为 `ok_result({elements, count, truncated})` 包装。CLI 工具侧对应 `get_game_ui_elements`。
 
 ### 3.3 game_bridge_eval.cpp — 异步求值
 
 - `op_eval` 分派 4 种 action：`script` / `get_property` / `set_property` / `call_method`。
 - **协作式截止时间（2026-10-20 新增）**：`eval_timeout_budget_ms(params)`（`game_bridge_eval.cpp:228-239`）取 `timeout_ms`（缺省 `EVAL_DEFAULT_TIMEOUT_MS = 5000`）并**钳制到宿主上限 `GDA_MAX_GAME_OP_TIMEOUT_MS = 25000`**（`src/core/config.hpp:14`）——游戏侧单次 eval 的最长等待不得超过该上限。装配时以 `godot::Time::get_ticks_msec()` 为起点算 `deadline_ms = start_ticks + timeout_ms`，经 `gdscript_wrap::deadline_declaration(deadline_ms)` + `timeout_sentinel_declaration()` 生成**注入脚本头部的截止时间声明**，`gdscript_wrap::inject_deadline_checks(source)` 在源码中插入协作式检查点、`deadline_check_line()` 插到入口函数首行——脚本自己检查时间并提前返回哨兵值，外部不强杀。`Time` 单例不可用时直接报错「Time singleton unavailable; cannot arm the eval deadline」。
 - **超时与取消的错误码**（2026-10-20 统一，11-18 增回执区分）：脚本返回超时哨兵（`is_eval_timeout_sentinel`）或 `elapsed_ms >= timeout_ms` → `eval_timeout_result`（`game_bridge_eval.cpp:241-256`），`structured_error.code = "eval_timeout"`（附 `timeout_ms`/`execution_time_ms`/`game_may_be_busy` 与「宿主已停止等待但正在跑的 GDScript 无法被打断、须等脚本返回才释放游戏主线程」的说明）；宿主在脚本完成前取消 → `structured_error.code = "eval_cancelled"`（附 `cancelled=true`/`timeout_ms`/`execution_time_ms`，`game_bridge_eval.cpp:546-560`）。编辑器侧等待超时经 `build_game_timeout_receipt`（`src/tools/base/runtime_ops.cpp:553-619`）：eval 族 op 同样产出 `code="eval_timeout"`，并新增 `timeout_cause` 区分成因——`script_error`（收到本请求的迟到响应或等待期间出现游戏错误）、`channel_lost`（通道无任何响应）、`unknown`（其余）；排队后始终未就绪的请求产出 `code="game_ready_timeout"`（`retryable=true`）；`late_results` 按请求关联。两侧口径一致。
-- `op_eval_script`：`source_code` → 实例化 `GDScript` 并 `reload()`（**编译失败 ≤2s 结构化返回（09-16 起）**：不再等到超时，错误含 `gdscript://<id>.gd:<行号>` Parse Error 文本供客户端定位；09-29 起两次尝试——原样 `reload()` 失败且 `has_top_level_func_def` 为假时，经 `util/gdscript_wrap.hpp` 的 `wrap_bare_body` 包装为 `@tool extends Node` + `_run()` 裸语句体重试，重试行号经 `map_error_line_numbers` 映射回原源码，成功响应附 `wrapped:true`）；构造临时 Node 挂脚本并**无条件 `add_child` 到 `/root` 下**（执行节点不在当前场景内，相对路径以该临时节点为基准、其父级为 `/root`）；`persist` 时父节点改为 `/root/__gda_runtime` 容器并命名 `<persist_name>`（缺省 `eval_<request_id>`，重名报错）；要求脚本含 `_run()`；调用后返回 `GDScriptFunctionState`（await）则转 `GameBridgeEvalAwaiter` 异步等待，否则同步返回序列化结果（附运行期错误增量、persist 时补 `node_path`）；**`persist=false`（默认）时调用结束（含超时/取消路径）即 `remove_child` + `memdelete` 临时节点**；**MCP 响应取裸 result 值（09-16 起）**——成功 eval 的响应即 `_run()` 返回值（`void` → `null`），不再包 result 字段结构。
+- `op_eval_script`：`source_code` → 实例化 `GDScript` 并 `reload()`（**编译失败 ≤2s 结构化返回（09-16 起）**：不再等到超时，错误含 `gdscript://<id>.gd:<行号>` Parse Error 文本供客户端定位；09-29 起两次尝试——原样 `reload()` 失败且 `has_top_level_func_def` 为假时，经 `util/gdscript_wrap.hpp` 的 `wrap_bare_body` 包装为 `@tool extends Node` + `_run()` 裸语句体重试，重试行号经 `map_error_line_numbers` 映射回原源码，成功响应附 `wrapped:true`）；构造临时 Node 挂脚本并**无条件 `add_child` 到 `/root` 下**（执行节点不在当前场景内，相对路径以该临时节点为基准、其父级为 `/root`）；`persist` 时父节点改为 `/root/__gda_runtime` 容器并命名 `<persist_name>`（缺省 `eval_<request_id>`，重名报错）；要求脚本含 `_run()`；调用后返回 `GDScriptFunctionState`（await）则转 `GameBridgeEvalAwaiter` 异步等待，否则同步返回序列化结果（附运行期错误增量、persist 时补 `node_path`）；**`persist=false`（默认）时调用结束（含超时/取消路径）即 `remove_child` + `memdelete` 临时节点**；**工具响应取裸 result 值（09-16 起）**——成功 eval 的响应即 `_run()` 返回值（`void` → `null`），不再包 result 字段结构。
 - `GameBridgeEvalAwaiter`（Node）：连接 state 的 `completed` 信号或超时（默认 5000ms）后响应；完成路径与超时路径都会 `send_response` 并清理（取消 handler、断信号、非 persist 时删除临时节点、queue_free）。
-- `get_property` / `call_method`：经 `resolve_node` 定位节点；`call_method` 先按方法签名表逐参推导类型提示（无类型参数回退启发式），无提示的对象参数走内置启发式转换（`{r,g,b[,a]}`→Color、`{x,y[,z,w]}`→Vector2/3/4，多余键忽略，对象引用标记原样保留），再直调 GDExtension 接口取同步 `r_error`（脚本方法经 `object_call_script_method`，`INVALID_METHOD` 回退按 `get_method_list` 的 `id` 取 `MethodBind` 经 `object_method_bind_call`，与引擎 `Object::callp` 同序）；方法不存在与参数错误均按 `r_error`（附 `call_error`/`argument`/`expected`）返回明确错误（含节点路径与可用方法查询指引），成功与否只看 `r_error`（`void`/`null` 不再误报），错误水印增量仅作上下文附加（09-17-23 起，见 `src/runtime/game_bridge_eval.cpp`）。
+- `get_property` / `call_method`：经 `resolve_node` 定位节点；`call_method` 先按方法签名表逐参推导类型提示（无类型参数回退启发式），无提示的对象参数走内置启发式转换（`{r,g,b[,a]}`→Color、`{x,y[,z,w]}`→Vector2/3/4，多余键忽略，对象引用标记原样保留），再直调 GDExtension 接口取同步 `r_error`（脚本方法经 `object_call_script_method`，`INVALID_METHOD` 回退按 `get_method_list` 的 `id` 取 `MethodBind` 经 `object_method_bind_call`，与引擎 `Object::callp` 同序）；方法不存在与参数错误均按 `r_error`（附 `call_error`/`argument`/`expected`）返回明确错误（含节点路径与可用方法查询指引），成功与否只看 `r_error`（`void`/`null` 不再误报），错误上下文仅作附加说明（见 `src/runtime/game_bridge_eval.cpp`）。
 - `set_property`：查 `get_property_list` 取类型与 hint 构造 `type_hint`，`VariantJson::deserialize(value, type_hint)` 后 set，并用 `util::check_readback(..., type_sensitive=true)` 读回校验（09-13 下午起：值类型走分量近似比较，设置未生效（回读仍等于旧值）判 REJECTED 报错、引擎调整值附 warning）。
 
 ### 3.4 game_bridge_verify.cpp — 断言 / 采样 / 证据 / 布局校验

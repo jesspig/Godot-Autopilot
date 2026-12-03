@@ -31,6 +31,7 @@
 #include "core/path_util.hpp"
 #include "core/storage/gda_home.hpp"
 #include "core/transport/ipc_endpoint.hpp"
+#include "core/transport/ipc_framing.hpp"
 #include "core/transport/ipc_transport.hpp"
 #include "core/transport/ipc_waiters.hpp"
 #include "core/storage/project_store.hpp"
@@ -314,6 +315,33 @@ bool ServerContext::start() {
           "endpoint=" + endpoint + " msg=" + last_error_);
       monitor::error_event("server_start_failed", "server", last_error_);
       return false;
+    }
+
+    const auto reject_start = [this, &endpoint](const std::string &reason) {
+      last_error_ = reason;
+      LogSystem::instance().log(LogLevel::Error, LogCategory::Transport,
+                                "Native control plane start rejected: " +
+                                    last_error_);
+      LogSystem::instance().log_detailed(
+          LogLevel::Error, LogCategory::Transport,
+          "Native control plane start rejected",
+          "endpoint=" + endpoint + " msg=" + last_error_);
+      monitor::error_event("server_start_failed", "server", last_error_);
+      return false;
+    };
+
+    std::string limits_error;
+    if (!ipc_transport::load_admission_limits(
+            ipc_transport::kMaxUnauthenticatedConnections,
+            ipc_transport::kIpcHandshakeTimeout,
+            ipc_transport::kMaxAuthFailuresPerConnection,
+            ipc_transport::kAuthFailureBackoff, limits_error)) {
+      return reject_start("IPC admission limits rejected: " + limits_error);
+    }
+    if (!ipc_framing::load_frame_limits(
+            ipc_framing::kMaxUnauthenticatedFrameBytes,
+            ipc_framing::kMaxFrameBytes, limits_error)) {
+      return reject_start("IPC frame limits rejected: " + limits_error);
     }
 
     if (!instance_started_ && !InstanceGuard::multi_instance_allowed()) {
