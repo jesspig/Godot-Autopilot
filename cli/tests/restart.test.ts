@@ -335,7 +335,7 @@ describe("restart", () => {
 
     expect(code).toBe(ExitCode.Transport);
     expect(stdout.trim()).toBe("");
-    expect(stderr).toMatch(/before becoming ready|not ready within/);
+    expect(stderr).toMatch(/did not register an instance within|exited before the plugin registered an instance/);
     expect(stderr).toContain(`the original instance p${oldPid} (pid ${oldPid}) was already stopped`);
     expect(isAlive(oldPid)).toBe(false);
     expect(loadRegistry().instances).toHaveLength(0);

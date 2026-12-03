@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { registerNativeServer, unregisterNativeServer } from "./support/native-ipc";
+import { encodeNativeFrame, nativeAuthResponse, registerNativeServer } from "./support/native-ipc";
+import { writePluginInstances } from "./support/plugin-instances";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -37,6 +38,10 @@ async function serveNative(result: unknown): Promise<FakeNative> {
         const text = buffer.subarray(4, 4 + size).toString("utf8");
         buffer = buffer.subarray(4 + size);
         const request = JSON.parse(text) as Record<string, unknown>;
+        if (request.kind === "auth") {
+          socket.write(encodeNativeFrame(nativeAuthResponse()));
+          continue;
+        }
         requests.push(request);
         const body = Buffer.from(JSON.stringify({
           v: 1,
@@ -69,21 +74,17 @@ async function serveNative(result: unknown): Promise<FakeNative> {
 }
 
 function writePluginIndex(tmp: string, port: number): void {
-  const dir = path.join(tmp, ".godot-autopilot");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
-    instances: [{
-      instance_id: "t10-report",
-      port,
-      pid: process.pid,
-      project_path: path.join(tmp, "proj"),
-      endpoints: {
-        ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
-      },
-      started_at: Date.now(),
-      version: "0.3.6",
-    }],
-  }));
+  writePluginInstances(tmp, [{
+    instance_id: "t10-report",
+    port,
+    pid: process.pid,
+    project_path: path.join(tmp, "proj"),
+    endpoints: {
+      ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
+    },
+    started_at: Date.now(),
+    version: "0.3.6",
+  }]);
 }
 
 function captureStdout(): { stdout(): string; restore(): void } {

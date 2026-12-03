@@ -1,6 +1,6 @@
 import { writePluginInstances } from "./support/plugin-instances";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { registerNativeServer, unregisterNativeServer } from "./support/native-ipc";
+import { encodeNativeFrame, nativeAuthResponse, registerNativeServer } from "./support/native-ipc";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -30,6 +30,10 @@ async function serveHello(): Promise<NativeServer> {
         const text = buffer.subarray(4, 4 + size).toString("utf8");
         buffer = buffer.subarray(4 + size);
         const request = JSON.parse(text) as Record<string, unknown>;
+        if (request.kind === "auth") {
+          socket.write(encodeNativeFrame(nativeAuthResponse()));
+          continue;
+        }
         requests.push(request);
         const body = Buffer.from(JSON.stringify({
           v: 1,
@@ -77,14 +81,14 @@ function writePluginIndex(tmp: string, port: number, pid = process.pid): void {
     }]);;
 }
 
-function writeRegistry(tmp: string, pid: number): void {
+function writeRegistry(tmp: string, pid: number, port = 6100): void {
   fs.mkdirSync(tmp, { recursive: true });
   fs.writeFileSync(path.join(tmp, "cli-instances.json"), JSON.stringify({
     version: 1,
     instances: [{
-      id: `gda-test-native-${6100}`,
+      id: `gda-test-native-${port}`,
       project: path.join(tmp, "proj"),
-      port: 6100,
+      port,
       pid,
       startedAt: "",
       headless: true,
@@ -212,7 +216,7 @@ describe("diagnose", () => {
     const native = await serveHello();
     try {
       writePluginIndex(tmp, native.port);
-      writeRegistry(tmp, process.pid);
+      writeRegistry(tmp, process.pid, native.port);
       const { code, stdout } = await captureRun(() =>
         diagnose([], { id: "gda-test-native-" + String(native.port), "--ci": true } as unknown as GlobalOptions),
       );

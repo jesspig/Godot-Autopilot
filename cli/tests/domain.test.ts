@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { registerNativeServer, unregisterNativeServer } from "./support/native-ipc";
+import { encodeNativeFrame, nativeAuthResponse, registerNativeServer } from "./support/native-ipc";
+import { writePluginInstances } from "./support/plugin-instances";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -42,6 +43,10 @@ async function serveNative(handler: (request: Record<string, unknown>) => Native
         const text = buffer.subarray(4, 4 + size).toString("utf8");
         buffer = buffer.subarray(4 + size);
         const request = JSON.parse(text) as Record<string, unknown>;
+        if (request.kind === "auth") {
+          socket.write(encodeNativeFrame(nativeAuthResponse()));
+          continue;
+        }
         requests.push(request);
         const answer = handler(request) ?? {};
         const params = Array.isArray(request?.params) ? request.params as Array<{ key: string; value: string }> : [];
@@ -79,35 +84,17 @@ async function serveNative(handler: (request: Record<string, unknown>) => Native
 }
 
 function writePluginIndex(tmp: string, port: number): void {
-  const dir = path.join(tmp, ".godot-autopilot");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
-    instances: [{
-      instance_id: `gda-test-native-${port}`,
-      port,
-      pid: process.pid,
-      project_path: path.join(tmp, "proj"),
-      endpoints: {
-        ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
-      },
-      started_at: Date.now(),
-      version: "0.3.5",
-    }],
-  }));
-  fs.writeFileSync(path.join(tmp, "cli-instances.json"), JSON.stringify({
-    version: 1,
-    instances: [{
-      instance_id: `gda-test-native-${port}`,
-      port,
-      pid: process.pid,
-      project_path: path.join(tmp, "proj"),
-      endpoints: {
-        ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
-      },
-      started_at: Date.now(),
-      version: "0.3.5",
-    }],
-  }));
+  writePluginInstances(tmp, [{
+    instance_id: `gda-test-native-${port}`,
+    port,
+    pid: process.pid,
+    project_path: path.join(tmp, "proj"),
+    endpoints: {
+      ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
+    },
+    started_at: Date.now(),
+    version: "0.3.5",
+  }]);
 }
 
 function capture(): { stdout(): string; restore(): void } {
