@@ -11,7 +11,7 @@ import { run as runDescribe } from "../src/commands/describe";
 import { run as call } from "../src/commands/call";
 import { CliError, ExitCode } from "../src/errors";
 import type { GlobalOptions } from "../src/args";
-import { startNativeServer, sendHandshake, type NativeServer } from "./support/native-ipc";
+import { registerNativeServer, startNativeServer, sendHandshake, unregisterNativeServer, type NativeServer } from "./support/native-ipc";
 
 const servers: NativeServer[] = [];
 
@@ -678,10 +678,15 @@ describe("连接与端口", () => {
     const server = await startNativeServer(() => {});
     const port = server.port;
     await server.close();
-    const e = await catchCliError(ping([], { id: "gda-test-native-" + String(port) }));
-    expect(e.code).toBe(ExitCode.Transport);
-    expect(e.suggestion).toBeDefined();
-    expect(e.suggestion).toContain("--id");
+    registerNativeServer(port);
+    try {
+      const e = await catchCliError(ping([], { id: "gda-test-native-" + String(port) }));
+      expect(e.code).toBe(ExitCode.Transport);
+      expect(e.suggestion).toBeDefined();
+      expect(e.suggestion).toContain("--id");
+    } finally {
+      unregisterNativeServer(port);
+    }
   });
 
   test("GODOT_AUTOPILOT_PORT 命中时拒绝连接", async () => {

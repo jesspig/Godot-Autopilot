@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -14,7 +14,11 @@ const childProcess = nodeRequire("node:child_process") as typeof import("node:ch
 let fakeGodotRun: { stdout: string; status: number } | undefined;
 let versionCalls: string[][] = [];
 const originalSpawnSync = childProcess.spawnSync;
-childProcess.spawnSync = ((command: string, args: string[], options?: Parameters<typeof originalSpawnSync>[2]) => {
+function fakeSpawnSync(
+  command: string,
+  args: string[],
+  options?: Parameters<typeof originalSpawnSync>[2],
+): ReturnType<typeof originalSpawnSync> {
   if (fakeGodotRun !== undefined && Array.isArray(args) && args[0] === "--version") {
     versionCalls.push([String(command), ...args.map((item) => String(item))]);
     return {
@@ -22,10 +26,15 @@ childProcess.spawnSync = ((command: string, args: string[], options?: Parameters
       stdout: fakeGodotRun.stdout,
       stderr: fakeGodotRun.status === 0 ? "" : "not a version",
       error: undefined,
-    };
+    } as ReturnType<typeof originalSpawnSync>;
   }
   return originalSpawnSync(command, args, options);
-}) as typeof originalSpawnSync;
+}
+mock.module("node:child_process", () => ({
+  ...childProcess,
+  spawnSync: fakeSpawnSync,
+  default: { ...childProcess, spawnSync: fakeSpawnSync },
+}));
 const docsEngine = await import("../src/docs/engine");
 
 function injectGodotVersion(stdout: string, status = 0): { bin: string; calls: string[][]; restore(): void } {
