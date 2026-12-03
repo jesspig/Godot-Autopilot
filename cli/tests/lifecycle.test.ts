@@ -785,7 +785,7 @@ describe("start", () => {
       headless: true,
       noImport: true,
       waitText: "0.2",
-      pingFail: true,
+      noListen: true,
     });
     expect(code).toBe(ExitCode.Transport);
     expect(stderr).toMatch(/the editor process \(pid \d+\) (was terminated|had already exited)/);

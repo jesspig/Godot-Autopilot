@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { registerNativeServer, unregisterNativeServer } from "./support/native-ipc";
+import { encodeNativeFrame, nativeAuthResponse, registerNativeServer } from "./support/native-ipc";
+import { writePluginInstances } from "./support/plugin-instances";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -14,6 +15,7 @@ import { run as runMonitor, withImageExtension } from "../src/commands/monitor";
 import { run as runTest, junitXml, normalizeTestSummary } from "../src/commands/test";
 import { run as runTrace } from "../src/commands/trace";
 import { CliError, ExitCode } from "../src/errors";
+import { processStartTime } from "../src/process";
 
 interface Answer {
   result?: unknown;
@@ -49,6 +51,10 @@ async function serveNative(handler: (method: string, params: Record<string, stri
         const text = buffer.subarray(4, 4 + size).toString("utf8");
         buffer = buffer.subarray(4 + size);
         const request = JSON.parse(text) as Record<string, unknown>;
+        if (request.kind === "auth") {
+          socket.write(encodeNativeFrame(nativeAuthResponse()));
+          continue;
+        }
         requests.push(request);
         const method = String(request.method ?? "");
         const answer = handler(method, paramsOf(request)) ?? {};
@@ -83,21 +89,17 @@ async function serveNative(handler: (method: string, params: Record<string, stri
 }
 
 function writePluginIndex(tmp: string, port: number, instanceId: string): void {
-  const dir = path.join(tmp, ".godot-autopilot");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
-    instances: [{
-      instance_id: instanceId,
-      port,
-      pid: process.pid,
-      project_path: path.join(tmp, "proj"),
-      endpoints: {
-        ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
-      },
-      started_at: Date.now(),
-      version: "0.3.6",
-    }],
-  }));
+  writePluginInstances(tmp, [{
+    instance_id: instanceId,
+    port,
+    pid: process.pid,
+    project_path: path.join(tmp, "proj"),
+    endpoints: {
+      ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
+    },
+    started_at: Date.now(),
+    version: "0.3.6",
+  }]);
 }
 
 function capture(): { stdout(): string; stderr(): string; restore(): void } {
@@ -272,7 +274,7 @@ describe("T-10 命令契约", () => {
     const logFile = path.join(tmp, "editor.log");
     fs.writeFileSync(logFile, "old\nready\nerror: fail\n");
     fs.writeFileSync(path.join(tmp, "cli-instances.json"), JSON.stringify({
-      instances: [{ id: `gda-test-native-${native!.port}`, log: logFile, project: tmp, port: native!.port, pid: process.pid, startedAt: String(Date.now()), headless: true, godot: "godot", latestStatus: "ok", statusTimestamp: 0 }],
+      instances: [{ id: `gda-test-native-${native!.port}`, log: logFile, project: tmp, port: native!.port, pid: process.pid, startedAt: new Date(processStartTime(process.pid) ?? Date.now()).toISOString(), headless: true, godot: "godot", latestStatus: "ok", statusTimestamp: 0 }],
     }));
     const empty = await captureRun(() => runLogs(["editor", `gda-test-native-${native!.port}`], {
       ...opts, "--tail": 0,

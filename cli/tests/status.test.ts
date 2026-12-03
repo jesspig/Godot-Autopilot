@@ -8,7 +8,7 @@ import path from "node:path";
 import type { GlobalOptions } from "../src/args";
 import { run as runEditor, editorPing, editorStatus } from "../src/commands/editor";
 import { CliError } from "../src/errors";
-import { registerNativeServer, unregisterNativeServer } from "./support/native-ipc";
+import { encodeNativeFrame, nativeAuthResponse, registerNativeServer } from "./support/native-ipc";
 
 interface FakeNative {
   port: number;
@@ -30,6 +30,10 @@ async function serveNative(handler: (request: Record<string, unknown>) => unknow
         const text = buffer.subarray(4, 4 + size).toString("utf8");
         buffer = buffer.subarray(4 + size);
         const request = JSON.parse(text) as Record<string, unknown>;
+        if (request.kind === "auth") {
+          socket.write(encodeNativeFrame(nativeAuthResponse()));
+          continue;
+        }
         requests.push(request);
         const result = handler(request);
         const body = Buffer.from(JSON.stringify({
