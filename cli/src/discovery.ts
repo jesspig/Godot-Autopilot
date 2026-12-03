@@ -73,6 +73,7 @@ export interface CatalogDocument {
 }
 
 const DEFAULT_NATIVE_TIMEOUT_MS = 30_000;
+const DEFAULT_AUTH_TIMEOUT_MS = 1_000;
 const MAX_FRAME_BYTES = 4 * 1024 * 1024;
 
 let requestCounter = 0;
@@ -182,6 +183,7 @@ class GcpIpcSession {
   constructor(
     private readonly endpoint: IpcEndpoint,
     private readonly timeoutMs: number,
+    private readonly authTimeoutMs: number = DEFAULT_AUTH_TIMEOUT_MS,
   ) {}
 
   open(): Promise<void> {
@@ -241,9 +243,9 @@ class GcpIpcSession {
         this.authTimer = null;
         reject(new CliError(
           ExitCode.Transport,
-          "native IPC authentication timed out after " + String(this.timeoutMs) + " ms (" + endpointLabel(this.endpoint) + ").",
+          "native IPC authentication timed out after " + String(this.authTimeoutMs) + " ms (" + endpointLabel(this.endpoint) + ").",
         ));
-      }, this.timeoutMs);
+      }, this.authTimeoutMs);
       this.socket?.write(encodeFrame(JSON.stringify(frame)));
     });
   }
@@ -339,8 +341,9 @@ export async function nativeRequest(
   instanceId = "",
   timeoutMs = DEFAULT_NATIVE_TIMEOUT_MS,
   id?: string,
+  authTimeoutMs = DEFAULT_AUTH_TIMEOUT_MS,
 ): Promise<GcpEnvelopeLike> {
-  const session = new GcpIpcSession(endpoint, timeoutMs);
+  const session = new GcpIpcSession(endpoint, timeoutMs, authTimeoutMs);
   try {
     await session.open();
     return await session.request(buildGcpRequest(method, params, instanceId, timeoutMs, id));
@@ -550,6 +553,7 @@ export interface NativeCallOutcome {
 export interface NativeCallOptions {
   confirm?: boolean;
   timeoutMs?: number;
+  authTimeoutMs?: number;
 }
 
 export interface NativeTarget {
@@ -598,8 +602,10 @@ function callOutcome(response: GcpEnvelopeLike, requestId: string): NativeCallOu
   const payload = record.payload !== undefined
     ? record.payload
     : record.result !== undefined ? record.result : raw ?? null;
+  const hasResult = record.result !== undefined && record.result !== null;
+  const responseError = typeof response.error === "number" ? response.error : 0;
   return {
-    ok: status === "ok" || (status === "pending" && payload !== null && payload !== undefined),
+    ok: status === "ok" || ((status === "pending" || status === "") && hasResult && responseError === 0),
     status,
     payload,
     task_id: typeof record.task_id === "string" ? record.task_id : "",
@@ -623,7 +629,7 @@ export async function nativeCallStart(
   const params: Record<string, string> = { tool, ...encodeCallParams(args) };
   if (options.confirm === true) params.confirm = "true";
   const response = await nativeRequest(
-    endpoint, "call.start", params, instanceId, options.timeoutMs, requestId,
+    endpoint, "call.start", params, instanceId, options.timeoutMs, requestId, options.authTimeoutMs,
   );
   return callOutcome(response, requestId);
 }
@@ -654,7 +660,7 @@ export async function nativeCallGet(
   options: NativeCallOptions = {},
 ): Promise<NativeCallOutcome> {
   const response = await nativeRequest(
-    endpoint, "call.get", { task_id: taskId }, instanceId, options.timeoutMs,
+    endpoint, "call.get", { task_id: taskId }, instanceId, options.timeoutMs, undefined, options.authTimeoutMs,
   );
   return callOutcome(response, taskId);
 }
@@ -679,7 +685,7 @@ export async function nativeToolInvoke(
   options: NativeCallOptions = {},
 ): Promise<NativeCallOutcome> {
   const started = await nativeCallStart(endpoint, instanceId, tool, args, options);
-  if (started.status !== "pending" || started.task_id === "") {
+  if (started.task_id === "" || started.ok || started.status !== "pending") {
     return started;
   }
   const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_NATIVE_TIMEOUT_MS);
@@ -689,7 +695,7 @@ export async function nativeToolInvoke(
     current = await nativeCallGet(endpoint, instanceId, started.task_id, options);
     const record = taskRecord(current);
     const state = typeof record.state === "string" ? record.state : "";
-    if (TERMINAL_TASK_STATES.has(state)) {
+    if (current.ok || TERMINAL_TASK_STATES.has(state)) {
       const errorCode = typeof record.error === "number" ? record.error : current.error_code;
       const errorMessage = typeof record.error_message === "string" ? record.error_message : current.error_message;
       return {
@@ -944,7 +950,7 @@ export async function nativeTraceGet(
   options: NativeCallOptions = {},
 ): Promise<NativeTraceContext> {
   const params: Record<string, string> | undefined = traceparent === "" ? undefined : { traceparent };
-  const response = await nativeRequest(endpoint, "trace.get", params, instanceId, options.timeoutMs);
+  const response = await nativeRequest(endpoint, "trace.get", params, instanceId, options.timeoutMs, undefined, options.authTimeoutMs);
   const result = nativeResultRecord(response, "trace.get");
   return {
     traceparent: recordText(result, "traceparent"),
