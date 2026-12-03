@@ -114,6 +114,14 @@ function endpointFor(record: PluginInstanceRecord): IpcEndpoint | undefined {
   };
 }
 
+function nativeEndpointPort(record: PluginInstanceRecord): number {
+  return record.port ?? record.ipcEndpoint?.port ?? 0;
+}
+
+function hasNativeEndpoint(record: PluginInstanceRecord): boolean {
+  return record.port !== null || record.ipcEndpoint !== null;
+}
+
 function resolved(
   port: number,
   source: string,
@@ -144,8 +152,11 @@ export function resolveTarget(opts: TargetSelector, ctx: TargetContext): Resolve
     if (entry === undefined || !isAlive(entry.pid)) {
       throw new CliError(ExitCode.Transport, `unknown instance: ${opts.id} (run "gda list" to see running instances)`);
     }
-    const record = findPluginRecordByPort(entry.port);
-    return resolved(entry.port, "id", "id", record, entry);
+    const record = entry.port > 0
+      ? findPluginRecordByPort(entry.port)
+      : findPluginRecordByProject(entry.project);
+    const port = record !== undefined ? nativeEndpointPort(record) : entry.port;
+    return resolved(port, "id", "id", record, entry);
   }
 
   const projectOption = opts.project;
@@ -153,8 +164,8 @@ export function resolveTarget(opts: TargetSelector, ctx: TargetContext): Resolve
   const projectPath = scoped ? normalizePath(projectOption) : process.cwd();
 
   const record = findPluginRecordByProject(projectPath);
-  if (record !== undefined && record.port !== null) {
-    return resolved(record.port, scoped ? "project" : "cwd", "plugin-index", record);
+  if (record !== undefined && hasNativeEndpoint(record)) {
+    return resolved(nativeEndpointPort(record), scoped ? "project" : "cwd", "plugin-index", record);
   }
 
   const entry = ctx.findLiveByProject(projectPath);

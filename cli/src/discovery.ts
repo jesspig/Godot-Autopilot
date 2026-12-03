@@ -356,8 +356,9 @@ export async function nativeHello(
   endpoint: IpcEndpoint,
   instanceId = "",
   timeoutMs = DEFAULT_NATIVE_TIMEOUT_MS,
+  authTimeoutMs = DEFAULT_AUTH_TIMEOUT_MS,
 ): Promise<{ instance_id: string; capabilities: unknown }> {
-  const response = await nativeRequest(endpoint, "hello", {}, instanceId, timeoutMs);
+  const response = await nativeRequest(endpoint, "hello", {}, instanceId, timeoutMs, undefined, authTimeoutMs);
   const failure = gcpError(response);
   if (failure !== undefined) throw failure;
   const result = gcpResult(response);
@@ -375,8 +376,9 @@ export async function nativeCapabilities(
   endpoint: IpcEndpoint,
   instanceId = "",
   timeoutMs = DEFAULT_NATIVE_TIMEOUT_MS,
+  authTimeoutMs = DEFAULT_AUTH_TIMEOUT_MS,
 ): Promise<Record<string, unknown>> {
-  const response = await nativeRequest(endpoint, "capabilities.get", {}, instanceId, timeoutMs);
+  const response = await nativeRequest(endpoint, "capabilities.get", {}, instanceId, timeoutMs, undefined, authTimeoutMs);
   const failure = gcpError(response);
   if (failure !== undefined) throw failure;
   const result = gcpResult(response);
@@ -391,8 +393,9 @@ export async function nativeCatalogList(
   instanceId: string,
   params: Record<string, string> = {},
   timeoutMs = DEFAULT_NATIVE_TIMEOUT_MS,
+  authTimeoutMs = DEFAULT_AUTH_TIMEOUT_MS,
 ): Promise<NativeCatalogEntry[]> {
-  const response = await nativeRequest(endpoint, "catalog.list", { limit: "4096", ...params }, instanceId, timeoutMs);
+  const response = await nativeRequest(endpoint, "catalog.list", { limit: "4096", ...params }, instanceId, timeoutMs, undefined, authTimeoutMs);
   const failure = gcpError(response);
   if (failure !== undefined) throw failure;
   const result = gcpResult(response);

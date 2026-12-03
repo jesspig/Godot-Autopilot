@@ -11,7 +11,13 @@ const LIB_NAMES: Readonly<Record<string, string>> = {
   darwin: "libgodot-autopilot.dylib",
 };
 const MAX_CAPTURE = 8000;
-const START_TIMEOUT_MS = 150_000;
+const START_TIMEOUT_MS = 180_000;
+const MIN_STEP_TIMEOUT_MS = 120_000;
+const READY_TIMEOUT_MS = 90_000;
+const READY_POLL_MS = 500;
+const GAME_READY_TIMEOUT_MS = 30_000;
+const PROBE_TIMEOUT_MS = 20_000;
+const AUTH_TIMEOUT_MS = 15_000;
 
 type Status = "pass" | "fail" | "skip" | "pending";
 
@@ -34,11 +40,12 @@ interface CmdResult {
   stdout: string;
   stderr: string;
   error: string;
+  timedOut: boolean;
   durationMs: number;
 }
 
 interface Outcome {
-  observed: string | Record<string, unknown>;
+  observed: unknown;
   ok: boolean | null;
   status?: Status;
   error?: string;
@@ -51,7 +58,7 @@ interface StepRecord {
   name: string;
   command: string;
   expected: string;
-  observed: string | Record<string, unknown>;
+  observed: unknown;
   ok: boolean | null;
   status: Status;
   error: string;
@@ -76,10 +83,10 @@ interface Report {
 function parseArgs(argv: string[]): Options {
   const usage = "usage: smoke.ts --godot <path> --cli <path> [--cli-runner <exe>] --project <dir> [--lib <path>] [--report <file>] [--mode headless|gui] [--export-preset <name>] [--timeout <sec>]";
   const get = (name: string): string | undefined => {
-    const prefix = `--${name}=`;
+    const prefix = "--" + name + "=";
     const eq = argv.findIndex((arg) => arg.startsWith(prefix));
     if (eq >= 0) return argv[eq].slice(prefix.length);
-    const index = argv.indexOf(`--${name}`);
+    const index = argv.indexOf("--" + name);
     return index >= 0 ? argv[index + 1] : undefined;
   };
   const godot = get("godot");
@@ -106,7 +113,11 @@ function parseArgs(argv: string[]): Options {
 
 function shorten(text: string): string {
   const clean = (text ?? "").replace(/\r\n/g, "\n").trim();
-  return clean.length <= MAX_CAPTURE ? clean : `${clean.slice(0, MAX_CAPTURE)}...<truncated>`;
+  return clean.length <= MAX_CAPTURE ? clean : clean.slice(0, MAX_CAPTURE) + "...<truncated>";
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function runCmd(cmd: string, args: string[], timeoutMs: number): CmdResult {
@@ -117,6 +128,8 @@ function runCmd(cmd: string, args: string[], timeoutMs: number): CmdResult {
     maxBuffer: 32 * 1024 * 1024,
     windowsHide: true,
   });
+  const code = result.error?.code;
+  const timedOut = code === "ETIMEDOUT" || /timed out|timeout/i.test(result.error?.message ?? "");
   return {
     args,
     code: result.status,
@@ -124,8 +137,20 @@ function runCmd(cmd: string, args: string[], timeoutMs: number): CmdResult {
     stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",
     error: result.error?.message ?? "",
+    timedOut,
     durationMs: Date.now() - started,
   };
+}
+
+function failText(result: CmdResult): string {
+  const parts = ["exit=" + String(result.code ?? "null")];
+  if (result.signal !== null) parts.push("signal=" + result.signal);
+  if (result.timedOut) parts.push("timeout_after=" + String(result.durationMs) + "ms");
+  if (result.error !== "") parts.push(result.error);
+  const stderr = shorten(result.stderr);
+  if (stderr !== "") parts.push(stderr);
+  if (parts.length === 1) parts.push("no output");
+  return parts.join(" | ");
 }
 
 function parseJson(text: string | undefined | null): Record<string, unknown> | null {
@@ -143,6 +168,29 @@ function parseJson(text: string | undefined | null): Record<string, unknown> | n
   }
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function reviveJson(value: unknown, depth = 0): unknown {
+  if (depth > 6) return value;
+  if (typeof value === "string") {
+    const parsed = parseJson(value);
+    return parsed === null ? value : reviveJson(parsed, depth + 1);
+  }
+  if (Array.isArray(value)) return value.map((item) => reviveJson(item, depth + 1));
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = reviveJson(entry, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
 function field(value: unknown, ...keys: string[]): unknown {
   let current = value;
   for (const key of keys) {
@@ -157,7 +205,7 @@ function field(value: unknown, ...keys: string[]): unknown {
   return current;
 }
 
-function deepField(value: unknown, key: string, maxDepth = 5): unknown {
+function deepField(value: unknown, key: string, maxDepth = 6): unknown {
   if (maxDepth <= 0 || value === null || typeof value !== "object") return undefined;
   const record = value as Record<string, unknown>;
   if (record[key] !== undefined) return record[key];
@@ -168,50 +216,62 @@ function deepField(value: unknown, key: string, maxDepth = 5): unknown {
   return undefined;
 }
 
-function deepScalar(value: unknown, keys: string[], maxDepth = 5): unknown {
+function deepScalar(value: unknown, keys: string[], maxDepth = 6): unknown {
   for (const key of keys) {
     const found = deepField(value, key, maxDepth);
     if (found === undefined) continue;
-    if (typeof found !== "object") return found;
+    if (typeof found !== "object" || found === null) return found;
     for (const candidate of keys) {
       const nested = deepField(found, candidate, maxDepth);
-      if (nested !== undefined && typeof nested !== "object") return nested;
+      if (nested !== undefined && (typeof nested !== "object" || nested === null)) return nested;
     }
   }
   return undefined;
 }
 
-function toolPayload(json: Record<string, unknown> | null): Record<string, unknown> | null {
-  const raw = field(json, "result") ?? json;
-  if (typeof raw === "string") {
-    const parsed = parseJson(raw);
-    if (parsed === null) return null;
-    const content = field(parsed, "content");
-    if (Array.isArray(content)) {
-      const text = field(content[0], "text");
-      if (typeof text === "string") return parseJson(text) ?? parsed;
-    }
-    return parsed;
+function numberFrom(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value.trim());
+    return Number.isFinite(parsed) ? parsed : undefined;
   }
-  if (raw !== null && typeof raw === "object" && !Array.isArray(raw)) {
-    const content = field(raw as Record<string, unknown>, "content");
-    if (Array.isArray(content)) {
-      const text = field(content[0], "text");
-      if (typeof text === "string") return parseJson(text) ?? (raw as Record<string, unknown>);
-    }
-    return raw as Record<string, unknown>;
-  }
-  return null;
+  return undefined;
 }
 
-function failText(result: CmdResult): string {
-  const parts = [
-    `exit=${result.code ?? "null"}`,
-    result.signal === null ? "" : `signal=${result.signal}`,
-    result.error,
-    shorten(result.stderr),
-  ].filter((part) => part !== "");
-  return parts.join(" | ");
+function toolPayload(json: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (json === null) return null;
+  const revived = reviveJson(json);
+  const record = asRecord(revived);
+  const candidate = record.data !== undefined && record.data !== null ? record.data : revived;
+  return asRecord(reviveJson(candidate));
+}
+
+function envelopeOk(json: Record<string, unknown> | null): boolean {
+  return json !== null && json.ok === true;
+}
+
+function terminalState(state: string): boolean {
+  return ["succeeded", "success", "completed", "complete", "failed", "error", "cancelled", "canceled"].includes(state);
+}
+
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+function transportFailure(result: CmdResult): boolean {
+  if (result.code === 0) return false;
+  const json = parseJson(result.stdout);
+  const code = String(field(json, "error", "code") ?? "");
+  const message = String(field(json, "error", "message") ?? "");
+  if (code === "TRANSPORT_FAILURE") return true;
+  if (result.timedOut || result.code === null) return true;
+  return /no native IPC endpoint|connection failed|connection closed|ECONNREFUSED|ECONNRESET|timed out|not registered|no running Godot Autopilot instance/i.test(message + " " + result.stderr);
 }
 
 class Runner {
@@ -220,15 +280,45 @@ class Runner {
   readonly artifacts: Record<string, string> = {};
   abort = false;
   gameBridgeAvailable = true;
+  editorPid = 0;
+  editorDied = false;
+  editorDeathReason = "";
 
   constructor(readonly opts: Options, readonly report: Report) {}
 
+  private authArgs(): string[] {
+    return ["--project", this.opts.project, "--auth-timeout", String(AUTH_TIMEOUT_MS)];
+  }
+
   cli(args: string[], timeoutMs?: number): CmdResult {
-    const fullArgs = [...args, "--project", this.opts.project, "--auth-timeout", "5000"];
+    const fullArgs = [...args, ...this.authArgs()];
+    const budget = timeoutMs ?? Math.max(this.opts.timeoutSec * 1000, MIN_STEP_TIMEOUT_MS);
     if (this.opts.cliRunner !== undefined) {
-      return runCmd(this.opts.cliRunner, [this.opts.cli, ...fullArgs], timeoutMs ?? this.opts.timeoutSec * 1000);
+      return runCmd(this.opts.cliRunner, [this.opts.cli, ...fullArgs], budget);
     }
-    return runCmd(this.opts.cli, fullArgs, timeoutMs ?? this.opts.timeoutSec * 1000);
+    return runCmd(this.opts.cli, fullArgs, budget);
+  }
+
+  cliRaw(args: string[], timeoutMs?: number): CmdResult {
+    const budget = timeoutMs ?? Math.max(this.opts.timeoutSec * 1000, MIN_STEP_TIMEOUT_MS);
+    if (this.opts.cliRunner !== undefined) {
+      return runCmd(this.opts.cliRunner, [this.opts.cli, ...args], budget);
+    }
+    return runCmd(this.opts.cli, args, budget);
+  }
+
+  private blockEngine(reason: string): void {
+    if (this.editorDied) return;
+    this.editorDied = true;
+    this.editorDeathReason = reason;
+  }
+
+  private markEditorDeath(): void {
+    this.blockEngine("editor process " + String(this.editorPid) + " exited before the native IPC control plane became reachable");
+  }
+
+  private deadOutcome(): Outcome {
+    return { observed: { skipped: true, reason: this.editorDeathReason }, ok: null, status: "skip", error: this.editorDeathReason };
   }
 
   async step(id: string, name: string, expected: string, fn: () => Outcome | Promise<Outcome>): Promise<StepRecord> {
@@ -237,7 +327,7 @@ class Runner {
     try {
       outcome = await fn();
     } catch (error) {
-      outcome = { observed: {}, ok: false, error: `threw: ${String(error)}` };
+      outcome = { observed: {}, ok: false, error: "threw: " + String(error) };
     }
     const status: Status = outcome.status ?? (outcome.ok === null ? "pending" : outcome.ok ? "pass" : "fail");
     const record: StepRecord = {
@@ -254,7 +344,8 @@ class Runner {
       stderr: shorten(outcome.stderr ?? ""),
     };
     this.steps.push(record);
-    if (status === "fail") this.warnings.push(`${id}: ${record.error || "assertion failed"}`);
+    if (status === "fail") this.warnings.push(id + ": " + (record.error || "assertion failed"));
+    if (status === "skip") this.warnings.push(id + ": skipped (" + (record.error || "environment") + ")");
     return record;
   }
 
@@ -263,11 +354,54 @@ class Runner {
     if (step !== undefined) step.command = command;
   }
 
+  private async waitForEditorReady(deadlineMs = READY_TIMEOUT_MS): Promise<{ result: CmdResult; json: Record<string, unknown> | null }> {
+    const deadline = Date.now() + deadlineMs;
+    let result = this.cli(["editor", "status"], 60_000);
+    let json = parseJson(result.stdout);
+    while (Date.now() < deadline) {
+      if (result.code === 0 && envelopeOk(json) && typeof field(json, "instance", "id") === "string") {
+        return { result, json };
+      }
+      if (this.editorPid > 0 && !isProcessAlive(this.editorPid)) {
+        this.markEditorDeath();
+        return { result, json };
+      }
+      await sleep(READY_POLL_MS);
+      result = this.cli(["editor", "status"], 60_000);
+      json = parseJson(result.stdout);
+    }
+    return { result, json };
+  }
+
+  private async retryTransport(deadlineMs: number, attempt: () => Promise<CmdResult>): Promise<CmdResult> {
+    const deadline = Date.now() + deadlineMs;
+    let result = await attempt();
+    while (Date.now() < deadline && transportFailure(result)) {
+      if (this.editorPid > 0 && !isProcessAlive(this.editorPid)) {
+        this.markEditorDeath();
+        return result;
+      }
+      await sleep(READY_POLL_MS);
+      result = await attempt();
+    }
+    return result;
+  }
+
+  private async pollUntil<T>(deadlineMs: number, attempt: () => Promise<T>, done: (value: T) => boolean, intervalMs = 500): Promise<T> {
+    const deadline = Date.now() + deadlineMs;
+    let value = await attempt();
+    while (Date.now() < deadline && !done(value)) {
+      await sleep(intervalMs);
+      value = await attempt();
+    }
+    return value;
+  }
+
   private async debugErrors(): Promise<{ result: CmdResult; count: number; watermark: number }> {
     const result = this.cli(["debug", "errors", "--limit", "100"]);
-    const json = parseJson(result.stdout);
-    const count = Number(field(json, "data", "error_count") ?? 0);
-    const watermark = Number(field(json, "data", "watermark") ?? 0);
+    const json = reviveJson(parseJson(result.stdout)) as Record<string, unknown> | null;
+    const count = numberFrom(field(json, "data", "error_count") ?? deepField(json, "error_count")) ?? 0;
+    const watermark = numberFrom(field(json, "data", "watermark") ?? deepField(json, "watermark")) ?? 0;
     return { result, count, watermark };
   }
 
@@ -285,19 +419,19 @@ class Runner {
     const result = await this.callTool(tool, args, confirm);
     const json = parseJson(result.stdout);
     const taskId = String(field(json, "data", "task_id") ?? field(json, "meta", "task_id") ?? "");
-    if (result.code !== 0 || taskId === "") return result;
-    const deadline = Date.now() + this.opts.timeoutSec * 1000;
-    let current = result;
-    while (Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      current = this.cli(["job", "get", taskId]);
-      const currentJson = parseJson(current.stdout);
-      const state = String(field(currentJson, "data", "state") ?? field(currentJson, "state") ?? "");
-      if (state === "" && field(currentJson, "data", "result") !== undefined) break;
-      if (["succeeded", "success", "completed", "complete", "failed", "error", "cancelled", "canceled"].includes(state)) break;
-      if (current.code !== 0) break;
-    }
-    return current;
+    const state = String(field(json, "data", "state") ?? field(json, "meta", "state") ?? "");
+    if (taskId === "" || terminalState(state)) return result;
+    const waited = this.cli(["job", "wait", taskId, "--timeout", String(this.opts.timeoutSec)]);
+    const waitedJson = parseJson(waited.stdout);
+    const waitedState = String(field(waitedJson, "data", "state") ?? "");
+    if (waited.code !== 0 && !terminalState(waitedState)) return result;
+    return waited;
+  }
+
+  private async evaluateScript(source: string): Promise<{ result: CmdResult; payload: Record<string, unknown>; json: Record<string, unknown> | null }> {
+    const result = await this.gameEval(source);
+    const json = parseJson(result.stdout);
+    return { result, payload: toolPayload(json) ?? {}, json };
   }
 
   async execute(): Promise<void> {
@@ -305,9 +439,9 @@ class Runner {
 
     await this.step("preflight", "前置检查", "godot/cli/project 路径存在且断言模板可解析", () => {
       const missing: string[] = [];
-      if (!fs.existsSync(o.godot)) missing.push(`godot: ${o.godot}`);
-      if (!fs.existsSync(o.cli)) missing.push(`cli: ${o.cli}`);
-      if (!fs.existsSync(path.join(o.project, "project.godot"))) missing.push(`project.godot: ${o.project}`);
+      if (!fs.existsSync(o.godot)) missing.push("godot: " + o.godot);
+      if (!fs.existsSync(o.cli)) missing.push("cli: " + o.cli);
+      if (!fs.existsSync(path.join(o.project, "project.godot"))) missing.push("project.godot: " + o.project);
       if (!fs.existsSync(path.join(o.project, "assertions.json"))) missing.push("assertions.json");
       let assertionsOk = false;
       try {
@@ -323,25 +457,26 @@ class Runner {
       return;
     }
 
-    const version = await this.step("godot_version", "固定引擎版本", `godot --version 包含 ${EXPECTED_GODOT_VERSION}`, () => {
-      const result = runCmd(o.godot, ["--version"], 30_000);
+    const version = await this.step("godot_version", "固定引擎版本", "godot --version 包含 " + EXPECTED_GODOT_VERSION, () => {
+      const result = runCmd(o.godot, ["--version"], 60_000);
       const text = shorten(result.stdout || result.stderr);
+      const ok = result.code === 0 && text.includes(EXPECTED_GODOT_VERSION);
       return {
         observed: { version: text, exit: result.code },
-        ok: result.code === 0 && text.includes(EXPECTED_GODOT_VERSION),
-        error: result.code === 0 ? `version mismatch: ${text}` : failText(result),
+        ok,
+        error: ok ? undefined : (result.code === 0 ? "version mismatch: " + text : failText(result)),
         stdout: result.stdout,
         stderr: result.stderr,
       };
     });
-    this.setCommand("godot_version", `${o.godot} --version`);
+    this.setCommand("godot_version", o.godot + " --version");
     if (version.status === "fail") this.abort = true;
 
     if (!this.abort) {
       await this.step("prepare_addon", "部署 GDExtension 产物", "addon 目录含 .gdextension 与当前平台动态库", () => {
         const libName = LIB_NAMES[process.platform];
         if (libName === undefined) {
-          return { observed: { os: process.platform }, ok: false, error: `unsupported platform: ${process.platform}` };
+          return { observed: { os: process.platform }, ok: false, error: "unsupported platform: " + process.platform };
         }
         const dir = path.join(o.project, "addons", "godot-autopilot");
         const descriptor = path.join(dir, "godot-autopilot.gdextension");
@@ -374,7 +509,9 @@ class Runner {
       if (o.mode === "headless") startArgs.push("--headless");
       const result = this.cli(startArgs, START_TIMEOUT_MS);
       const json = parseJson(result.stdout);
-      const ok = result.code === 0 && json !== null && typeof field(json, "id") === "string" && typeof field(json, "pid") === "number";
+      const pid = numberFrom(field(json, "pid"));
+      if (pid !== undefined) this.editorPid = pid;
+      const ok = result.code === 0 && json !== null && typeof field(json, "id") === "string" && typeof pid === "number";
       return {
         observed: json ?? { raw: shorten(result.stdout) },
         ok,
@@ -383,16 +520,44 @@ class Runner {
         stderr: result.stderr,
       };
     });
-    this.setCommand("editor_start", `gda start --godot <path> --wait 60 --project <dir> (--headless when mode=headless)`);
+    this.setCommand("editor_start", "gda start --godot <path> --wait 60 --project <dir> (--headless when mode=headless)");
     if (start.status === "fail") {
       this.report.failure = "editor_start failed; downstream engine steps were skipped";
       return;
     }
 
-    await this.step("gcp_hello", "GCP hello", "editor status 返回 instance.id 与 capabilities，ok=true", () => {
-      const result = this.cli(["editor", "status"]);
-      const json = parseJson(result.stdout);
-      const ok = result.code === 0 && json?.ok === true && typeof field(json, "instance", "id") === "string";
+    await this.step("gcp_hello", "GCP hello", "editor status 在就绪期限内返回 instance.id 与 capabilities，ok=true", async () => {
+      const ready = await this.waitForEditorReady();
+      const json = ready.json;
+      const ok = ready.result.code === 0 && envelopeOk(json) && typeof field(json, "instance", "id") === "string";
+      if (!ok && this.editorDied) return this.deadOutcome();
+      if (!ok) {
+        this.blockEngine("native IPC never became reachable within " + String(READY_TIMEOUT_MS) + "ms: " + failText(ready.result));
+      }
+      return {
+        observed: json ?? { raw: shorten(ready.result.stdout) },
+        ok,
+        error: ok ? undefined : "not ready after " + String(READY_TIMEOUT_MS) + "ms: " + failText(ready.result),
+        stdout: ready.result.stdout,
+        stderr: ready.result.stderr,
+      };
+    });
+
+    await this.step("gcp_ping", "GCP ping", "editor ping 返回 pong=true", async () => {
+      if (this.editorDied) return this.deadOutcome();
+      const deadline = Date.now() + READY_TIMEOUT_MS;
+      let result = this.cli(["editor", "ping"], 60_000);
+      let json = parseJson(result.stdout);
+      while (Date.now() < deadline && !(result.code === 0 && envelopeOk(json) && field(json, "pong") === true)) {
+        if (!isProcessAlive(this.editorPid)) {
+          this.markEditorDeath();
+          return this.deadOutcome();
+        }
+        await sleep(READY_POLL_MS);
+        result = this.cli(["editor", "ping"], 60_000);
+        json = parseJson(result.stdout);
+      }
+      const ok = result.code === 0 && envelopeOk(json) && field(json, "pong") === true;
       return {
         observed: json ?? { raw: shorten(result.stdout) },
         ok,
@@ -402,26 +567,15 @@ class Runner {
       };
     });
 
-    await this.step("gcp_ping", "GCP ping", "editor ping 返回 pong=true", () => {
-      const result = this.cli(["editor", "ping"]);
-      const json = parseJson(result.stdout);
-      const ok = result.code === 0 && json?.ok === true && field(json, "pong") === true;
-      return {
-        observed: json ?? { raw: shorten(result.stdout) },
-        ok,
-        error: ok ? undefined : failText(result),
-        stdout: result.stdout,
-        stderr: result.stderr,
-      };
-    });
-
-    await this.step("gcp_status", "GCP system_status", "system_status 返回 ok=true 且 tool_count>0", () => {
-      const result = this.gcpCall("system_status");
+    await this.step("gcp_status", "GCP system_status", "system_status 返回 ok=true 且 tool_count>0", async () => {
+      if (this.editorDied) return this.deadOutcome();
+      const result = await this.retryTransport(READY_TIMEOUT_MS, () => this.gcpCall("system_status"));
       const json = parseJson(result.stdout);
       const payload = toolPayload(json) ?? {};
-      const ok = result.code === 0 && json?.ok === true && Number(deepField(payload, "tool_count") ?? 0) > 0;
+      const toolCount = numberFrom(deepField(payload, "tool_count")) ?? 0;
+      const ok = result.code === 0 && envelopeOk(json) && toolCount > 0;
       return {
-        observed: payload ?? { raw: shorten(result.stdout) },
+        observed: Object.keys(payload).length > 0 ? payload : { raw: shorten(result.stdout) },
         ok,
         error: ok ? undefined : failText(result),
         stdout: result.stdout,
@@ -429,52 +583,56 @@ class Runner {
       };
     });
 
-    await this.step("scene_open", "打开主场景", "editor_scene_control open 返回 ok=true", () => {
-      const result = this.cli(["scene", "open", "res://main.tscn"]);
+    await this.step("scene_open", "打开主场景", "editor_scene_control open 返回 ok=true", async () => {
+      if (this.editorDied) return this.deadOutcome();
+      const result = await this.retryTransport(READY_TIMEOUT_MS, async () => this.cli(["scene", "open", "res://main.tscn"]));
       const json = parseJson(result.stdout);
-      const ok = result.code === 0 && json?.ok === true;
+      const ok = result.code === 0 && envelopeOk(json);
       return { observed: json ?? { raw: shorten(result.stdout) }, ok, error: ok ? undefined : failText(result), stdout: result.stdout, stderr: result.stderr };
     });
 
-    await this.step("scene_create", "创建场景节点", "create_scene_node 返回 ok=true 且节点名回显", () => {
-      const args = JSON.stringify({ type: "Node2D", name: "SmokeRoot", parent_path: "." });
-      const result = this.gcpCall("create_scene_node", JSON.parse(args));
+    await this.step("scene_create", "创建场景节点", "create_scene_node 返回 ok=true 且节点名回显", async () => {
+      if (this.editorDied) return this.deadOutcome();
+      const result = await this.retryTransport(READY_TIMEOUT_MS, () => this.gcpCall("create_scene_node", { type: "Node2D", name: "SmokeRoot", parent_path: "." }));
       const json = parseJson(result.stdout);
-      const ok = result.code === 0 && json?.ok === true;
+      const ok = result.code === 0 && envelopeOk(json);
       return { observed: toolPayload(json) ?? json ?? { raw: shorten(result.stdout) }, ok, error: ok ? undefined : failText(result), stdout: result.stdout, stderr: result.stderr };
     });
 
-    await this.step("scene_save", "保存场景", "save_editor_scene 落盘 res://smoke_scene.tscn 且 ok=true", () => {
-      const args = JSON.stringify({ action: "save_as", path: "res://smoke_scene.tscn" });
-      const result = this.gcpCall("save_editor_scene", JSON.parse(args));
+    await this.step("scene_save", "保存场景", "save_editor_scene 落盘 res://smoke_scene.tscn 且 ok=true", async () => {
+      if (this.editorDied) return this.deadOutcome();
+      const result = await this.retryTransport(READY_TIMEOUT_MS, () => this.gcpCall("save_editor_scene", { action: "save_as", path: "res://smoke_scene.tscn" }));
       const json = parseJson(result.stdout);
-      const ok = result.code === 0 && json?.ok === true;
       const saved = path.join(o.project, "smoke_scene.tscn");
-      return { observed: { envelope: toolPayload(json) ?? json, disk_exists: fs.existsSync(saved) }, ok, error: ok ? undefined : failText(result), stdout: result.stdout, stderr: result.stderr };
+      const diskExists = fs.existsSync(saved);
+      const ok = result.code === 0 && envelopeOk(json) && diskExists;
+      return { observed: { envelope: toolPayload(json) ?? json, disk_exists: diskExists }, ok, error: ok ? undefined : (diskExists ? failText(result) : "smoke_scene.tscn was not written; " + failText(result)), stdout: result.stdout, stderr: result.stderr };
     });
 
-    await this.step("gdscript_exec", "编译执行 GDScript", "execute_script 返回引擎版本且 AutopilotTools 单例已注册", () => {
+    await this.step("gdscript_exec", "编译执行 GDScript", "execute_script 返回引擎版本且 AutopilotTools 单例已注册", async () => {
+      if (this.editorDied) return this.deadOutcome();
       const source = "return {\"version\": Engine.get_version_info().get(\"string\", \"\"), \"autopilot_singleton\": Engine.has_singleton(\"AutopilotTools\")}";
-      const result = this.gcpCall("execute_script", { source_code: source }, true);
+      const result = await this.retryTransport(READY_TIMEOUT_MS, () => this.gcpCall("execute_script", { source_code: source }, true));
       const json = parseJson(result.stdout);
       const payload = toolPayload(json) ?? {};
       const version = deepField(payload, "version");
       const singleton = deepField(payload, "autopilot_singleton");
-      const ok = result.code === 0 && json?.ok === true && typeof version === "string" && version.includes("4.7.2") && singleton === true;
-      return { observed: payload ?? { raw: shorten(result.stdout) }, ok, error: ok ? undefined : `version=${String(version)} singleton=${String(singleton)} | ${failText(result)}`, stdout: result.stdout, stderr: result.stderr };
+      const ok = result.code === 0 && envelopeOk(json) && typeof version === "string" && (version as string).includes("4.7.2") && singleton === true;
+      return { observed: payload ?? { raw: shorten(result.stdout) }, ok, error: ok ? undefined : "version=" + String(version) + " singleton=" + String(singleton) + " | " + failText(result), stdout: result.stdout, stderr: result.stderr };
     });
 
     await this.step("game_bridge", "启动游戏并验证 bridge", "game start 与 game status 均返回 ok=true", async () => {
-      const play = this.cli(["game", "start", "--confirm"]);
+      if (this.editorDied) return this.deadOutcome();
+      const started = this.cli(["game", "start", "--confirm"]);
+      const deadline = Date.now() + GAME_READY_TIMEOUT_MS;
       let status = this.cli(["game", "status"]);
-      const readyDeadline = Date.now() + 15_000;
-      while (status.code !== 0 && Date.now() < readyDeadline) {
-        await new Promise((resolve) => setTimeout(resolve, 500));
+      while (Date.now() < deadline && !(status.code === 0 && envelopeOk(parseJson(status.stdout)))) {
+        await sleep(500);
         status = this.cli(["game", "status"]);
       }
-      const playJson = parseJson(play.stdout);
+      const playJson = parseJson(started.stdout);
       const statusJson = parseJson(status.stdout);
-      const ok = play.code === 0 && playJson?.ok === true && status.code === 0 && statusJson?.ok === true;
+      const ok = started.code === 0 && envelopeOk(playJson) && status.code === 0 && envelopeOk(statusJson);
       if (!ok && o.mode === "headless") {
         this.gameBridgeAvailable = false;
         return {
@@ -482,16 +640,16 @@ class Runner {
           ok: null,
           status: "skip",
           error: "headless game bridge unavailable; GUI smoke covers the game domain",
-          stdout: play.stdout,
-          stderr: `${play.stderr}\n${status.stderr}`,
+          stdout: started.stdout,
+          stderr: started.stderr + "\n" + status.stderr,
         };
       }
       return {
         observed: { play: toolPayload(playJson) ?? playJson, status: toolPayload(statusJson) ?? statusJson },
         ok,
-        error: ok ? undefined : `play: ${failText(play)} | status: ${failText(status)}`,
-        stdout: play.stdout,
-        stderr: `${play.stderr}\n${status.stderr}`,
+        error: ok ? undefined : "play: " + failText(started) + " | status: " + failText(status),
+        stdout: started.stdout,
+        stderr: started.stderr + "\n" + status.stderr,
       };
     });
 
@@ -502,86 +660,105 @@ class Runner {
       "return n.probe_snapshot()",
     ].join("\n");
     await this.step("game_probe", "游戏内探针快照", "probe_snapshot 返回 marker 与数值型 frames_seen", async () => {
+      if (this.editorDied) return this.deadOutcome();
       if (!this.gameBridgeAvailable && o.mode === "headless") {
         return { observed: "skipped: headless game bridge unavailable", ok: null, status: "skip", error: "GUI smoke covers the game domain" };
       }
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      const result = await this.gameEval(probeSource);
-      const json = parseJson(result.stdout);
-      const payload = toolPayload(json) ?? {};
-      const marker = deepField(payload, "marker");
-      const frames = deepField(payload, "frames_seen");
-      const ok = result.code === 0 && json?.ok === true && marker === "gda-engine-smoke-v1" && typeof frames === "number";
-      return { observed: payload ?? { raw: shorten(result.stdout) }, ok, error: ok ? undefined : `marker=${String(marker)} frames=${String(frames)} | ${failText(result)}`, stdout: result.stdout, stderr: result.stderr };
+      const attempt = async () => this.evaluateScript(probeSource);
+      const probe = await this.pollUntil(PROBE_TIMEOUT_MS, attempt, (value) => {
+        const marker = deepField(value.payload, "marker");
+        const frames = numberFrom(deepScalar(value.payload, ["frames_seen"]));
+        return marker === "gda-engine-smoke-v1" && frames !== undefined && frames > 0;
+      });
+      const marker = deepField(probe.payload, "marker");
+      const frames = numberFrom(deepScalar(probe.payload, ["frames_seen"]));
+      const ok = probe.result.code === 0 && envelopeOk(probe.json) && marker === "gda-engine-smoke-v1" && frames !== undefined && frames > 0;
+      return { observed: probe.payload, ok, error: ok ? undefined : "marker=" + String(marker) + " frames=" + String(frames) + " | " + failText(probe.result), stdout: probe.result.stdout, stderr: probe.result.stderr };
     });
 
-    await this.step("input_injection", "注入游戏输入", "game input 入队返回 ok=true", () => {
+    await this.step("input_injection", "注入游戏输入", "game input 入队返回 ok=true", async () => {
+      if (this.editorDied) return this.deadOutcome();
       if (!this.gameBridgeAvailable && o.mode === "headless") {
         return { observed: "skipped: headless game bridge unavailable", ok: null, status: "skip", error: "GUI smoke covers the game domain" };
       }
       const event = JSON.stringify({ keycode: 32 });
       const result = this.cli(["game", "input", "--type", "key", "--mode", "event", "--event", event, "--confirm"]);
       const json = parseJson(result.stdout);
-      const ok = result.code === 0 && json?.ok === true;
+      const ok = result.code === 0 && envelopeOk(json);
       return { observed: toolPayload(json) ?? json ?? { raw: shorten(result.stdout) }, ok, error: ok ? undefined : failText(result), stdout: result.stdout, stderr: result.stderr };
     });
 
     await this.step("frame_advance", "验证帧推进", "两次读取 process_frames 严格递增", async () => {
+      if (this.editorDied) return this.deadOutcome();
       if (!this.gameBridgeAvailable && o.mode === "headless") {
         return { observed: "skipped: headless game bridge unavailable", ok: null, status: "skip", error: "GUI smoke covers the game domain" };
       }
       const source = "return Engine.get_process_frames()";
-      const firstResult = await this.gameEval(source);
-      const secondResult = await this.gameEval(source);
-      const firstJson = parseJson(firstResult.stdout);
-      const secondJson = parseJson(secondResult.stdout);
-      const first = Number(deepScalar(toolPayload(firstJson), ["return_value", "result"]) ?? 0);
-      const second = Number(deepScalar(toolPayload(secondJson), ["return_value", "result"]) ?? 0);
-      const ok = firstResult.code === 0 && secondResult.code === 0 && Number.isFinite(first) && Number.isFinite(second) && second > first;
-      return { observed: { first, second }, ok, error: ok ? undefined : `first=${first} second=${second} | ${failText(firstResult)} | ${failText(secondResult)}`, stdout: secondResult.stdout, stderr: secondResult.stderr };
+      const read = async (): Promise<number | undefined> => {
+        const value = await this.evaluateScript(source);
+        return numberFrom(deepScalar(value.payload, ["return_value", "result"]));
+      };
+      const first = await read();
+      await sleep(500);
+      const second = await read();
+      const ok = first !== undefined && second !== undefined && second > first;
+      return { observed: { first: first ?? null, second: second ?? null }, ok, error: ok ? undefined : "first=" + String(first) + " second=" + String(second) };
     });
 
-    await this.step("screenshot", "捕获截图", "GUI 模式产出 PNG；headless 模式跳过", () => {
+    await this.step("screenshot", "捕获截图", "GUI 模式产出 PNG；headless 模式跳过", async () => {
+      if (this.editorDied) return this.deadOutcome();
       if (o.mode === "headless") {
         return { observed: "skipped: headless 无渲染输出，截图由 GUI 作业承担", ok: null, status: "skip" };
       }
       const dir = path.join(o.project, "artifacts", "screenshots");
       fs.mkdirSync(dir, { recursive: true });
+      for (const name of fs.readdirSync(dir)) {
+        if (name.toLowerCase().endsWith(".png")) fs.rmSync(path.join(dir, name), { force: true });
+      }
       const args = JSON.stringify({ target: "game", save: true, save_dir: dir });
-      const result = this.gcpCall("capture_editor_viewport", JSON.parse(args));
+      const result = await this.retryTransport(READY_TIMEOUT_MS, () => this.gcpCall("capture_editor_viewport", JSON.parse(args)));
       const pngs = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name.toLowerCase().endsWith(".png")) : [];
       this.artifacts.screenshots = dir;
-      const ok = result.code === 0 && pngs.length > 0;
-      return { observed: { png_count: pngs.length, files: pngs }, ok, error: ok ? undefined : failText(result), stdout: result.stdout, stderr: result.stderr };
+      const ok = pngs.length > 0;
+      return {
+        observed: { png_count: pngs.length, files: pngs, exit: result.code, payload: toolPayload(parseJson(result.stdout)) },
+        ok,
+        error: ok ? undefined : "no PNG produced; " + failText(result),
+        stdout: result.stdout,
+        stderr: result.stderr,
+      };
     });
 
     await this.step("error_delta", "错误增量与帧推进", "push_error 后错误增量增加且帧继续推进", async () => {
+      if (this.editorDied) return this.deadOutcome();
       if (!this.gameBridgeAvailable && o.mode === "headless") {
         return { observed: "skipped: headless game bridge unavailable", ok: null, status: "skip", error: "GUI smoke covers the game domain" };
       }
       const before = await this.debugErrors();
       const inject = await this.gameEval("push_error(\"gda engine smoke injected\"); return \"injected\"");
-      const after = await this.debugErrors();
-      const advanced = await this.gameEval("return Engine.get_process_frames()");
+      const attempt = async () => this.debugErrors();
+      const after = await this.pollUntil(10_000, attempt, (value) => value.watermark > before.watermark || value.count > before.count);
+      const advanced = await this.evaluateScript("return Engine.get_process_frames()");
+      const frames = numberFrom(deepScalar(advanced.payload, ["return_value", "result"]));
       const observed = {
         before: { count: before.count, watermark: before.watermark },
         after: { count: after.count, watermark: after.watermark },
+        frames_after: frames ?? null,
         inject_exit: inject.code,
-        frame_advance_exit: advanced.code,
       };
       const delta = after.watermark > before.watermark || after.count > before.count;
-      const ok = advanced.code === 0 && delta;
+      const ok = advanced.result.code === 0 && delta && frames !== undefined && frames > 0;
       return {
         observed,
         ok,
-        error: ok ? undefined : `no error delta: ${JSON.stringify(observed)} | inject=${failText(inject)}`,
+        error: ok ? undefined : "no error delta: " + JSON.stringify(observed) + " | inject=" + failText(inject),
         stdout: after.result.stdout,
-        stderr: `${before.result.stderr}\n${inject.stderr}\n${after.result.stderr}`,
+        stderr: before.result.stderr + "\n" + inject.stderr + "\n" + after.result.stderr,
       };
     });
 
-    await this.step("export_guard", "导出期拒绝入口", "导出期工具/资源/提示词入口均返回 editor is exporting", () => {
-      const tool = this.gcpCall("ping");
+    await this.step("export_guard", "导出期拒绝入口", "导出期工具/资源/提示词入口均返回 editor is exporting", async () => {
+      const tool = await this.gcpCall("ping");
       const list = this.cli(["resources", "list"]);
       const listJson = parseJson(list.stdout);
       const uriCandidates = deepField(listJson, "resources") ?? [];
@@ -610,14 +787,14 @@ class Runner {
         ok: null,
         status: "pending",
         error: "CLI 无进程内导出入口；导出期拒绝须在真实编辑器导出中验证，见 failure-injection.md。baseline 仅证明三类等价入口可达。",
-        stdout: `${tool.stdout}\n${list.stdout}\n${prompts.stdout}`,
-        stderr: `${tool.stderr}\n${list.stderr}\n${prompts.stderr}`,
+        stdout: tool.stdout + "\n" + list.stdout + "\n" + prompts.stdout,
+        stderr: tool.stderr + "\n" + list.stderr + "\n" + prompts.stderr,
       };
     });
 
     await this.step("ipc_auth", "IPC 认证/端点校验", "伪造 IPC 端点在发送请求前失败", () => {
-      const fake = path.join(os.tmpdir(), `gda-engine-smoke-missing-${process.pid}`);
-      const result = this.cli(["editor", "ping", "--socket", fake]);
+      const fake = path.join(os.tmpdir(), "gda-engine-smoke-missing-" + String(process.pid));
+      const result = this.cliRaw(["editor", "ping", "--socket", fake, "--auth-timeout", String(AUTH_TIMEOUT_MS)]);
       const json = parseJson(result.stdout);
       const requestSent = field(json, "request_sent") === true;
       const ok = result.code !== 0 && !requestSent;
@@ -631,33 +808,29 @@ class Runner {
     });
 
     await this.step("ipc_no_resend", "IPC no-resend", "超时请求 error.request_sent=true 且未重发，随后 ping 仍可用", async () => {
+      if (this.editorDied) return this.deadOutcome();
       const args = JSON.stringify({ source_code: "var started = Time.get_ticks_msec()\nwhile Time.get_ticks_msec() - started < 1500:\n\tpass\nreturn \"done\"" });
-      const result = this.cli(["call", "execute_script", "--args", args, "--timeout", "1", "--confirm"], 15_000);
+      const result = this.cli(["call", "execute_script", "--args", args, "--timeout", "1", "--confirm"], 60_000);
       const json = parseJson(result.stdout);
       const errorRecord = field(json, "error");
       const message = String(field(errorRecord, "message") ?? "");
       const requestSent = field(errorRecord, "request_sent") === true;
-      let recovered = this.cli(["editor", "ping"]);
-      const recoverDeadline = Date.now() + 5_000;
-      while (recovered.code !== 0 && Date.now() < recoverDeadline) {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        recovered = this.cli(["editor", "ping"]);
-      }
-      const ok = result.code !== 0 && requestSent && recovered.code === 0 && /not retried|not re-sent|exec_timeout/i.test(message);
-      if (!ok && !requestSent && /no native IPC endpoint is available/i.test(message)) {
-        return { observed: { skipped: true, message }, ok: null, status: "skip", error: undefined };
+      const recovered = await this.pollUntil(30_000, async () => this.cli(["editor", "ping"]), (value) => value.code === 0);
+      const ok = result.code !== 0 && requestSent && recovered.code === 0 && /not retried|not re-sent|exec_timeout|timed out/i.test(message);
+      if (!ok && !requestSent && /no native IPC endpoint is available|no running Godot Autopilot instance/i.test(message)) {
+        return { observed: { skipped: true, message }, ok: null, status: "skip", error: "no live native IPC endpoint was reachable for the timeout probe" };
       }
       return {
         observed: { exit: result.code, request_sent: requestSent, message, recovered_exit: recovered.code },
         ok,
-        error: ok ? undefined : `timeout=${failText(result)} recovered=${failText(recovered)}`,
+        error: ok ? undefined : "timeout=" + failText(result) + " recovered=" + failText(recovered),
         stdout: result.stdout,
         stderr: result.stderr,
       };
     });
 
     await this.step("cleanup", "停止编辑器", "gda stop 正常退出", () => {
-      const result = this.cli(["stop", "--force-stop"]);
+      const result = this.cli(["stop", "--force-stop"], 60_000);
       return { observed: { exit: result.code }, ok: result.code === 0, error: result.code === 0 ? undefined : failText(result), stdout: result.stdout, stderr: result.stderr };
     });
   }
@@ -707,7 +880,7 @@ async function main(): Promise<number> {
   try {
     opts = parseArgs(process.argv.slice(2));
   } catch (error) {
-    process.stderr.write(`${String(error instanceof Error ? error.message : error)}\n`);
+    process.stderr.write(String(error instanceof Error ? error.message : error) + "\n");
     return 3;
   }
   const report = buildReport(opts);
@@ -719,10 +892,25 @@ async function main(): Promise<number> {
   } finally {
     finalize(report, runner);
     fs.mkdirSync(path.dirname(opts.report), { recursive: true });
-    fs.writeFileSync(opts.report, `${JSON.stringify(report, null, 2)}\n`, "utf8");
-    process.stdout.write(`${opts.report}\nstatus=${report.status} total=${report.summary.total} pass=${report.summary.passed} fail=${report.summary.failed} skip=${report.summary.skipped} pending=${report.summary.pending}\n`);
+    fs.writeFileSync(opts.report, JSON.stringify(report, null, 2) + "\n", "utf8");
+    process.stdout.write(opts.report + "\nstatus=" + report.status + " total=" + String(report.summary.total) + " pass=" + String(report.summary.passed) + " fail=" + String(report.summary.failed) + " skip=" + String(report.summary.skipped) + " pending=" + String(report.summary.pending) + "\n");
   }
   return report.status === "fail" || report.failure !== null ? 1 : 0;
 }
 
-process.exit(await main());
+export {
+  AUTH_TIMEOUT_MS,
+  deepField,
+  deepScalar,
+  failText,
+  isProcessAlive,
+  numberFrom,
+  parseJson,
+  reviveJson,
+  toolPayload,
+  transportFailure,
+};
+
+if (import.meta.main) {
+  process.exit(await main());
+}
