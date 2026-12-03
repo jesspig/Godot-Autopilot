@@ -32,8 +32,9 @@ class DynamicDispatchFixture : public ::testing::Test {
 protected:
   void SetUp() override {
     queue_.drain();
-    godot_autopilot::install_tool_handlers(queue_, catalog_, index_, 9540,
-                                           ToolSurfaceMode::Meta);
+    const auto registry = godot_autopilot::install_tool_handlers(
+        queue_, 9540, ToolSurfaceMode::Meta);
+    godot_autopilot::refresh_derived(registry, catalog_, index_);
     godot_autopilot::runtime_ops::set_editor_queue(&queue_);
     godot_autopilot::dynamic_specs::enabled().store(true);
   }
@@ -45,6 +46,7 @@ protected:
     }
     godot_autopilot::dynamic_specs::enabled().store(true);
     godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), catalog_, index_);
     godot_autopilot::clear_active_registry();
     godot_autopilot::dispatch::clear_handlers();
     godot_autopilot::runtime_ops::set_editor_queue(nullptr);
@@ -76,6 +78,7 @@ TEST_F(DynamicDispatchFixture, DynamicHandlerRecursionUsesUnifiedDispatchDepth) 
         godot_autopilot::dispatch::capture_depth_context());
   });
   godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), catalog_, index_);
 
   const godot_autopilot::util::JsonValue result = godot_autopilot::dispatch::call_handler(
       "dynamic_recursive", godot_autopilot::util::JsonValue::Parse("{}"),
@@ -90,6 +93,7 @@ TEST_F(DynamicDispatchFixture, DisabledToolsDisappearAndCallsAreRejected) {
     return godot_autopilot::util::JsonValue::Parse(R"({"result":"ok"})");
   });
   godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), catalog_, index_);
 
   ASSERT_TRUE(catalog_.get_tool("toggle_tool").has_value());
   ASSERT_NE(godot_autopilot::get_active_registry()->find("toggle_tool"),
@@ -101,6 +105,7 @@ TEST_F(DynamicDispatchFixture, DisabledToolsDisappearAndCallsAreRejected) {
 
   godot_autopilot::dynamic_specs::enabled().store(false);
   godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), catalog_, index_);
 
   EXPECT_FALSE(catalog_.get_tool("toggle_tool").has_value());
   EXPECT_EQ(godot_autopilot::get_active_registry()->find("toggle_tool"),
@@ -112,6 +117,7 @@ TEST_F(DynamicDispatchFixture, DisabledToolsDisappearAndCallsAreRejected) {
 
   godot_autopilot::dynamic_specs::enabled().store(true);
   godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), catalog_, index_);
   EXPECT_TRUE(catalog_.get_tool("toggle_tool").has_value());
   EXPECT_EQ(code_of(godot_autopilot::dispatch::call_handler(
                 "toggle_tool", godot_autopilot::util::JsonValue::Parse("{}"))),
@@ -124,6 +130,7 @@ TEST_F(DynamicDispatchFixture, ZeroParamDynamicToolRejectsNonObjectArguments) {
     return godot_autopilot::util::JsonValue::Parse(R"({"result":"ok"})");
   });
   godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), catalog_, index_);
 
   const godot_autopilot::util::JsonValue result = godot_autopilot::dispatch::call_handler(
       "zero_param", godot_autopilot::util::JsonValue::Parse("[]"));
@@ -152,6 +159,7 @@ TEST_F(DynamicDispatchFixture, InvalidDynamicDefinitionsFailClosedAtRuntime) {
     godot_autopilot::dynamic_specs::store().push_back(std::move(unsupported));
   }
   godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), catalog_, index_);
 
   EXPECT_EQ(code_of(godot_autopilot::dispatch::call_handler(
                 "duplicate_params", godot_autopilot::util::JsonValue::Parse("{}"))),
