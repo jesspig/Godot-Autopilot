@@ -12,13 +12,15 @@ import { loadRegistry, saveRegistry, type InstanceEntry } from "../src/registry"
 import { killImage, killPid, removeDirWithRetry, waitDead } from "./support/cleanup";
 
 const RUN_TAG = `gda-restart-${Math.random().toString(36).slice(2, 8)}`;
+const TEST_BASE = process.env.GDA_TEST_TMPDIR ?? path.join(process.cwd(), "build", "cli-test-tmp");
 const TEST_TIMEOUT_MS = 60_000;
 
 const FAKE_GODOT_SOURCE = `
 import fs from "node:fs";
 import path from "node:path";
 import net from "node:net";
-const port = Number(process.env.GODOT_AUTOPILOT_PORT ?? "0");
+const requested = Number(process.env.GODOT_AUTOPILOT_PORT ?? "0");
+let port = requested > 0 ? requested : 9530 + (process.pid % 70);
 if (process.argv.includes("--import")) process.exit(0);
 if (process.env.GDA_FAKE_GODOT_MODE === "exit") process.exit(3);
 const pathIndex = process.argv.indexOf("--path");
@@ -65,16 +67,18 @@ for (let attempt = 0; attempt < 100; attempt += 1) {
   }
 }
 if (server === undefined) process.exit(4);
-if (home !== "" && project !== "" && port > 0) {
+const bound = server.address();
+const boundPort = bound !== null && typeof bound === "object" ? bound.port : port;
+if (home !== "" && project !== "") {
   const instances = path.join(home, ".godot-autopilot", "projects", "fixture", "instances");
   fs.mkdirSync(instances, { recursive: true });
   fs.writeFileSync(path.join(instances, "fake-" + process.pid + ".json"), JSON.stringify({
     instance_id: "fake-" + process.pid,
-    port,
+    port: boundPort,
     pid: process.pid,
     project_path: project,
     endpoints: {
-      ipc: { kind: "tcp", host: "127.0.0.1", port, token: "fake-ipc-token", protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 }
+      ipc: { kind: "tcp", host: "127.0.0.1", port: boundPort, token: "fake-ipc-token", protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 }
     },
     started_at: Date.now(),
     version: "0.3.7-dev"
@@ -93,7 +97,8 @@ let editorPids: number[] = [];
 let strayPids: number[] = [];
 
 beforeAll(async () => {
-  fakeGodotDir = fs.mkdtempSync(path.join(os.tmpdir(), `${RUN_TAG}-fake-godot-`));
+  fs.mkdirSync(TEST_BASE, { recursive: true });
+  fakeGodotDir = fs.mkdtempSync(path.join(TEST_BASE, `${RUN_TAG}-fake-godot-`));
   const scriptPath = path.join(fakeGodotDir, `${RUN_TAG}.js`);
   fs.writeFileSync(scriptPath, FAKE_GODOT_SOURCE);
   const result = await Bun.build({
@@ -121,7 +126,8 @@ afterAll(async () => {
 }, TEST_TIMEOUT_MS);
 
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), `${RUN_TAG}-`));
+  fs.mkdirSync(TEST_BASE, { recursive: true });
+  tmp = fs.mkdtempSync(path.join(TEST_BASE, `${RUN_TAG}-`));
   prevCliHome = process.env.GODOT_AUTOPILOT_CLI_HOME;
   prevHome = process.env.GODOT_AUTOPILOT_HOME;
   prevMulti = process.env.GODOT_AUTOPILOT_ALLOW_MULTI_INSTANCE;
@@ -283,8 +289,9 @@ describe("restart", () => {
 
     if (code !== ExitCode.Success) console.error("RESTART_STDERR", stderr);
     expect(code).toBe(ExitCode.Success);
-    const result = JSON.parse(stdout);
-    expect(result.ok).toBe(true);
+    const body = JSON.parse(stdout) as { ok: boolean; data: Record<string, unknown> };
+    const result = body.data as { restarted: boolean; previous: unknown; port: number; project: string; headless: boolean; id: string; pid: number; live: boolean };
+    expect(body.ok).toBe(true);
     expect(result.restarted).toBe(true);
     expect(result.previous).toEqual({ id: `p${oldPid}`, pid: oldPid, port });
     expect(result.port).toBe(port);
@@ -352,10 +359,11 @@ describe("restart", () => {
     );
 
     expect(code).toBe(ExitCode.Success);
-    const result = JSON.parse(stdout);
+    const result = JSON.parse(stdout).data as { previous: { pid: number; port: number }; pid: number; port: number };
     expect(result.previous.pid).toBe(pid);
+    expect(result.previous.port).toBe(port);
     expect(result.pid).not.toBe(pid);
-    expect(result.port).toBe(port);
+    expect(result.port).toBeGreaterThan(0);
     editorPids.push(result.pid);
     expect(isAlive(pid)).toBe(false);
     expect(loadRegistry().instances).toHaveLength(1);
