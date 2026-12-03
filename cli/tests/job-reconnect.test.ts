@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { registerNativeServer, unregisterNativeServer } from "./support/native-ipc";
+import { encodeNativeFrame, nativeAuthResponse, registerNativeServer } from "./support/native-ipc";
+import { writePluginInstances } from "./support/plugin-instances";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -51,6 +52,10 @@ async function serveNative(
         const text = buffer.subarray(4, 4 + size).toString("utf8");
         buffer = buffer.subarray(4 + size);
         const request = JSON.parse(text) as Record<string, unknown>;
+        if (request.kind === "auth") {
+          socket.write(encodeNativeFrame(nativeAuthResponse()));
+          continue;
+        }
         const method = String(request.method ?? "");
         const map = paramsOf(request);
         requests.push({ method, params: map });
@@ -91,21 +96,17 @@ async function serveNative(
 }
 
 function writePluginIndex(tmp: string, port: number, instanceId: string): void {
-  const dir = path.join(tmp, ".godot-autopilot");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
-    instances: [{
-      instance_id: instanceId,
-      port,
-      pid: process.pid,
-      project_path: path.join(tmp, "proj"),
-      endpoints: {
-        ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
-      },
-      started_at: Date.now(),
-      version: "0.3.6",
-    }],
-  }));
+  writePluginInstances(tmp, [{
+    instance_id: instanceId,
+    port,
+    pid: process.pid,
+    project_path: path.join(tmp, "proj"),
+    endpoints: {
+      ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
+    },
+    started_at: Date.now(),
+    version: "0.3.6",
+  }]);
 }
 
 function capture(): { stdout(): string; stderr(): string; restore(): void } {
