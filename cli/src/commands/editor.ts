@@ -1,6 +1,7 @@
 import type { GlobalOptions } from "../args";
 import { nativeCapabilities, nativeCatalogList, nativeHello } from "../discovery";
 import { CliError, ExitCode } from "../errors";
+import { authTimeoutMs } from "../payload";
 import { findById, findLiveByProject } from "../registry";
 import { resolveNativeTarget, type TargetContext } from "../target";
 import { writeJson } from "./json-output";
@@ -28,9 +29,10 @@ export async function editorStatus(opts: GlobalOptions): Promise<number> {
     const target = resolveNativeTarget(opts, TARGET_CONTEXT);
     if (target.ipcEndpoint === undefined) throw requiresNativeEndpoint();
     const identity = nativeIdentity(target);
-    const hello = await nativeHello(target.ipcEndpoint, identity);
-    const capabilities = await nativeCapabilities(target.ipcEndpoint, hello.instance_id || identity);
-    const tools = await nativeCatalogList(target.ipcEndpoint, hello.instance_id || identity);
+    const auth = authTimeoutMs(opts);
+    const hello = await nativeHello(target.ipcEndpoint, identity, undefined, auth);
+    const capabilities = await nativeCapabilities(target.ipcEndpoint, hello.instance_id || identity, undefined, auth);
+    const tools = await nativeCatalogList(target.ipcEndpoint, hello.instance_id || identity, {}, undefined, auth);
     writeJson(
       {
         schema_version: 1,
@@ -74,7 +76,7 @@ export async function editorPing(opts: GlobalOptions): Promise<number> {
     const target = resolveNativeTarget(opts, TARGET_CONTEXT);
     if (target.ipcEndpoint === undefined) throw requiresNativeEndpoint();
     const identity = nativeIdentity(target);
-    const hello = await nativeHello(target.ipcEndpoint, identity);
+    const hello = await nativeHello(target.ipcEndpoint, identity, undefined, authTimeoutMs(opts));
     writeJson(
       {
         schema_version: 1,

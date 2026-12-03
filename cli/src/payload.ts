@@ -375,6 +375,15 @@ export function loadToolArguments(opts: GlobalOptions): Record<string, unknown> 
   return args as Record<string, unknown>;
 }
 
+export function authTimeoutMs(opts: GlobalOptions): number | undefined {
+  if (opts.authTimeoutText === undefined) return undefined;
+  const value = Number(opts.authTimeoutText);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new CliError(ExitCode.Usage, `--auth-timeout must be a positive number of milliseconds, got: ${opts.authTimeoutText}`);
+  }
+  return Math.round(value);
+}
+
 export function callTimeoutSec(opts: GlobalOptions): number {
   if (opts.timeoutText === undefined) return DEFAULT_TIMEOUT_SEC;
   const n = Number(opts.timeoutText);
