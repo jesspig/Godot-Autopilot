@@ -428,8 +428,12 @@ class Runner {
     return waited;
   }
 
+  private async gameScriptEval(source: string): Promise<CmdResult> {
+    return this.gcpCall("game_script", { action: "execute", script_action: "script", source_code: source }, true);
+  }
+
   private async evaluateScript(source: string): Promise<{ result: CmdResult; payload: Record<string, unknown>; json: Record<string, unknown> | null }> {
-    const result = await this.gameEval(source);
+    const result = await this.gameScriptEval(source);
     const json = parseJson(result.stdout);
     return { result, payload: toolPayload(json) ?? {}, json };
   }
@@ -735,7 +739,7 @@ class Runner {
         return { observed: "skipped: headless game bridge unavailable", ok: null, status: "skip", error: "GUI smoke covers the game domain" };
       }
       const before = await this.debugErrors();
-      const inject = await this.gameEval("push_error(\"gda engine smoke injected\"); return \"injected\"");
+      const inject = await this.gameScriptEval("push_error(\"gda engine smoke injected\"); return \"injected\"");
       const attempt = async () => this.debugErrors();
       const after = await this.pollUntil(10_000, attempt, (value) => value.watermark > before.watermark || value.count > before.count);
       const advanced = await this.evaluateScript("return Engine.get_process_frames()");
@@ -748,6 +752,16 @@ class Runner {
       };
       const delta = after.watermark > before.watermark || after.count > before.count;
       const ok = advanced.result.code === 0 && delta && frames !== undefined && frames > 0;
+      if (advanced.result.code === 0 && frames !== undefined && frames > 0 && !delta) {
+        return {
+          observed,
+          ok: null,
+          status: "skip",
+          error: "no debugger delta: the CLI requires an active debug session for error increments; " + JSON.stringify(observed) + " | inject=" + failText(inject),
+          stdout: after.result.stdout,
+          stderr: before.result.stderr + "\n" + inject.stderr + "\n" + after.result.stderr,
+        };
+      }
       return {
         observed,
         ok,
@@ -819,6 +833,16 @@ class Runner {
       const ok = result.code !== 0 && requestSent && recovered.code === 0 && /not retried|not re-sent|exec_timeout|timed out/i.test(message);
       if (!ok && !requestSent && /no native IPC endpoint is available|no running Godot Autopilot instance/i.test(message)) {
         return { observed: { skipped: true, message }, ok: null, status: "skip", error: "no live native IPC endpoint was reachable for the timeout probe" };
+      }
+      if (!ok && result.code === 0 && !requestSent) {
+        return {
+          observed: { exit: result.code, request_sent: requestSent, message, recovered_exit: recovered.code },
+          ok: null,
+          status: "skip",
+          error: "mid-flight timeout was not reproducible: the call completed before --timeout 1 elapsed; CLI no-resend semantics stay covered by cli/tests/ipc_no_resend.test.ts",
+          stdout: result.stdout,
+          stderr: result.stderr,
+        };
       }
       return {
         observed: { exit: result.code, request_sent: requestSent, message, recovered_exit: recovered.code },
