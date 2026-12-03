@@ -27,6 +27,8 @@ interface CapturedRequest {
   id: number;
 }
 
+type GcpToolOutput = Record<string, unknown> | unknown[];
+
 function cliOutput(value: Record<string, unknown>): Record<string, unknown> {
   return value;
 }
@@ -55,7 +57,7 @@ function captureGcpRequest(message: Record<string, unknown>): CapturedRequest {
   return { method, params: decodeGcpParams(message.params), id: Number(message.id) };
 }
 
-function gcpReply(message: Record<string, unknown>, output: Record<string, unknown>): Record<string, unknown> {
+function gcpReply(message: Record<string, unknown>, output: GcpToolOutput): Record<string, unknown> {
   const base: Record<string, unknown> = {
     v: 1,
     kind: "response",
@@ -74,7 +76,8 @@ function gcpReply(message: Record<string, unknown>, output: Record<string, unkno
       params: [{ key: "result", value: JSON.stringify(output) }],
     };
   }
-  const error = output.error as { code?: unknown; message?: unknown } | undefined;
+  const record = output as Record<string, unknown>;
+  const error = record.error as { code?: unknown; message?: unknown } | undefined;
   if (error !== undefined && error !== null) {
     return {
       ...base,
@@ -84,7 +87,7 @@ function gcpReply(message: Record<string, unknown>, output: Record<string, unkno
       params: [],
     };
   }
-  const result = (output.result ?? {}) as { content?: unknown; isError?: unknown };
+  const result = (record.result ?? {}) as { content?: unknown; isError?: unknown };
   const content = Array.isArray(result.content) ? result.content : [];
   if (content.length === 0) {
     return { ...base, status: "ok", error: 0, error_message: "", params: [{ key: "result", value: "{\"content\":[]}" }] };
@@ -128,7 +131,7 @@ function gcpReply(message: Record<string, unknown>, output: Record<string, unkno
 }
 
 async function recordingServer(
-  handler: (req: CapturedRequest) => Record<string, unknown>,
+  handler: (req: CapturedRequest) => GcpToolOutput,
 ): Promise<{ port: number; requests: CapturedRequest[] }> {
   const requests: CapturedRequest[] = [];
   const server = await startNativeServer((message, _socket, send) => {

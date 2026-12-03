@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -38,7 +38,12 @@ afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-function signedManifest(asset: string, digest: string, keyIdValue = keyId, key = privateKey) {
+function signedManifest(
+  asset: string,
+  digest: string,
+  keyIdValue = keyId,
+  key: KeyObject = privateKey,
+) {
   const manifest = `# ${MANIFEST_HEADER} ${keyIdValue}
 ${digest}  ${asset}
 `;
@@ -106,7 +111,7 @@ test("篡改摘要的缓存清单被拒绝", () => {
 
 test("错误 key 的缓存清单被拒绝", () => {
   const other = otherKey;
-  const manifest = cliManifest(keyId, other.privateKey);
+  const manifest = cliManifest(keyId, other as unknown as KeyObject);
   writeManifest(manifest);
   expect(verifySignedCachedAsset(manifest)).toBe(false);
 });

@@ -62,7 +62,7 @@ describe("nativeToolInvoke GCP 原生认证握手", () => {
 
   test("正确 token 取自共享夹具并原样发送", () => {
     const request = loadAuthFixture("auth_request.json");
-    expect(buildAuthFrame("test-token", String(request.id))).toEqual(request);
+    expect(buildAuthFrame("test-token", String(request.id)) as unknown as Record<string, unknown>).toEqual(request);
     expect(loadAuthFixture("auth_response.json").status).toBe("ok");
   });
 

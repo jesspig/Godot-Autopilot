@@ -299,7 +299,7 @@ describe("gda batch", () => {
       cap.restore();
     }
     expect(code).toBe(ExitCode.Transport);
-    const output = JSON.parse(cap.stdout()) as { data: { results: { ok: boolean; error?: string }[] } };
+    const output = JSON.parse(cap.stdout()) as { data: { results: Array<{ ok: boolean; error?: string; display?: unknown }> } };
     expect(output.data.results).toHaveLength(1);
     expect(output.data.results[0].ok).toBe(false);
     expect(JSON.stringify(output.data.results[0].display)).toContain("native protocol error");
