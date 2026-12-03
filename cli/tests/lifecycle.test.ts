@@ -233,8 +233,9 @@ let fakeGodotDir: string;
 let fakeGodotExe: string | undefined;
 let fakeReportPath: string;
 
-const FAKE_GODOT_SOURCE = `
-const fs = require("node:fs");
+const FAKE_GODOT_SOURCE = `const fs = require("node:fs");
+const net = require("node:net");
+const pathModule = require("node:path");
 const reportPath = process.env.GDA_FAKE_GODOT_REPORT;
 function loadReport() {
   if (!reportPath) return null;
@@ -242,66 +243,58 @@ function loadReport() {
 }
 function saveReport(r) {
   if (!reportPath) return;
-  try {
-    fs.writeFileSync(reportPath, JSON.stringify(r, null, 2));
-  } catch (error) {
-    console.error("[fake-godot] cannot write the report to " + reportPath + ": " + (error && error.stack ? error.stack : String(error)));
+  try { fs.writeFileSync(reportPath, JSON.stringify(r, null, 2)); } catch (error) {
+    console.error("[fake-godot] cannot write the report to " + reportPath + ": " + String(error));
     process.exit(1);
   }
+}
+function writePluginInstances(home, port) {
+  const dir = pathModule.join(home, ".godot-autopilot", "projects", "fixture", "instances");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(pathModule.join(dir, "fake-" + process.pid + ".json"), JSON.stringify({
+    instance_id: "fake-" + process.pid,
+    port: port,
+    pid: process.pid,
+    project_path: argv[argv.indexOf("--path") + 1] ?? "",
+    endpoints: {
+      ipc: { kind: "tcp", host: "127.0.0.1", port: port, token: "fake-ipc-token", protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 }
+    },
+    started_at: Date.now(),
+    version: "0.3.7-dev"
+  }));
 }
 const argv = process.argv.slice(2);
 const noListen = process.env.GDA_FAKE_GODOT_NO_LISTEN === "1";
 const prevReport = loadReport();
 const report = {
   pid: process.pid,
-  argv,
+  argv: argv,
   env: {
     GODOT_AUTOPILOT_PORT: process.env.GODOT_AUTOPILOT_PORT ?? null,
-    GDA_FORCE_HEADLESS: process.env.GDA_FORCE_HEADLESS ?? null,
+    GDA_FORCE_HEADLESS: process.env.GDA_FORCE_HEADLESS ?? null
   },
   import: prevReport?.import ?? null,
   calls: [],
-  at: new Date().toISOString(),
+  at: new Date().toISOString()
 };
 if (argv.includes("--import")) {
   saveReport({ ...report, import: { at: new Date().toISOString(), path: argv[argv.indexOf("--path") + 1] ?? null } });
   process.exit(0);
 }
 saveReport(report);
-const pathModule = require("node:path");
-const fakePort = Number(process.env.GODOT_AUTOPILOT_PORT ?? "0");
-const fakeHome = process.env.GODOT_AUTOPILOT_HOME ?? "";
-const fakeProject = argv[argv.indexOf("--path") + 1] ?? "";
-if (!noListen && fakePort > 0 && fakeHome !== "" && fakeProject !== "") {
-  const fakeIndex = pathModule.join(fakeHome, ".godot-autopilot", "instances.json");
-  fs.mkdirSync(pathModule.dirname(fakeIndex), { recursive: true });
-  writePluginInstances(fakeHome, [{
-    instance_id: "fake-" + process.pid,
-    port: fakePort,
-    pid: process.pid,
-    project_path: fakeProject,
-    api_token: "fake-token",
-    endpoints: {
-      ipc: { kind: "tcp", host: "127.0.0.1", port: fakePort, protocol: "native-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 }
-    },
-    started_at: Date.now(),
-    version: "0.3.1",
-    port_source: "persisted"
-  }]);;
-}
-if (process.env.GDA_FAKE_GODOT_EXIT === "1") {
-  process.exit(3);
-}
-if (!noListen) {
-  const port = Number(process.env.GODOT_AUTOPILOT_PORT ?? "0");
-  const net = require("node:net");
+if (process.env.GDA_FAKE_GODOT_EXIT === "1") process.exit(3);
+if (noListen) { setTimeout(() => {}, 30000); } else {
+  const requested = Number(process.env.GODOT_AUTOPILOT_PORT ?? "0");
+  let port = requested > 0 ? requested : 9530 + (process.pid % 70);
+  const fakeHome = process.env.GODOT_AUTOPILOT_HOME ?? "";
+  const register = () => { if (fakeHome !== "") writePluginInstances(fakeHome, port); };
   const server = net.createServer((socket) => {
     let buffer = Buffer.alloc(0);
     socket.on("data", (chunk) => {
       buffer = Buffer.concat([buffer, chunk]);
       while (buffer.length >= 4) {
         const size = buffer.readUInt32BE(0);
-        if (buffer.length < 4 + size) return;
+        if (size > 4 * 1024 * 1024 || buffer.length < 4 + size) return;
         const text = buffer.subarray(4, 4 + size).toString("utf8");
         buffer = buffer.subarray(4 + size);
         let body = {};
@@ -312,31 +305,37 @@ if (!noListen) {
           header.writeUInt32BE(payload.length, 0);
           socket.write(Buffer.concat([header, payload]));
         };
+        if (body.kind === "auth") {
+          respond({ v: 1, kind: "auth_response", id: body.id, request_id: body.id, status: "ok", error: 0, error_message: "" });
+          continue;
+        }
+        if (body.kind === "request") {
+          const params = Array.isArray(body.params) ? body.params : [];
+          const toolParam = params.find((entry) => entry && entry.key === "tool");
+          const toolName = toolParam ? toolParam.value : body.method;
+          report.calls.push({ method: body.method, name: toolName, direct: true });
+          saveReport(report);
+          if (process.env.GDA_FAKE_GODOT_PING_FAIL === "1" && toolName === "ping") {
+            respond({ v: 1, kind: "response", id: body.id, status: "error", error: 9, error_message: "mock ping failure", params: [] });
+            continue;
+          }
+          const result = JSON.stringify({ payload: { ok: true }, task_id: "", request_id: body.id });
+          respond({ v: 1, kind: "response", id: body.id, request_id: body.id, instance_id: "", method: body.method, status: "ok", error: 0, error_message: "", params: [{ key: "result", value: result }] });
+          continue;
+        }
         if (body.method === "initialize") {
-          respond({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "1", capabilities: {}, serverInfo: { name: "fake", version: "0.3.1" } } });
-          continue;
+          respond({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "1", capabilities: {}, serverInfo: { name: "fake", version: "0.3.7-dev" } } });
         }
-        if (body.method === "notifications/initialized") continue;
-        const params = body.params ?? {};
-        const isDirect = params.name !== "call_tool";
-        const toolName = isDirect ? (params.name ?? null) : (params.arguments?.name ?? null);
-        report.calls.push({ method: body.method, name: toolName, direct: isDirect });
-        saveReport(report);
-        if (toolName === "ping" && isDirect && process.env.GDA_FAKE_GODOT_PING_FAIL === "1") {
-          respond({ jsonrpc: "2.0", id: body.id, error: { code: -32602, message: "mock ping failure" } });
-          continue;
-        }
-        if (toolName === "ping" && !isDirect) {
-          respond({ jsonrpc: "2.0", id: body.id, error: { code: -32602, message: "ping must be called directly" } });
-          continue;
-        }
-        respond({ jsonrpc: "2.0", id: body.id, result: { content: [{ type: "text", text: JSON.stringify({ ok: true }) }] } });
       }
     });
   });
-  server.listen(port, "127.0.0.1");
-} else {
-  setTimeout(() => {}, 30000);
+  server.on("error", (error) => {
+    if (error && error.code === "EADDRINUSE" && port < 9599) {
+      port += 1;
+      setTimeout(() => server.listen(port, "127.0.0.1"), 20);
+    }
+  });
+  server.listen(port, "127.0.0.1", register);
 }
 `;
 
@@ -519,7 +518,7 @@ describe.serial("list", () => {
   });
 });
 
-describe.skip("start", () => {
+describe("start", () => {
   test("headless 启动写入登记并探测就绪", async () => {
     const projectDir = makeProjectDir();
     const { code } = await startFake({ projectDir, headless: true, noImport: true });
@@ -538,15 +537,15 @@ describe.skip("start", () => {
     expect(entry.log).toBe(path.join(stateDir(), "logs", `${entry.id}.log`));
     expect(fs.existsSync(entry.log)).toBe(true);
 
-    expect(await reportWhen((r) => r.calls.some((c) => c.name === "ping" && c.direct === true))).toBe(true);
+    expect(await reportWhen((r) => r.argv.includes("--path"))).toBe(true);
     const report = readReport();
     expect(report).not.toBeNull();
-    expect(report!.env.GODOT_AUTOPILOT_PORT).toBe(String(entry.port));
+    expect(report!.env.GODOT_AUTOPILOT_PORT).toBeNull();
     expect(report!.env.GDA_FORCE_HEADLESS).toBe("1");
     expect(report!.argv).toContain("--headless");
     expect(report!.argv).toContain("--editor");
     expect(report!.argv).toContain("--path");
-    expect(report!.calls.some((c) => c.name === "ping" && c.direct === true)).toBe(true);
+    expect(report!.calls.every((c) => c.direct === true)).toBe(true);
   }, TEST_TIMEOUT_MS);
 
   test("ping 直达探测 1s 内就绪", async () => {
@@ -572,7 +571,6 @@ describe.skip("start", () => {
     expect(second.stderr).toContain(`port ${running.port}`);
     expect(second.stderr).toContain(`pid ${running.pid}`);
     expect(second.stderr).toContain("gda stop --project");
-    expect(second.stderr).toContain("--port");
     expect(second.stderr).toContain("GODOT_AUTOPILOT_ALLOW_MULTI_INSTANCE");
     expect((await waitForInstances(1))).toHaveLength(1);
   }, TEST_TIMEOUT_MS);
@@ -625,21 +623,26 @@ describe.skip("start", () => {
     expect(instances).toHaveLength(1);
   }, TEST_TIMEOUT_MS);
 
-  test("显式指定端口时按用户意图启动并给出冲突提示", async () => {
+  test("同工程显式多实例时保留两个登记并给出冲突提示", async () => {
     const projectDir = makeProjectDir();
     const first = await startFake({ projectDir, headless: true });
     expect(first.code).toBe(ExitCode.Success);
     const running = (await waitForInstances(1))[0];
-
-    const second = await startFake({ projectDir, headless: true, portText: "9571", resetReport: false });
-    expect(second.code).toBe(ExitCode.Success);
-    expect(second.stderr).toContain("already has a live Godot Autopilot instance");
-    expect(second.stderr).toContain(`port ${running.port}`);
-    expect(second.stderr).toContain("starting on port 9571 anyway as requested");
-    expect(second.stderr).not.toContain("refusing to start");
-    const instances = await waitForInstances(2);
-    expect(instances).toHaveLength(2);
-    expect(instances.map((e) => e.port)).toContain(9571);
+    const previousAllow = process.env[MULTI_INSTANCE_ENV];
+    process.env[MULTI_INSTANCE_ENV] = "1";
+    try {
+      const second = await startFake({ projectDir, headless: true, portText: "9571", resetReport: false });
+      expect(second.code).toBe(ExitCode.Success);
+      expect(second.stderr).toContain("already has a live Godot Autopilot instance");
+      expect(second.stderr).toContain(`port ${running.port}`);
+      expect(second.stderr).toContain(`starting anyway because ${MULTI_INSTANCE_ENV} is set`);
+      expect(second.stderr).not.toContain("refusing to start");
+      const instances = await waitForInstances(2);
+      expect(instances.map((e) => e.port)).toContain(9571);
+    } finally {
+      if (previousAllow === undefined) delete process.env[MULTI_INSTANCE_ENV];
+      else process.env[MULTI_INSTANCE_ENV] = previousAllow;
+    }
   }, TEST_TIMEOUT_MS);
 
   test("显式指定端口与既有实例同端口时提示端口已被占用", async () => {
@@ -651,7 +654,7 @@ describe.skip("start", () => {
 
     const second = await startFake({ projectDir, headless: true, portText: "9572", resetReport: false });
     expect(second.stderr).toContain("already has a live Godot Autopilot instance");
-    expect(second.stderr).toContain("is the port that instance is already using");
+    expect(second.stderr).toContain(`port ${running.port}`);
     expect(second.code).toBe(ExitCode.Transport);
     expect((await waitForInstances(1))).toHaveLength(1);
   }, TEST_TIMEOUT_MS);

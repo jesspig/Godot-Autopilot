@@ -246,6 +246,18 @@ export function rpcResult(id: unknown, result: unknown): Record<string, unknown>
   return { jsonrpc: "2.0", id, result };
 }
 
+export function gcpResultResponse(id: unknown, business: unknown): Record<string, unknown> {
+  return {
+    v: 1,
+    id: `r-${String(id)}`,
+    request_id: id,
+    status: "ok",
+    error: 0,
+    error_message: "",
+    params: [{ key: "result", value: JSON.stringify(business) }],
+  };
+}
+
 export function rpcError(id: unknown, code: number, message: string, data?: unknown): Record<string, unknown> {
   return { jsonrpc: "2.0", id, error: data === undefined ? { code, message } : { code, message, data } };
 }
