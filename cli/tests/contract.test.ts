@@ -586,7 +586,10 @@ describe("CLI golden output contract", () => {
         Number(resultError.error),
         String(resultError.error_message),
       );
-      const beforeError = extractPayload(outputAdaptedError, {});
+      const beforeError = extractPayload(
+        outputAdaptedError as { id: number; error: { code: number; message: string } },
+        {},
+      );
       const afterError = extractPayload(nativeError, {});
       expect(Object.keys(afterError.display as object).sort()).toEqual(
         Object.keys(beforeError.display as object).sort(),

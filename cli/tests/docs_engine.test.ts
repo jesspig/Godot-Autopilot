@@ -14,7 +14,7 @@ const childProcess = nodeRequire("node:child_process") as typeof import("node:ch
 let fakeGodotRun: { stdout: string; status: number } | undefined;
 let versionCalls: string[][] = [];
 const originalSpawnSync = childProcess.spawnSync;
-childProcess.spawnSync = ((command: string, args: string[], options?: unknown) => {
+childProcess.spawnSync = ((command: string, args: string[], options?: Parameters<typeof originalSpawnSync>[2]) => {
   if (fakeGodotRun !== undefined && Array.isArray(args) && args[0] === "--version") {
     versionCalls.push([String(command), ...args.map((item) => String(item))]);
     return {
