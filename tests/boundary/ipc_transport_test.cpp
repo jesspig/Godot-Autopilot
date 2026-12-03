@@ -21,6 +21,7 @@
 #include <windows.h>
 #else
 #include <arpa/inet.h>
+#include <csignal>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -29,6 +30,13 @@
 namespace fs = std::filesystem;
 
 namespace {
+
+#ifndef _WIN32
+struct IgnoreSigpipe {
+  IgnoreSigpipe() { std::signal(SIGPIPE, SIG_IGN); }
+};
+const IgnoreSigpipe g_ignore_sigpipe;
+#endif
 
 #ifdef _WIN32
 using test_socket = SOCKET;
@@ -565,8 +573,8 @@ TEST(IpcTransportTest, PreAuthOversizeFrameRejectedWithoutParse) {
   const std::string padding(4 * 1024 * 1024, 'x');
   const std::string frame = "{\"id\":1,\"params\":{\"gda_token\":\"" +
                             padding + "\"}}";
-  ASSERT_TRUE(send_all(socket,
-                       godot_autopilot::ipc_framing::encode_length_prefixed(frame)));
+  send_all(socket,
+           godot_autopilot::ipc_framing::encode_length_prefixed(frame));
   const std::uint64_t reject_deadline =
       transport.stats().unauthenticated_rejected + 1;
   for (int attempt = 0;
