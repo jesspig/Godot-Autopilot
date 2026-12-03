@@ -1383,7 +1383,6 @@ export const EXIT_CODE_HELP: ReadonlyArray<readonly [number, string]> = [
   [2, "transport or environment failure"],
   [3, "usage error"],
   [4, "confirmation required"],
-  [5, "user declined confirmation"],
   [130, "interrupted"],
 ];
 
