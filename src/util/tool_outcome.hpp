@@ -15,7 +15,7 @@ constexpr int tool_failure = 1;
 constexpr int transport = 2;
 constexpr int usage = 3;
 constexpr int confirmation_required = 4;
-constexpr int user_declined = 5;
+
 constexpr int interrupted = 130;
 } // namespace cli_exit
 

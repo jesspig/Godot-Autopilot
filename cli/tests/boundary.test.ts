@@ -10,13 +10,13 @@ import { CliError, ExitCode, InterruptedError } from "../src/errors";
 import { loadToolArguments } from "../src/payload";
 
 describe("边界：退出码、stdin 与 batch", () => {
-  test("退出码矩阵完整覆盖 0/1/2/3/4/5/130", () => {
+  test("退出码矩阵完整覆盖 0/1/2/3/4/130", () => {
     expect(ExitCode.Success).toBe(0);
     expect(ExitCode.ToolFailure).toBe(1);
     expect(ExitCode.Transport).toBe(2);
     expect(ExitCode.Usage).toBe(3);
     expect(ExitCode.ConfirmationRequired).toBe(4);
-    expect(ExitCode.UserDeclined).toBe(5);
+    expect(Object.values(ExitCode)).not.toContain(5);
     expect(new InterruptedError().code).toBe(130);
     expect(rootHelpText()).toContain("130  interrupted");
   });
@@ -48,10 +48,9 @@ describe("边界：退出码、stdin 与 batch", () => {
     expect(entry.error).toContain("CONFIRMATION_REQUIRED");
   });
 
-  test("batch 汇总退出码优先级：Usage > Transport > Interrupted > Declined > Confirm > Tool", () => {
+  test("batch 汇总退出码优先级：Usage > Transport > Interrupted > Confirm > Tool", () => {
     expect(batchExitCode([{ ok: true }, { ok: false }])).toBe(ExitCode.ToolFailure);
     expect(batchExitCode([{ ok: true }], [ExitCode.ConfirmationRequired])).toBe(ExitCode.ConfirmationRequired);
-    expect(batchExitCode([{ ok: true }], [ExitCode.UserDeclined])).toBe(ExitCode.UserDeclined);
     expect(batchExitCode([{ ok: true }], [ExitCode.Interrupted])).toBe(ExitCode.Interrupted);
     expect(batchExitCode([{ ok: true }], [ExitCode.Transport, ExitCode.ConfirmationRequired])).toBe(ExitCode.Transport);
     expect(batchExitCode([{ ok: true }], [ExitCode.Usage, ExitCode.Transport])).toBe(ExitCode.Usage);

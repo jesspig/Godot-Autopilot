@@ -16,7 +16,7 @@ import {
 } from "../discovery";
 import { CliError, ExitCode, isIpcRequestSent } from "../errors";
 import type { IpcEndpoint } from "../ipc/client";
-import { promptConfirmation, type ConfirmationSummary } from "../output";
+import { requireConfirmation, type ConfirmationSummary } from "../output";
 import { gdaRoot } from "../platform";
 import { findById, findLiveByProject } from "../registry";
 import { resolveNativeTarget } from "../target";
@@ -340,7 +340,7 @@ async function runCancel(positional: string[], opts: GlobalOptions, target: Bind
     risk: "high",
     args: { task_id: taskId, generation: target.generation },
   };
-  await promptConfirmation(summary, opts);
+  requireConfirmation(summary, opts);
   const previous = persistedFor(taskId);
   if (previous !== undefined && (previous.instance_id !== target.instanceId || previous.generation !== target.generation)) {
     return interrupted(opts, "job.cancel", taskId, previous);
