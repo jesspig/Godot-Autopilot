@@ -181,7 +181,8 @@ struct SearchQualityTest : ::testing::Test {
   godot_autopilot::Bm25Index index;
 
   void SetUp() override {
-    godot_autopilot::install_tool_handlers(queue, catalog, index, 9540);
+    const auto registry = godot_autopilot::install_tool_handlers(queue, 9540);
+    godot_autopilot::refresh_derived(registry, catalog, index);
     queue.drain();
   }
 

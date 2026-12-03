@@ -26,8 +26,9 @@ class DirectToolThreadingFixture : public ::testing::Test {
 protected:
   void SetUp() override {
     queue_.drain();
-    godot_autopilot::install_tool_handlers(queue_, catalog_, index_, 9541,
-                                           ToolSurfaceMode::Meta);
+    const auto registry = godot_autopilot::install_tool_handlers(
+        queue_, 9541, ToolSurfaceMode::Meta);
+    godot_autopilot::refresh_derived(registry, catalog_, index_);
     godot_autopilot::runtime_ops::set_editor_queue(&queue_);
     godot_autopilot::dynamic_specs::enabled().store(true);
   }
@@ -67,6 +68,7 @@ TEST_F(DirectToolThreadingFixture, DirectToolKeepsDeferredMarkerForTransportThre
     return godot_autopilot::job_wait::mark(task_id, 4242, 100);
   });
   godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), catalog_, index_);
 
   const JsonValue args = JsonValue::Parse(
       R"({"name":"direct_threading_pending","arguments":{}})");
