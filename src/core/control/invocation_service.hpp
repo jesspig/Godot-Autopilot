@@ -114,19 +114,11 @@ public:
   virtual InvocationResult dispatch(const InvocationRequest &request) = 0;
 };
 
-class DeferredWaiter {
-public:
-  virtual ~DeferredWaiter() = default;
-  virtual bool wait(const std::string &task_id, std::int64_t deadline_ms,
-                    InvocationResult &out) = 0;
-};
-
 struct InvocationDeps {
   Clock *clock = nullptr;
   ExportProbe *export_probe = nullptr;
   RiskProbe *risk_probe = nullptr;
   InvocationSink *sink = nullptr;
-  DeferredWaiter *waiter = nullptr;
   CatalogService *catalog = nullptr;
   JobService *jobs = nullptr;
   bool desensitize = true;
@@ -145,7 +137,6 @@ public:
   void set_export_probe(ExportProbe *probe);
   void set_risk_probe(RiskProbe *probe);
   void set_sink(InvocationSink *sink);
-  void set_waiter(DeferredWaiter *waiter);
   void set_desensitize(bool enabled);
 
   std::int64_t record_error(const std::string &request_id);
