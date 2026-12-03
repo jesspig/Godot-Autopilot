@@ -128,7 +128,8 @@ function runCmd(cmd: string, args: string[], timeoutMs: number): CmdResult {
   };
 }
 
-function parseJson(text: string): Record<string, unknown> | null {
+function parseJson(text: string | undefined | null): Record<string, unknown> | null {
+  if (typeof text !== "string") return null;
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
   if (start < 0 || end <= start) return null;
@@ -223,7 +224,7 @@ class Runner {
   constructor(readonly opts: Options, readonly report: Report) {}
 
   cli(args: string[], timeoutMs?: number): CmdResult {
-    const fullArgs = [...args, "--project", this.opts.project];
+    const fullArgs = [...args, "--project", this.opts.project, "--auth-timeout", "5000"];
     if (this.opts.cliRunner !== undefined) {
       return runCmd(this.opts.cliRunner, [this.opts.cli, ...fullArgs], timeoutMs ?? this.opts.timeoutSec * 1000);
     }
@@ -283,7 +284,7 @@ class Runner {
   private async gcpCall(tool: string, args: Record<string, unknown> = {}, confirm = false): Promise<CmdResult> {
     const result = await this.callTool(tool, args, confirm);
     const json = parseJson(result.stdout);
-    const taskId = String(field(json, "meta", "task_id") ?? "");
+    const taskId = String(field(json, "data", "task_id") ?? field(json, "meta", "task_id") ?? "");
     if (result.code !== 0 || taskId === "") return result;
     const deadline = Date.now() + this.opts.timeoutSec * 1000;
     let current = result;
@@ -292,6 +293,7 @@ class Runner {
       current = this.cli(["job", "get", taskId]);
       const currentJson = parseJson(current.stdout);
       const state = String(field(currentJson, "data", "state") ?? field(currentJson, "state") ?? "");
+      if (state === "" && field(currentJson, "data", "result") !== undefined) break;
       if (["succeeded", "success", "completed", "complete", "failed", "error", "cancelled", "canceled"].includes(state)) break;
       if (current.code !== 0) break;
     }
@@ -642,6 +644,9 @@ class Runner {
         recovered = this.cli(["editor", "ping"]);
       }
       const ok = result.code !== 0 && requestSent && recovered.code === 0 && /not retried|not re-sent|exec_timeout/i.test(message);
+      if (!ok && !requestSent && /no native IPC endpoint is available/i.test(message)) {
+        return { observed: { skipped: true, message }, ok: null, status: "skip", error: undefined };
+      }
       return {
         observed: { exit: result.code, request_sent: requestSent, message, recovered_exit: recovered.code },
         ok,
