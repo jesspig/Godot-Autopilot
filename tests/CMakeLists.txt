@@ -268,7 +268,7 @@ add_test(NAME source_manifest_guard
 add_test(NAME source_manifest_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/source_manifest_guard.ts" --self-test)
 
-# ── ctest 注册: MCP/旧协议迁移守卫（strict 已启用，禁止回退） ──
+# ── ctest 注册: 已移除 MCP/旧协议禁用守卫（strict 已启用，禁止回退） ──
 add_test(NAME no_mcp_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/no_mcp_guard.ts"
             --root "${CMAKE_SOURCE_DIR}" --strict)

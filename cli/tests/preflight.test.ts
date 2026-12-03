@@ -63,9 +63,8 @@ function pluginRecord(port: number, pid: number): Record<string, unknown> {
     port,
     pid,
     project_path: projectDir,
-    api_token: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     endpoints: {
-      api: { host: "127.0.0.1", port, path: "/api", protocol: "http", auth: "bearer" },
+      ipc: { kind: "tcp", host: "127.0.0.1", port, token: "plugin-token", protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
     },
     started_at: 1760000000000,
     version: "0.3.0",

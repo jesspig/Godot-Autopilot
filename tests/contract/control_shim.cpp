@@ -17,7 +17,7 @@ bool ExportGuardProbe::exporting() const { return false; }
 ControlService::ControlService()
     : risk_probe_(&catalog_),
       invocation_(InvocationDeps{&clock_, &export_probe_, &risk_probe_, nullptr,
-                                 nullptr, &catalog_, &jobs_, true}) {
+                                 &catalog_, &jobs_, true}) {
   events_.set_ledger(&ledger_);
   invocation_.set_ledger(&ledger_);
 }

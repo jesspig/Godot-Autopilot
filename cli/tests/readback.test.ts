@@ -160,7 +160,6 @@ async function withNative(store: Map<string, string>): Promise<GlobalOptions> {
       },
       started_at: Date.now(),
       version: "0.3.5",
-      port_source: "persisted",
     }],
   }));
   return { id: "gda-test-native-" + String(native.port) };

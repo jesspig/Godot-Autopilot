@@ -71,9 +71,8 @@ function pluginRecord(port: number, overrides: Record<string, unknown> = {}): Re
     port,
     pid: INVALID_PID,
     project_path: path.join(tmpHome, "plugin-project"),
-    api_token: "plugin-token",
     endpoints: {
-      api: { host: "127.0.0.1", port, path: "/api", protocol: "http", auth: "bearer" },
+      ipc: { kind: "tcp", host: "127.0.0.1", port, token: "plugin-token", protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
     },
     gda_home: tmpHome,
     started_at: 1700000000000,

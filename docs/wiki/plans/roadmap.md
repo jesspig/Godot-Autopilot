@@ -44,7 +44,7 @@ resource: src/
 - **readiness 门控**（`src/core/editor_readiness.{hpp,cpp}`）：导入/扫描进行中时 reimport 类调用返回 `retryable:true` 软错误（retry_after_ms=500），scan 幂等跳过
 - **`code_execute` timeout 上界与派发预算同源**（越界值直接报错而非静默接受；此前 schema 声称上限但实现未校验）——上界取 `min(GDA_CODE_EXEC_MAX_TIMEOUT_MS = 27000, 生效长阻塞派发预算)`，默认环境下 27000ms，由 `code_exec_ops::max_timeout_ms()` 单一来源给出
 - **BM25 中文检索**：分词器支持 CJK bigram（`src/util/bm25_index.cpp`），`search_tools` 中文查询可用
-- **`capture_editor_viewport` target='game' 接通**：08-24 初始接通；09-13 下午改为非阻塞 pending 协议——返回 `{"__gda_pending": id, "timeout_ms": ...}`，由 `call_tool` 等待并经 `finalize_capture_response` 定型（阻塞式 `runtime_ops::game_capture_blocking` 已删除），`timeout_ms` 参数保留（默认 5000、钳制 30000）
+- **`capture_editor_viewport` target='game' 接通**：08-24 初始接通；09-13 下午改为非阻塞 pending 协议——返回 `{"__gda_pending": id, "timeout_ms": ...}`，由 GCP `call.get` 等待并经 `finalize_capture_response` 定型（阻塞式 `runtime_ops::game_capture_blocking` 已删除），`timeout_ms` 参数保留（默认 5000、钳制 30000）
 
 ## 已交付：P2 覆盖扩展
 
@@ -60,7 +60,7 @@ resource: src/
 
 ## 已交付：Agent Skills 生成
 
-- **skill_gen 一键生成 Agent Skills**（2026-09-08 交付首版 7 册，09-13 扩至 8 册，09-25 随技能脚本通道落地增至 **9 册**（`skills/` 36 文件 = 9 份 `SKILL.md` + 26 份 references + 1 个 `mjs` 桥），10-19 随独立二进制分发再扩为五级调用阶梯，10-20 随技能书自带的脚本桥删除收敛为**三级**（原生 MCP → GDA CLI → 手动兜底，`bunx`、全局安装与独立二进制合为 GDA CLI 一档的三种分发方式；`skills/` 36→**34** 文件 = 9 份 `SKILL.md` + 25 份 references）；生成器 + UI 按钮 + 7 用例 单元测试）：写入项目根 `.agents/skills/`，覆盖写仅限自有命名空间
+- **skill_gen 一键生成 Agent Skills**（2026-09-08 交付首版 7 册，09-13 扩至 8 册，09-25 随技能脚本通道落地增至 **9 册**（`skills/` 36 文件 = 9 份 `SKILL.md` + 26 份 references + 1 个 `mjs` 桥），10-19 随独立二进制分发再扩为五级调用阶梯，10-20 随技能书自带的脚本桥删除收敛为**三级**（GCP CLI → 手动兜底，`bunx`、全局安装与独立二进制合为 GDA CLI 一档的三种分发方式；`skills/` 36→**34** 文件 = 9 份 `SKILL.md` + 25 份 references）；生成器 + UI 按钮 + 7 用例 单元测试）：写入项目根 `.agents/skills/`，覆盖写仅限自有命名空间
 
 ## 已交付：Computer Use grounding 增强（09-15）
 

@@ -73,6 +73,7 @@ you have not reviewed.
 
 - Result unknown: do not resend the side-effecting call. Read the state back
   first.
-- Confirmation declined (exit 5): the user said no; do not retry without a new
-  decision.
-- Non-interactive without `--confirm`: stop and report; do not switch tools.
+- Missing `--confirm` (exit 4): the CLI printed the risk summary and sent no
+  request. Review the tool, target and arguments, then retry with `--confirm`.
+- No human prompt exists: `--confirm` is the Agent self-check declaration, not
+  an interactive approval gate.
