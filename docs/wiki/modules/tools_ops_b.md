@@ -17,7 +17,7 @@ resource: src/tools/domains/
 
 ## 口径与别名窗口
 
-- 第一列是 canonical 工具名；旧名只出现在“旧名（别名）”列，不占 catalog、不进 `search_tools`，仅经 `call_tool` / `batch_execute` 解析。
+- 第一列是 canonical 工具名；旧名只出现在“旧名（别名）”列，不占 catalog、不进 `search_tools`，由 `ToolRegistry` 别名解析后经 GCP `call.start` 调用。
 - 别名统一 `deprecated_since="0.4.0"`、`removal_version="0.6.0"`；命中时结果顶层附 `deprecated_alias`、`canonical_name`、`alias_removal_version`、`deprecated_since`，契约见 [tool_surface_conventions.md](../tool_surface_conventions.md)。
 - 审计的 325 条别名定义含 8 条与实名工具重名（`create_render_decal`、`create_render_material`、`create_render_reflection_probe`、`create_render_shader`、`create_render_sky`、`get_particles_state`、`restart_particles`、`set_particles_params`），按冲突策略实名工具优先、别名被遮蔽；这些名字是本页 Render 的 canonical 工具，不再列入别名列，故表内别名条目数少于 325。
 - action 工具的动作枚举由 schema 给出，action 专用参数为可选、由 handler 按动作校验；每个工具至少一条示例在 `ToolSpec.examples`，经 `get_tool_detail` 读取。
