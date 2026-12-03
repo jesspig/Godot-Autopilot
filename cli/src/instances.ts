@@ -4,7 +4,6 @@ import path from "node:path";
 import { gdaRoot, projectPathKey } from "./platform";
 import { cachedEndpointAlive } from "./probe";
 
-export const PLUGIN_INDEX_FILE = "instances.json";
 export const DEFAULT_HOST = "127.0.0.1";
 export const NATIVE_IPC_PROTOCOL = "gda-ipc-v1";
 
@@ -35,10 +34,6 @@ export interface IpcEndpointRecord {
   createdAt: number | null;
 }
 
-export function pluginIndexPath(): string {
-  return path.join(gdaRoot(), PLUGIN_INDEX_FILE);
-}
-
 export function readPluginInstanceIndex(): PluginInstanceRecord[] {
   const records: PluginInstanceRecord[] = [];
   try {
@@ -67,23 +62,6 @@ export function readPluginInstanceIndex(): PluginInstanceRecord[] {
   } catch {
     return records;
   }
-  if (records.length > 0) return records;
-  let raw: string;
-  try {
-    raw = fs.readFileSync(pluginIndexPath(), "utf8");
-  } catch {
-    return records;
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return records;
-  }
-  for (const item of extractItems(parsed)) {
-    const record = parseRecord(item);
-    if (record !== null) records.push(record);
-  }
   return records;
 }
 
@@ -110,17 +88,6 @@ function pickPreferred(records: PluginInstanceRecord[]): PluginInstanceRecord | 
   });
   const pool = endpointAlive.length > 0 ? endpointAlive : records;
   return pool.reduce((best, current) => (current.startedAt > best.startedAt ? current : best));
-}
-
-function extractItems(parsed: unknown): unknown[] {
-  if (Array.isArray(parsed)) return parsed;
-  if (typeof parsed !== "object" || parsed === null) return [];
-  const doc = parsed as Record<string, unknown>;
-  for (const key of ["instances", "records"]) {
-    const value = doc[key];
-    if (Array.isArray(value)) return value;
-  }
-  return [];
 }
 
 function parseRecord(item: unknown): PluginInstanceRecord | null {
