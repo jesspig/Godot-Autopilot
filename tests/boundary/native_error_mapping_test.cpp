@@ -27,7 +27,7 @@ TEST(NativeErrorMappingTest, ExportProbeMapsToExportInProgress) {
   probe.set(true);
   RecordingSink sink;
   InvocationService service(
-      InvocationDeps{nullptr, &probe, nullptr, &sink, nullptr, nullptr, nullptr, true});
+      InvocationDeps{nullptr, &probe, nullptr, &sink, nullptr, nullptr, true});
 
   const InvocationResult result = service.invoke(make_request("search_tools"));
   EXPECT_EQ(result.status, gcp::Status::error);
@@ -50,7 +50,7 @@ TEST(NativeErrorMappingTest, HighRiskToolDispatchesWithConfirmArgument) {
   probe.add("danger_tool");
   RecordingSink sink;
   InvocationService service(
-      InvocationDeps{nullptr, nullptr, &probe, &sink, nullptr, nullptr, nullptr, true});
+      InvocationDeps{nullptr, nullptr, &probe, &sink, nullptr, nullptr, true});
   InvocationRequest request = make_request("danger_tool");
   request.params.push_back(gcp::Param{"confirm", "true"});
   const InvocationResult result = service.invoke(request);

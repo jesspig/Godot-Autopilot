@@ -112,7 +112,6 @@ function writeNativeInstance(port: number): void {
       },
       started_at: Date.now(),
       version: "0.3.5",
-      port_source: "persisted",
     }],
   }));
 }

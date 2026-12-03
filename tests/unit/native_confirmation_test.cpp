@@ -33,7 +33,7 @@ TEST(NativeConfirmationTest, HighRiskToolsNeedCallerConfirm) {
   }
   RecordingSink sink;
   InvocationService service(
-      InvocationDeps{nullptr, nullptr, &probe, &sink, nullptr, nullptr, nullptr, true});
+      InvocationDeps{nullptr, nullptr, &probe, &sink, nullptr, nullptr, true});
   for (const char *tool : kHighRiskTools) {
     EXPECT_TRUE(probe.high_risk(tool)) << tool;
     const InvocationResult result = service.invoke(make_request(tool, true));
@@ -46,7 +46,7 @@ TEST(NativeConfirmationTest, ConfirmTrueDispatchesHighRiskTool) {
   probe.add("delete_scene_node");
   RecordingSink sink;
   InvocationService service(
-      InvocationDeps{nullptr, nullptr, &probe, &sink, nullptr, nullptr, nullptr, true});
+      InvocationDeps{nullptr, nullptr, &probe, &sink, nullptr, nullptr, true});
 
   const InvocationResult result =
       service.invoke(make_request("delete_scene_node", true));
@@ -62,7 +62,7 @@ TEST(NativeConfirmationTest, LowRiskToolsDispatchWithoutConfirmation) {
   probe.add("delete_scene_node");
   RecordingSink sink;
   InvocationService service(
-      InvocationDeps{nullptr, nullptr, &probe, &sink, nullptr, nullptr, nullptr, true});
+      InvocationDeps{nullptr, nullptr, &probe, &sink, nullptr, nullptr, true});
 
   const InvocationResult result = service.invoke(make_request("search_tools"));
   EXPECT_EQ(result.status, gcp::Status::ok);

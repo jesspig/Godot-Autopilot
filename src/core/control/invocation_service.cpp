@@ -72,10 +72,6 @@ void InvocationService::set_risk_probe(RiskProbe *probe) {
 
 void InvocationService::set_sink(InvocationSink *sink) { deps_.sink = sink; }
 
-void InvocationService::set_waiter(DeferredWaiter *waiter) {
-  deps_.waiter = waiter;
-}
-
 void InvocationService::set_desensitize(bool enabled) {
   deps_.desensitize = enabled;
 }
@@ -157,12 +153,6 @@ InvocationResult InvocationService::dispatch_normalized(
     if (!deps_.jobs->exists(key)) {
       deps_.jobs->create(request.instance_id, request.generation,
                          result.task_id, 0, now_ms());
-    }
-    if (deps_.waiter != nullptr) {
-      InvocationResult waited;
-      if (deps_.waiter->wait(result.task_id, request.deadline_ms, waited)) {
-        result = waited;
-      }
     }
   }
   finalize(result, request.request_id);

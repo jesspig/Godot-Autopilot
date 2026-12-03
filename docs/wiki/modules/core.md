@@ -23,7 +23,7 @@ resource: src/core/
 
 | 模块 | 文件 | 职责 | 消费方 |
 |---|---|---|---|
-| `CommandQueue` | `command_queue.hpp`（header-only） | 跨线程任务队列：`submit()` 入队返回 future，主线程 `drain()` 批量执行；`submit_tracked()`/`submit_tracked_bounded()` 支持按 id 取消与提交侧等待预算（`budget_ms <= 0` 也走限时取消，不再退化为无界等待）；`stats()` 暴露 `Stats`；`execute_sync()` 已于 0.3.3 删除，不得引用或复活 | 所有工具 handler、`main.cpp`、`dispatch`、`perf_sampler` |
+| `CommandQueue` | `command_queue.hpp`（header-only） | 跨线程任务队列：`submit()` 入队返回 future，主线程 `drain()` 批量执行；`submit_tracked()` 支持按 id 取消；预算等待由 `dispatch::submit_with_budget()` 唯一实现，非主线程限时取消、主线程内联并可选检查 inline 预算；`stats()` 暴露 `Stats`；`execute_sync()` 已于 0.3.3 删除，不得引用或复活 | 所有工具 handler、`main.cpp`、`dispatch`、`perf_sampler` |
 | 配置常量 | `config.hpp` | 端口、超时、缓冲区上限等编译期常量（GDA_ 前缀） | `server_context.cpp`、`runtime/game_bridge.cpp` 等 |
 | 路径工具 | `path_util.hpp`（header-only） | 原子写入与唯一临时路径：`atomic_temp_path()` / `write_file_atomically()`（先写 `path.tmp-<n>` 再 rename，失败清理临时文件、保留旧目标） | `InstanceRegistry`、`PluginConfig` |
 | `ExportGuard` | `export_guard.cpp/hpp` | 导出期**实例级**标志（实例注册表聚合），供工具分发拒绝工具调用 | `dispatch::export_blocked_result`、`_enter_tree` 注册 |
@@ -62,7 +62,7 @@ resource: src/core/
 - `bool is_main_thread() const` — 与记录的线程 ID 比较
 - `Stats stats() const`（09-21 新增，09-29 补 `cancelled`）— 返回 `submitted`/`executed`/`rejected_closed`/`rejected_full`/`dropped_on_close`/`cancelled`/`lock_wait_ns`/`pending`/`capacity`；`submit`/`drain`/`close`/`cancel` 计数并累计锁等待纳秒（供 `perf_sampler` 与 `system_status` 读取）
 - `submit_tracked(Fn&&)`（09-29 新增）— 同 `submit` 但返回 `TrackedSubmission{id, future}`，id 供 `cancel` 定位
-- `submit_tracked_bounded(Fn&&, int64_t budget_ms)`（2026-10-20 新增，`command_queue.hpp:267-298`）— 同 `submit_tracked`，但**自带等待预算**：主线程直接内联执行；非主线程时入队后以 `future.wait_for(budget_ms)` 轮询——就绪则回填 `waited_ms` 返回；超时则置 `timed_out=true`、调 `cancel(id)` 并回填 `cancelled`（命中表示任务未执行）、回填实际 `waited_ms`；`budget_ms <= 0` 时**直接置 `timed_out=true` 并尝试 `cancel(id)`**，不再退化为无界 `future.wait()`。`TrackedSubmission` 相应扩展出 `timed_out`/`waited_ms`/`cancelled` 三个字段（原只有 `id` + `future`）
+- 预算等待由 `dispatch::submit_with_budget()` 唯一实现：非主线程经 `submit_tracked()` 入队后 `wait_for`/`cancel`，主线程内联执行并可选检查 inline 预算；`submit_tracked_bounded()` 已删除，不得复活。
 - `bool cancel(uint64_t id)`（09-29 新增）— 移除尚未执行的排队任务并以 `"CommandQueue task cancelled before execution"` 终止其 future；命中返回 true 并累加 `Stats::cancelled`，任务已被取走或未知 id 返回 false
 - `int64_t last_drain_age_ms() const` / `int64_t oldest_pending_age_ms() const`（09-29 新增）— 距最近一次 drain / 最老待执行任务的毫秒数，无 drain 记录或队列为空返回 -1（供 `dispatch` 超时诊断与 `system_status.main_thread` 读取）
 - 内部结构：`std::deque<std::unique_ptr<TaskBase>>` + `std::mutex` + 关闭状态 + 容量限制 + 主线程 ID；每个任务记录递增 `task_id` 与入队时刻（供 `cancel`/`oldest_pending_age_ms` 使用）
