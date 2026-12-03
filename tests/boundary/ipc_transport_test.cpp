@@ -573,10 +573,11 @@ TEST(IpcTransportTest, PreAuthOversizeFrameRejectedWithoutParse) {
   const std::string padding(4 * 1024 * 1024, 'x');
   const std::string frame = "{\"id\":1,\"params\":{\"gda_token\":\"" +
                             padding + "\"}}";
+  const std::uint64_t observed_before =
+      transport.stats().unauthenticated_rejected;
   send_all(socket,
            godot_autopilot::ipc_framing::encode_length_prefixed(frame));
-  const std::uint64_t reject_deadline =
-      transport.stats().unauthenticated_rejected + 1;
+  const std::uint64_t reject_deadline = observed_before + 1;
   for (int attempt = 0;
        attempt < 400 && transport.stats().unauthenticated_rejected < reject_deadline;
        ++attempt) {
