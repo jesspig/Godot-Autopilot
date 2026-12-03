@@ -97,7 +97,7 @@ export async function start(opts: GlobalOptions, runOpts: StartRunOptions = {}):
     finalLogPath = pendingLogPath;
   }
 
-  const port = record?.port ?? 0;
+  const port = record?.port ?? record?.ipcEndpoint?.port ?? 0;
   const entry: InstanceEntry = {
     id,
     project: projectDir,

@@ -3,7 +3,7 @@ import { toolRisk } from "../command-spec";
 import { CliError, ConfirmationRequiredError, ExitCode } from "../errors";
 import { nativeInvokeForTarget, type NativeCallOutcome } from "../discovery";
 import { err, requireConfirmation, writeJson, type ConfirmationSummary } from "../output";
-import { assertCallFamilyUsage, callTimeoutSec, extractPayload, loadToolArguments, nativeExitCode } from "../payload";
+import { assertCallFamilyUsage, authTimeoutMs, callTimeoutSec, extractPayload, loadToolArguments, nativeExitCode } from "../payload";
 import { findById, findLiveByProject } from "../registry";
 import { resolveTarget, type TargetContext, type ResolvedTarget } from "../target";
 import { appendCliTrace, makeTraceparent, newSpanId, newTraceId } from "../trace";
@@ -88,7 +88,7 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
     { ...target, ipcEndpoint },
     tool,
     args,
-    { confirm: opts.confirm === true, timeoutMs: timeoutSec * 1000 },
+    { confirm: opts.confirm === true, timeoutMs: timeoutSec * 1000, authTimeoutMs: authTimeoutMs(opts) },
   );
   recordCliCall(traceId, tool, outcome, startedAt, "ipc");
 
