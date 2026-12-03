@@ -23,11 +23,14 @@ export interface NativeServer {
   close(): Promise<void>;
 }
 
+const registeredInstances = new Map<number, string>();
+
 export function registerNativeServer(
   port: number,
   token = "test-token",
   instanceId = "gda-test-native-" + String(port),
 ): void {
+  registeredInstances.set(port, instanceId);
   const root = gdaRoot();
   const home = gdaHome();
   fs.mkdirSync(root, { recursive: true });
@@ -76,9 +79,17 @@ export function registerNativeServer(
 }
 
 export function unregisterNativeServer(port: number): void {
+  const instanceId = registeredInstances.get(port) ?? "gda-test-native-" + String(port);
+  registeredInstances.delete(port);
   removePluginInstances(gdaHome());
-  const cliDir = path.join(gdaRoot(), "cli-test-" + String(port));
-  fs.rmSync(cliDir, { recursive: true, force: true });
+  const cliFile = path.join(stateDir(), "cli-instances.json");
+  try {
+    const doc = JSON.parse(fs.readFileSync(cliFile, "utf8")) as { instances?: Array<{ id?: unknown }> };
+    doc.instances = (doc.instances ?? []).filter((item) => item.id !== instanceId);
+    fs.writeFileSync(cliFile, JSON.stringify(doc, null, 2));
+  } catch {
+    return;
+  }
 }
 
 function encodeFrame(value: unknown): Buffer {
@@ -86,6 +97,14 @@ function encodeFrame(value: unknown): Buffer {
   const header = Buffer.alloc(4);
   header.writeUInt32BE(payload.length, 0);
   return Buffer.concat([header, payload]);
+}
+
+export function encodeNativeFrame(value: unknown): Buffer {
+  return encodeFrame(value);
+}
+
+export function nativeAuthResponse(): Record<string, unknown> {
+  return loadAuthFixture("auth_response.json");
 }
 
 export async function startNativeServer(
@@ -242,13 +261,10 @@ export function sendHandshake(message: NativeRequest, send: NativeSend, version 
   if (isAuthFrame(message)) authOk(message, send);
 }
 
-export function rpcResult(id: unknown, result: unknown): Record<string, unknown> {
-  return { jsonrpc: "2.0", id, result };
-}
-
 export function gcpResultResponse(id: unknown, business: unknown): Record<string, unknown> {
   return {
     v: 1,
+    kind: "response",
     id: `r-${String(id)}`,
     request_id: id,
     status: "ok",
@@ -258,17 +274,61 @@ export function gcpResultResponse(id: unknown, business: unknown): Record<string
   };
 }
 
+export function gcpErrorResponse(
+  id: unknown,
+  code: number,
+  message: string,
+): Record<string, unknown> {
+  return {
+    v: 1,
+    kind: "response",
+    id: `r-${String(id)}`,
+    request_id: id,
+    status: "error",
+    error: code,
+    error_message: message,
+    params: [],
+  };
+}
+
+export function gcpStatusResponse(
+  id: unknown,
+  status: string,
+  business: unknown = {},
+): Record<string, unknown> {
+  return {
+    v: 1,
+    kind: "response",
+    id: `r-${String(id)}`,
+    request_id: id,
+    status,
+    error: 0,
+    error_message: "",
+    params: [{ key: "result", value: JSON.stringify(business) }],
+  };
+}
+
+export function rpcResult(id: unknown, result: unknown): Record<string, unknown> {
+  return gcpResultResponse(id, result);
+}
+
 export function rpcError(id: unknown, code: number, message: string, data?: unknown): Record<string, unknown> {
-  return { jsonrpc: "2.0", id, error: data === undefined ? { code, message } : { code, message, data } };
+  const detail = data === undefined ? message : `${message} ${JSON.stringify(data)}`;
+  return gcpErrorResponse(id, code, detail);
 }
 
 export function contentResult(id: unknown, business: unknown, isError = false): Record<string, unknown> {
-  return rpcResult(id, {
-    isError,
-    content: [{ type: "text", text: JSON.stringify(business) }],
-  });
+  if (isError) {
+    const message = typeof business === "string"
+      ? business
+      : typeof (business as { message?: unknown } | null)?.message === "string"
+        ? String((business as { message: string }).message)
+        : "tool-level failure";
+    return gcpErrorResponse(id, -32000, message);
+  }
+  return gcpResultResponse(id, business);
 }
 
 export function rawResult(id: unknown, business: unknown): Record<string, unknown> {
-  return rpcResult(id, { content: [{ type: "text", text: JSON.stringify(business) }] });
+  return gcpResultResponse(id, business);
 }

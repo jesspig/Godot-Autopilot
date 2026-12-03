@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { AmbiguousTargetError, resolveNativeTarget, resolveTarget, type InstanceEntry, type TargetContext } from "../src/target";
 import { CliError, ExitCode } from "../src/errors";
+import { writePluginInstances } from "./support/plugin-instances";
 
 let work: string;
 let userData: string;
@@ -207,9 +208,7 @@ describe("resolveNativeTarget", () => {
   });
 
   function writeIndex(records: unknown[]): void {
-    const dir = path.join(nativeHome, ".godot-autopilot");
-    fs.mkdirSync(path.join(dir, "projects"), { recursive: true });
-    fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({ instances: records }));
+    writePluginInstances(nativeHome, records);
   }
 
   function pluginRecord(instanceId: string, project: string, port: number, pid: number): unknown {
