@@ -36,9 +36,12 @@ godot_autopilot::Bm25Index &index_handle() {
   return index;
 }
 
-std::shared_ptr<godot_autopilot::ToolRegistry> ensure_registry() {
-  static const auto registry = godot_autopilot::install_tool_handlers(
-      queue_handle(), catalog_handle(), index_handle(), 9527);
+std::shared_ptr<const godot_autopilot::ToolRegistry> ensure_registry() {
+  static const auto registry = [] {
+    auto installed = godot_autopilot::install_tool_handlers(queue_handle(), 9527);
+    godot_autopilot::refresh_derived(installed, catalog_handle(), index_handle());
+    return installed;
+  }();
   return registry != nullptr ? registry : godot_autopilot::get_active_registry();
 }
 
@@ -247,8 +250,9 @@ TEST(DestructiveTierGuardTest, RegistrationAuditsUndeclaredDestructiveTools) {
     godot_autopilot::dynamic_specs::store().push_back(std::move(suspect));
   }
 
-  godot_autopilot::install_tool_handlers(
-      queue_handle(), catalog_handle(), index_handle(), 9527);
+  const auto reinstalled =
+      godot_autopilot::install_tool_handlers(queue_handle(), 9527);
+  godot_autopilot::refresh_derived(reinstalled, catalog_handle(), index_handle());
 
   {
     std::lock_guard<std::mutex> lock(godot_autopilot::dynamic_specs::mutex());
@@ -259,8 +263,9 @@ TEST(DestructiveTierGuardTest, RegistrationAuditsUndeclaredDestructiveTools) {
                                }),
                 specs.end());
   }
-  godot_autopilot::install_tool_handlers(
-      queue_handle(), catalog_handle(), index_handle(), 9527);
+  const auto cleaned =
+      godot_autopilot::install_tool_handlers(queue_handle(), 9527);
+  godot_autopilot::refresh_derived(cleaned, catalog_handle(), index_handle());
 
   godot_autopilot::LogSystem::Query query;
   query.min_level = godot_autopilot::LogLevel::Warning;

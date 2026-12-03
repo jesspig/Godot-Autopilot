@@ -4,6 +4,9 @@
 
 #include "tools/base/confirmation.hpp"
 #include "tools/base/tool_spec.hpp"
+#include "tools/domains/editor/editor_safety.hpp"
+#include "tools/domains/editor/editor_tools.hpp"
+#include "util/error_util.hpp"
 
 using godot_autopilot::SideEffect;
 using godot_autopilot::confirmation::provided;
@@ -116,6 +119,68 @@ TEST(ConfirmationTest, InnerToolAlwaysProducesRiskReminder) {
   const JsonValue accepted = tool->execute(args);
   EXPECT_EQ(accepted.Find("code"), nullptr);
   EXPECT_TRUE(called);
+}
+
+TEST(ConfirmationTest, SpecToolPassesConfirmToEditorReloadSecondaryGate) {
+  bool called = false;
+  godot_autopilot::ToolSpec spec =
+      godot_autopilot::ToolSpec::builder()
+          .name("editor_scene_control")
+          .desc("Control the editor scene lifecycle")
+          .category("Editor")
+          .side_effect(SideEffect::ModifiesWindow)
+          .params(godot_autopilot::editor_tools::kEditorSceneControlParams)
+          .raw_schema(godot_autopilot::schema::build_action_schema(
+              godot_autopilot::editor_tools::kEditorSceneControlActions,
+              godot_autopilot::editor_tools::kEditorSceneControlParams,
+              "Scene lifecycle action: create|open|close|reload|play|stop"))
+          .handler([&called](const JsonValue &args) {
+            called = true;
+            const JsonValue *action = args.Find("action");
+            const JsonValue *discard = args.Find("discard_unsaved");
+            const JsonValue *confirm = args.Find("confirm");
+            if (action == nullptr || !action->IsString() ||
+                action->GetString() != "reload") {
+              return godot_autopilot::util::error_json("invalid action");
+            }
+            const bool discard_bool =
+                discard != nullptr && discard->IsBool() && discard->GetBool();
+            const bool confirm_bool =
+                confirm != nullptr && confirm->IsBool() && confirm->GetBool();
+            if (godot_autopilot::editor_safety::check_reload_discard(
+                    true, discard_bool, confirm_bool) !=
+                godot_autopilot::editor_safety::ReloadDiscardFailure::kNone) {
+              JsonValue error = godot_autopilot::util::error_json(
+                  "scene has unsaved changes");
+              error["code"] = JsonValue(std::string("confirmation_required"));
+              error["confirm_required"] = JsonValue(true);
+              return error;
+            }
+            return godot_autopilot::util::ok_result(JsonValue(std::string("reloaded")));
+          })
+          .build();
+  const auto tool = godot_autopilot::make_spec_tool(std::move(spec));
+
+  JsonValue without_confirm = object();
+  without_confirm["action"] = JsonValue(std::string("reload"));
+  without_confirm["discard_unsaved"] = JsonValue(true);
+  const JsonValue rejected = tool->execute(without_confirm);
+  EXPECT_TRUE(called);
+  ASSERT_NE(rejected.Find("code"), nullptr);
+  EXPECT_EQ(rejected.Find("code")->GetString(), "confirmation_required");
+  EXPECT_TRUE(rejected.Find("confirm_required")->GetBool());
+
+  JsonValue with_confirm = without_confirm;
+  with_confirm["confirm"] = JsonValue(true);
+  const JsonValue accepted = tool->execute(with_confirm);
+  EXPECT_EQ(accepted.Find("code"), nullptr);
+  ASSERT_NE(accepted.Find("result"), nullptr);
+  EXPECT_EQ(accepted.Find("result")->GetString(), "reloaded");
+
+  with_confirm["unknown_parameter"] = JsonValue(1);
+  const JsonValue invalid = tool->execute(with_confirm);
+  ASSERT_NE(invalid.Find("code"), nullptr);
+  EXPECT_EQ(invalid.Find("code")->GetString(), "unknown_parameter");
 }
 
 TEST(ConfirmationTest, UnknownToolFailsClosed) {

@@ -17,10 +17,6 @@ enum class ToolSurfaceMode { Meta, Full };
 
 ToolSurfaceMode resolve_tool_surface();
 
-std::shared_ptr<ToolRegistry> install_tool_handlers(
-    CommandQueue &queue, ToolCatalog &catalog, Bm25Index &index, int port,
-    ToolSurfaceMode surface = ToolSurfaceMode::Meta);
-
 std::shared_ptr<ToolRegistry> install_tool_handlers(CommandQueue &queue, int port,
     ToolSurfaceMode surface = ToolSurfaceMode::Meta);
 
@@ -31,12 +27,12 @@ godot_autopilot::util::JsonValue tool_detail_for(const std::string &name, const 
 godot_autopilot::util::JsonValue tool_detail_for(const std::string &name, ToolCatalog &catalog,
                                const std::shared_ptr<ToolRegistry> &registry);
 
-void refresh_derived(const std::shared_ptr<ToolRegistry>& registry,
+void refresh_derived(const std::shared_ptr<const ToolRegistry>& registry,
                      ToolCatalog& catalog, Bm25Index& index);
 
 void refresh_dynamic_tools();
 
-std::shared_ptr<ToolRegistry> get_active_registry();
+std::shared_ptr<const ToolRegistry> get_active_registry();
 void clear_active_registry();
 
 } // namespace godot_autopilot

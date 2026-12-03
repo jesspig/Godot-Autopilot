@@ -188,8 +188,13 @@ InvocationResult InvocationService::cancel(const std::string &instance_id,
     return reject(task_id, gcp::ErrorCode::task_not_found, "no job service");
   }
   const TaskKey key{instance_id, generation, task_id};
-  if (!deps_.jobs->request_cancel(key, now_ms())) {
-    return reject(task_id, gcp::ErrorCode::task_not_found, "task not found");
+  const std::int64_t now = now_ms();
+  if (!deps_.jobs->request_cancel(key, now)) {
+    const TaskKey deferred_key{kDeferredTaskOwner, 0, task_id};
+    if (!deps_.jobs->exists(deferred_key) ||
+        !deps_.jobs->request_cancel(deferred_key, now)) {
+      return reject(task_id, gcp::ErrorCode::task_not_found, "task not found");
+    }
   }
   InvocationResult result;
   result.status = gcp::Status::ok;
