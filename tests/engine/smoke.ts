@@ -17,6 +17,7 @@ const READY_TIMEOUT_MS = 90_000;
 const READY_POLL_MS = 500;
 const GAME_READY_TIMEOUT_MS = 30_000;
 const PROBE_TIMEOUT_MS = 20_000;
+const SAVE_TIMEOUT_MS = 15_000;
 const AUTH_TIMEOUT_MS = 15_000;
 
 type Status = "pass" | "fail" | "skip" | "pending";
@@ -608,7 +609,12 @@ class Runner {
       const result = await this.retryTransport(READY_TIMEOUT_MS, () => this.gcpCall("save_editor_scene", { action: "save_as", path: "res://smoke_scene.tscn" }));
       const json = parseJson(result.stdout);
       const saved = path.join(o.project, "smoke_scene.tscn");
-      const diskExists = fs.existsSync(saved);
+      const deadline = Date.now() + SAVE_TIMEOUT_MS;
+      let diskExists = fs.existsSync(saved);
+      while (!diskExists && Date.now() < deadline) {
+        await sleep(250);
+        diskExists = fs.existsSync(saved);
+      }
       const ok = result.code === 0 && envelopeOk(json) && diskExists;
       return { observed: { envelope: toolPayload(json) ?? json, disk_exists: diskExists }, ok, error: ok ? undefined : (diskExists ? failText(result) : "smoke_scene.tscn was not written; " + failText(result)), stdout: result.stdout, stderr: result.stderr };
     });
