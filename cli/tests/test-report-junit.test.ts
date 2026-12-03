@@ -82,7 +82,6 @@ function writePluginIndex(tmp: string, port: number): void {
       },
       started_at: Date.now(),
       version: "0.3.6",
-      port_source: "persisted",
     }],
   }));
 }

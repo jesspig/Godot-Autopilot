@@ -74,7 +74,6 @@ function writePluginIndex(tmp: string, port: number, pid = process.pid): void {
       },
       started_at: 0,
       version: "0.3.5",
-      port_source: "persisted",
     }]);;
 }
 
