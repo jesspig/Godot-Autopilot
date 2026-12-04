@@ -18,6 +18,7 @@ const GLOBAL_FLAG_TYPES: Record<string, FlagType> = {
   "--pretty": "boolean",
   "--raw": "boolean",
   "--confirm": "boolean",
+  "--call-wait": "boolean",
   "--timeout": "string",
   "--auth-timeout": "string",
   "--id": "string",
@@ -153,6 +154,7 @@ const FLAG_OPTION_KEYS: Readonly<Record<string, keyof GlobalOptions>> = {
   "--with-csharp-runtime": "withCsharpRuntime",
   "--check": "check",
   "--confirm": "confirm",
+  "--call-wait": "callWait",
   "--full": "full",
   "--prune": "prune",
 };
@@ -472,6 +474,7 @@ export const COMMAND_SPECS: ReadonlyArray<CommandSpec> = [
       stringFlag("--args-file", "Arguments from a JSON file (- reads stdin)", ["--args"]),
       boolFlag("--progress", "Print progress diagnostics to stderr"),
       boolFlag("--confirm", "Confirm the shown tool/target/risk/argument summary"),
+      boolFlag("--call-wait", "Wait for the native job terminal state before returning"),
       stringFlag("--timeout", "Call timeout in seconds"),
     ],
     risk: "high",

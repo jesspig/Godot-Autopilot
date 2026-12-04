@@ -63,6 +63,7 @@ godot_autopilot::util::JsonValue handle_get_dependencies(const godot_autopilot::
 godot_autopilot::util::JsonValue handle_has_dependency(const godot_autopilot::util::JsonValue &args);
 godot_autopilot::util::JsonValue handle_get_references(const godot_autopilot::util::JsonValue &args);
 godot_autopilot::util::JsonValue handle_reimport(const godot_autopilot::util::JsonValue &args);
+godot_autopilot::util::JsonValue handle_import_status(const godot_autopilot::util::JsonValue &args);
 godot_autopilot::util::JsonValue handle_set_import_options(const godot_autopilot::util::JsonValue &args);
 godot_autopilot::util::JsonValue handle_create_curve(const godot_autopilot::util::JsonValue &args);
 godot_autopilot::util::JsonValue handle_set_curve_points(const godot_autopilot::util::JsonValue &args);

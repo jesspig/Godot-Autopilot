@@ -243,6 +243,89 @@ describe("gda batch", () => {
     expect(state.authCount).toBe(2);
   });
 
+  test("stop_on_error=true 在业务失败后停止后续操作，status=partial", async () => {
+    const state: ServerState = { authCount: 0, calls: [] };
+    const { server, port } = await listenLoopback(batchServer(state, { failTool: "fail_tool" }));
+    servers.push(server);
+    const file = writeBatchFile({
+      operations: [{ tool: "alpha" }, { tool: "fail_tool" }, { tool: "beta" }],
+      stop_on_error: true,
+      continue_on_error: false,
+    });
+    const cap = captureOutput();
+    let code: number;
+    try {
+      code = await batch([], { argsFile: file, socketText: `tcp:127.0.0.1:${port}`, timeoutText: "5" });
+    } finally {
+      cap.restore();
+    }
+    expect(code).toBe(ExitCode.ToolFailure);
+    const output = JSON.parse(cap.stdout()) as {
+      data: { status: string; partial: boolean; stopped_by_control: boolean; results: { ok: boolean }[] };
+    };
+    expect(state.calls).toEqual(["alpha", "fail_tool"]);
+    expect(output.data.results).toHaveLength(2);
+    expect(output.data.status).toBe("partial");
+    expect(output.data.partial).toBe(true);
+    expect(output.data.stopped_by_control).toBe(true);
+  });
+
+  test("默认 continue_on_error：业务失败后继续执行后续操作", async () => {
+    const state: ServerState = { authCount: 0, calls: [] };
+    const { server, port } = await listenLoopback(batchServer(state, { failTool: "fail_tool" }));
+    servers.push(server);
+    const file = writeBatchFile({
+      operations: [{ tool: "alpha" }, { tool: "fail_tool" }, { tool: "beta" }],
+      continue_on_error: true,
+    });
+    const cap = captureOutput();
+    let code: number;
+    try {
+      code = await batch([], { argsFile: file, socketText: `tcp:127.0.0.1:${port}`, timeoutText: "5" });
+    } finally {
+      cap.restore();
+    }
+    expect(code).toBe(ExitCode.ToolFailure);
+    const output = JSON.parse(cap.stdout()) as {
+      data: { status: string; partial: boolean; stopped_by_control: boolean; results: { ok: boolean }[] };
+    };
+    expect(state.calls).toEqual(["alpha", "fail_tool", "beta"]);
+    expect(output.data.results).toHaveLength(3);
+    expect(output.data.status).toBe("partial");
+    expect(output.data.stopped_by_control).toBe(false);
+  });
+
+  test("未知顶层控制键报 Usage，且不建立连接", async () => {
+    const state: ServerState = { authCount: 0, calls: [] };
+    const { server } = await listenLoopback(batchServer(state));
+    servers.push(server);
+    const file = writeBatchFile({ operations: [{ tool: "alpha" }], stop_on_erorr: true });
+    let caught: unknown;
+    try {
+      await batch([], { argsFile: file, portText: "1" });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(CliError);
+    expect((caught as CliError).code).toBe(ExitCode.Usage);
+    expect((caught as CliError).message).toContain("stop_on_erorr");
+    expect(state.authCount).toBe(0);
+    expect(state.calls).toEqual([]);
+  });
+
+  test("stop_on_error 类型错误报 Usage", async () => {
+    const file = writeBatchFile({ operations: [{ tool: "alpha" }], stop_on_error: "yes" });
+    let caught: unknown;
+    try {
+      await batch([], { argsFile: file, portText: "1" });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(CliError);
+    expect((caught as CliError).code).toBe(ExitCode.Usage);
+    expect((caught as CliError).message).toContain("stop_on_error must be a boolean");
+  });
+
   test("IPC 超时立即停止 batch、关闭 session 并返回 Transport", async () => {
     const state: ServerState = { authCount: 0, calls: [] };
     const { server, port } = await listenLoopback(batchServer(state, { hangTool: "alpha" }));

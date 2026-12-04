@@ -53,6 +53,7 @@ export interface GlobalOptions {
   saveText?: string;
   intervalText?: string;
   progress?: boolean;
+  callWait?: boolean;
   docsFile?: string;
   section?: string;
   member?: string;

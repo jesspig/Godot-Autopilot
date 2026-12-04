@@ -54,17 +54,30 @@ async function stop(positional: string[], opts: GlobalOptions): Promise<number> 
     err(`instance ${entry.id} (pid ${entry.pid}) endpoint on port ${endpointPort} did not confirm identity; falling back to pid-based stop`);
   }
   if (decision.stop) {
+    let gracefulDetail: string | undefined;
     if (method === "force") {
       stopForce(entry.pid);
     } else {
-      stopGraceful(entry.pid);
+      const signal = stopGraceful(entry.pid);
+      gracefulDetail = signal.detail;
     }
     const gone = await waitUntilDead(entry.pid, waitSec);
     if (!gone) {
       const poisoned = method === "graceful" && collectTaskStorePoisoning(entry);
       const hint = stopFailureHint(method, poisoned);
-      writeJson({ ok: false, method, id: entry.id, pid: entry.pid, project: entry.project, hint }, opts);
+      writeJson({
+        ok: false,
+        method,
+        id: entry.id,
+        pid: entry.pid,
+        project: entry.project,
+        hint,
+        ...(gracefulDetail === undefined ? {} : { stop_signal: gracefulDetail }),
+      }, opts);
       err(`instance ${entry.id} (pid ${entry.pid}) still alive after ${waitSec}s; ${hint}`);
+      if (gracefulDetail !== undefined) {
+        err(`graceful stop diagnosis: ${gracefulDetail}`);
+      }
       return ExitCode.Transport;
     }
   }

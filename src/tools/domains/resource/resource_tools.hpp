@@ -127,7 +127,7 @@ const std::vector<std::string> kResourceSaveActions = {"save"};
 
 const std::vector<std::string> kResourceUidSetActions = {"set_uid"};
 
-const std::vector<std::string> kResourceImportActions = {"reimport",
+const std::vector<std::string> kResourceImportActions = {"reimport", "import_status",
                                                          "import_options"};
 
 inline godot_autopilot::util::JsonValue load_script_args(const godot_autopilot::util::JsonValue &args) {
@@ -495,7 +495,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       .handler(resource_ops::handle_import_action)
       .raw_schema(schema::build_action_schema(
           kResourceImportActions, kResourceImportParams,
-          "reimport: queue reimport of one or more files; import_options: rewrite whitelisted .import [params] keys and queue a reimport"))
+          "reimport: queue reimport of one or more files and report pending import_state; import_status: query import terminal state (imported/pending/missing) for a path; import_options: rewrite whitelisted .import [params] keys and queue a reimport"))
       .aliases({
           resource_alias("reimport_resource_files", "resource_import",
                          "reimport"),
