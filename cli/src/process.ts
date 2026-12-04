@@ -216,16 +216,30 @@ export function manualKillCommand(pid: number): string {
   return process.platform === "win32" ? `taskkill /F /T /PID ${pid}` : `kill -9 ${pid}`;
 }
 
-export function stopGraceful(pid: number): { ok: boolean } {
+export interface GracefulStopResult {
+  ok: boolean;
+  detail?: string;
+}
+
+export function stopGraceful(pid: number): GracefulStopResult {
   if (process.platform === "win32") {
-    const r = spawnSync("taskkill", ["/PID", String(pid)]);
-    return { ok: r.status === 0 };
+    const r = spawnSync("taskkill", ["/PID", String(pid)], { encoding: "utf8" });
+    const stdout = (r.stdout ?? "").toString().trim();
+    const stderr = (r.stderr ?? "").toString().trim();
+    const parts = [`taskkill /PID ${pid} exited with ${r.status ?? "unknown"}`];
+    if (r.error !== undefined) parts.push(`spawn error: ${r.error.message}`);
+    if (stdout.length > 0) parts.push(`stdout: ${stdout}`);
+    if (stderr.length > 0) parts.push(`stderr: ${stderr}`);
+    return { ok: r.status === 0, detail: parts.join("; ") };
   }
   try {
     process.kill(pid, "SIGTERM");
-    return { ok: true };
-  } catch {
-    return { ok: false };
+    return { ok: true, detail: `SIGTERM sent to ${pid}` };
+  } catch (error) {
+    return {
+      ok: false,
+      detail: `SIGTERM failed for ${pid}: ${error instanceof Error ? error.message : String(error)}`,
+    };
   }
 }
 
