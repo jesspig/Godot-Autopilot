@@ -551,12 +551,19 @@ export interface NativeCallOutcome {
   digest: string;
   error_code: number;
   error_message: string;
+  terminal_state?: string;
+  error_symbol?: string;
+  instance_id?: string;
+  generation?: number;
+  raw_result?: Record<string, unknown>;
+  task?: Record<string, unknown>;
 }
 
 export interface NativeCallOptions {
   confirm?: boolean;
   timeoutMs?: number;
   authTimeoutMs?: number;
+  waitForTerminal?: boolean;
 }
 
 export interface NativeTarget {
@@ -588,7 +595,7 @@ export function encodeCallParams(args: Record<string, unknown>): Record<string, 
   return encoded;
 }
 
-function callOutcome(response: GcpEnvelopeLike, requestId: string): NativeCallOutcome {
+export function callOutcome(response: GcpEnvelopeLike, requestId: string): NativeCallOutcome {
   const status = typeof response.status === "string" ? response.status : "";
   let raw: unknown;
   const resultParam = (response.params ?? []).find((entry) => entry.key === "result");
@@ -607,16 +614,31 @@ function callOutcome(response: GcpEnvelopeLike, requestId: string): NativeCallOu
     : record.result !== undefined ? record.result : raw ?? null;
   const hasResult = record.result !== undefined && record.result !== null;
   const responseError = typeof response.error === "number" ? response.error : 0;
+  const ok = status === "ok" || ((status === "pending" || status === "") && hasResult && responseError === 0);
   return {
-    ok: status === "ok" || ((status === "pending" || status === "") && hasResult && responseError === 0),
+    ok,
     status,
     payload,
+    raw_result: record,
+    ...("state" in record || "error_symbol" in record || "error_message" in record
+      ? { task: record }
+      : {}),
     task_id: typeof record.task_id === "string" ? record.task_id : "",
     request_id: typeof record.request_id === "string" ? record.request_id : requestId,
     artifact_id: typeof record.artifact_id === "string" ? record.artifact_id : "",
     digest: typeof record.digest === "string" ? record.digest : "",
     error_code: typeof response.error === "number" ? response.error : 0,
     error_message: typeof response.error_message === "string" ? response.error_message : "",
+    terminal_state: typeof record.state === "string"
+      ? record.state
+      : (status === "error" || !ok ? "failed" : undefined),
+    instance_id: typeof record.instance_id === "string" ? record.instance_id : undefined,
+    generation: typeof record.generation === "number" ? record.generation : undefined,
+    error_symbol: typeof record.error_symbol === "string"
+      ? record.error_symbol
+      : (status === "error" || !ok)
+        ? (responseError === 17 ? "missing_parameter" : undefined)
+        : undefined,
   };
 }
 
@@ -674,7 +696,7 @@ const TERMINAL_TASK_STATES = new Set([
 ]);
 
 function taskRecord(outcome: NativeCallOutcome): Record<string, unknown> {
-  const value = outcome.payload;
+  const value = outcome.task ?? outcome.raw_result ?? outcome.payload;
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown>
     : {};
@@ -688,32 +710,56 @@ export async function nativeToolInvoke(
   options: NativeCallOptions = {},
 ): Promise<NativeCallOutcome> {
   const started = await nativeCallStart(endpoint, instanceId, tool, args, options);
-  if (started.task_id === "" || started.ok || started.status !== "pending") {
+  if (started.task_id === "" || started.status !== "pending") {
     return started;
   }
   const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_NATIVE_TIMEOUT_MS);
   let current = started;
+  let lastState = "";
+  let lastError = "";
+  let lastErrorCode = started.error_code;
+  let lastErrorSymbol = started.error_symbol ?? "";
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 50));
     current = await nativeCallGet(endpoint, instanceId, started.task_id, options);
     const record = taskRecord(current);
     const state = typeof record.state === "string" ? record.state : "";
-    if (current.ok || TERMINAL_TASK_STATES.has(state)) {
+    if (state !== "") lastState = state;
+    if (typeof record.error_message === "string" && record.error_message !== "") {
+      lastError = record.error_message;
+    }
+    if (typeof record.error === "number") lastErrorCode = record.error;
+    if (typeof record.error_symbol === "string" && record.error_symbol !== "" && record.error_symbol !== "none") {
+      lastErrorSymbol = record.error_symbol;
+    }
+    if (TERMINAL_TASK_STATES.has(state)) {
+      const succeeded = state === "succeeded" || state === "success" || state === "completed" || state === "complete";
       const errorCode = typeof record.error === "number" ? record.error : current.error_code;
       const errorMessage = typeof record.error_message === "string" ? record.error_message : current.error_message;
       return {
         ...current,
-        ok: errorCode === 0 || state === "succeeded" || state === "success" || state === "completed" || state === "complete",
+        ok: succeeded && errorCode === 0,
+        status: succeeded ? "ok" : "error",
         payload: record.result !== undefined ? record.result : current.payload,
         error_code: errorCode,
         error_message: errorMessage,
+        terminal_state: state,
+        error_symbol: typeof record.error_symbol === "string" && record.error_symbol !== "" && record.error_symbol !== "none"
+          ? record.error_symbol
+          : undefined,
       };
     }
   }
+  const timeoutMessage = `native task ${started.task_id} did not reach a terminal state in time`;
+  const keepRealError = lastError !== "" || lastErrorCode !== 0;
   return {
     ...current,
     ok: false,
-    error_message: `native task ${started.task_id} did not reach a terminal state in time.`,
+    status: "error",
+    error_code: keepRealError ? lastErrorCode : 0,
+    error_message: keepRealError ? (lastError !== "" ? lastError : current.error_message) : timeoutMessage,
+    terminal_state: lastState !== "" ? lastState : "pending",
+    error_symbol: keepRealError ? lastErrorSymbol : undefined,
   };
 }
 

@@ -609,6 +609,8 @@ DispatchResult GcpDispatcher::dispatch_request(std::uint64_t connection_id,
       service_.jobs().advance(key, gcp::TaskState::running, now);
       JsonValue pending(JsonValue::object_tag);
       pending["task_id"] = JsonValue(outcome.task_id);
+      pending["instance_id"] = JsonValue(invocation.instance_id);
+      pending["generation"] = JsonValue(invocation.generation);
       pending["state"] = JsonValue(gcp::to_string(gcp::TaskState::running));
       DispatchResult result =
           complete(request, gcp::Status::pending, pending.Dump(),

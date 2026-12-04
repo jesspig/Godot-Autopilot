@@ -3,7 +3,7 @@ import { toolRisk } from "../command-spec";
 import { CliError, ConfirmationRequiredError, ExitCode } from "../errors";
 import { nativeInvokeForTarget, type NativeCallOutcome } from "../discovery";
 import { err, requireConfirmation, writeJson, type ConfirmationSummary } from "../output";
-import { assertCallFamilyUsage, authTimeoutMs, callTimeoutSec, extractPayload, loadToolArguments, nativeExitCode } from "../payload";
+import { assertCallFamilyUsage, attachTerminalState, authTimeoutMs, callTimeoutSec, extractPayload, loadToolArguments, nativeExitCode } from "../payload";
 import { findById, findLiveByProject } from "../registry";
 import { resolveTarget, type TargetContext, type ResolvedTarget } from "../target";
 import { appendCliTrace, makeTraceparent, newSpanId, newTraceId } from "../trace";
@@ -56,6 +56,45 @@ function needsConfirmation(outcome: NativeCallOutcome): boolean {
   return outcome.status === "needs_confirmation";
 }
 
+function nativeTaskFailureMessage(raw: string): string {
+  if (raw === "") return "native tool task failed.";
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const detail = typeof parsed.error === "string" ? parsed.error : typeof parsed.message === "string" ? parsed.message : "";
+      if (detail !== "") return detail;
+    }
+  } catch {
+  }
+  return raw;
+}
+
+function nativeTaskFailureEnvelope(
+  outcome: NativeCallOutcome,
+  opts: GlobalOptions,
+): { display: unknown; message: string } | undefined {
+  if (outcome.ok || outcome.error_symbol === undefined || outcome.error_symbol === "") return undefined;
+  const code = outcome.error_symbol;
+  const message = nativeTaskFailureMessage(outcome.error_message);
+  return {
+    display: {
+      schema_version: 1,
+      ok: false,
+      command: "tool.call",
+      data: null,
+      error: { code, message, retryable: false },
+      meta: {
+        instance_id: "",
+        project: opts.project ?? "",
+        duration_ms: 0,
+        task_id: outcome.task_id,
+      },
+      warnings: [],
+    },
+    message,
+  };
+}
+
 export async function run(positional: string[], opts: GlobalOptions): Promise<number> {
   assertCallFamilyUsage("call", opts);
   if (positional.length !== 1) {
@@ -88,7 +127,7 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
     { ...target, ipcEndpoint },
     tool,
     args,
-    { confirm: opts.confirm === true, timeoutMs: timeoutSec * 1000, authTimeoutMs: authTimeoutMs(opts) },
+    { confirm: opts.confirm === true, timeoutMs: timeoutSec * 1000, authTimeoutMs: authTimeoutMs(opts), waitForTerminal: opts.callWait === true },
   );
   recordCliCall(traceId, tool, outcome, startedAt, "ipc");
 
@@ -100,10 +139,23 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
     );
   }
 
+  const nativeFailure = nativeTaskFailureEnvelope(outcome, opts);
+  if (nativeFailure !== undefined) {
+    writeJson(nativeFailure.display, opts, "tool.call", false);
+    err(nativeFailure.message);
+    return ExitCode.ToolFailure;
+  }
+
   const extracted = extractPayload(outcome, { saveImages: opts.saveImages, raw: opts.raw });
-  writeJson(extracted.display, opts, "tool.call", !extracted.toolFailed);
+  const display = opts.raw === true
+    ? extracted.display
+    : attachTerminalState(extracted.display, outcome);
+  writeJson(display, opts, "tool.call", !extracted.toolFailed && outcome.ok);
   if (extracted.toolFailed || !outcome.ok) {
-    err(extracted.failureMessage ?? outcome.error_message ?? "tool-level failure reported in the business payload.");
+    const failure = outcome.error_message !== "" && outcome.terminal_state !== undefined
+      ? outcome.error_message
+      : extracted.failureMessage ?? outcome.error_message ?? "tool-level failure reported in the business payload.";
+    err(failure);
     return extracted.toolFailed ? ExitCode.ToolFailure : nativeExitCode(outcome);
   }
   return ExitCode.Success;
