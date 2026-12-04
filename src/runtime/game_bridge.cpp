@@ -840,6 +840,48 @@ GameNodeRect game_node_viewport_rect(godot::Node *node,
 
 }  // namespace
 
+namespace {
+
+struct UniformColorProbe {
+  bool uniform = false;
+  std::string color;
+};
+
+UniformColorProbe probe_uniform_color(const godot::Ref<godot::Image> &image) {
+  UniformColorProbe probe;
+  if (image.is_null() || image->is_empty())
+    return probe;
+  const int width = image->get_width();
+  const int height = image->get_height();
+  if (width <= 0 || height <= 0)
+    return probe;
+  const int step_x = std::max(1, width / 64);
+  const int step_y = std::max(1, height / 64);
+  godot::Color first = image->get_pixel(0, 0);
+  const int r0 = static_cast<int>(first.r * 255.0);
+  const int g0 = static_cast<int>(first.g * 255.0);
+  const int b0 = static_cast<int>(first.b * 255.0);
+  const int a0 = static_cast<int>(first.a * 255.0);
+  for (int y = 0; y < height; y += step_y) {
+    for (int x = 0; x < width; x += step_x) {
+      const godot::Color c = image->get_pixel(x, y);
+      if (static_cast<int>(c.r * 255.0) != r0 ||
+          static_cast<int>(c.g * 255.0) != g0 ||
+          static_cast<int>(c.b * 255.0) != b0 ||
+          static_cast<int>(c.a * 255.0) != a0) {
+        return probe;
+      }
+    }
+  }
+  probe.uniform = true;
+  char buf[64];
+  snprintf(buf, sizeof(buf), "#%02x%02x%02x", r0, g0, b0);
+  probe.color = buf;
+  return probe;
+}
+
+}  // namespace
+
 JV capture_viewport_now(const CaptureRequest &request, int64_t request_id) {
   godot::SceneTree *tree = get_scene_tree();
   if (!tree)
@@ -1084,6 +1126,25 @@ JV capture_viewport_now(const CaptureRequest &request, int64_t request_id) {
   r["path"] = JV(path);
   r["width"] = JV(static_cast<int64_t>(final_width));
   r["height"] = JV(static_cast<int64_t>(final_height));
+  const UniformColorProbe uniform_probe = probe_uniform_color(image);
+  if (uniform_probe.uniform) {
+    r["uniform_color"] = JV(uniform_probe.color);
+    r["diagnostic"] = JV(
+        "captured game viewport is a uniform color; verify the scene is "
+        "rendered (this may be a legitimate solid-color scene)");
+  }
+  if (auto *tree_for_diag = get_scene_tree()) {
+    r["node_count"] = JV(node_count::user_node_count(tree_for_diag));
+    godot::Node *scene_root = tree_for_diag->get_current_scene();
+    if (scene_root) {
+      godot::String scene_path = scene_root->get_scene_file_path();
+      if (scene_path.is_empty())
+        scene_path = godot::String(scene_root->get_name());
+      r["scene_root"] = JV(util::to_std(scene_path));
+    } else {
+      r["scene_root"] = JV("");
+    }
+  }
   if (has_region) {
     JV applied(JV::object_tag);
     applied["x"] = JV(static_cast<int64_t>(applied_region_x));

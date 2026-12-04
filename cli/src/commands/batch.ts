@@ -53,7 +53,44 @@ interface BatchOperation {
   confirm?: boolean;
 }
 
-function readBatchFile(filePath: string): BatchOperation[] {
+export interface BatchControl {
+  stop_on_error: boolean;
+  continue_on_error: boolean;
+}
+
+export function readBatchControl(parsed: unknown): BatchControl {
+  if (Array.isArray(parsed)) {
+    return { stop_on_error: false, continue_on_error: true };
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new CliError(ExitCode.Usage, "batch --args-file must be a JSON array of operations or an object with an operations array.");
+  }
+  const record = parsed as Record<string, unknown>;
+  const control: BatchControl = { stop_on_error: false, continue_on_error: true };
+  if (record.stop_on_error !== undefined) {
+    if (typeof record.stop_on_error !== "boolean") {
+      throw new CliError(ExitCode.Usage, "batch stop_on_error must be a boolean.");
+    }
+    control.stop_on_error = record.stop_on_error;
+  }
+  if (record.continue_on_error !== undefined) {
+    if (typeof record.continue_on_error !== "boolean") {
+      throw new CliError(ExitCode.Usage, "batch continue_on_error must be a boolean.");
+    }
+    control.continue_on_error = record.continue_on_error;
+  }
+  for (const key of Object.keys(record)) {
+    if (key === "operations" || key === "stop_on_error" || key === "continue_on_error") continue;
+    if (key === "rollback_on_error") continue;
+    throw new CliError(ExitCode.Usage, `batch unknown control key: ${key}.`);
+  }
+  if (control.stop_on_error && control.continue_on_error) {
+    throw new CliError(ExitCode.Usage, "batch stop_on_error and continue_on_error cannot both be true.");
+  }
+  return control;
+}
+
+function readBatchFile(filePath: string): { operations: BatchOperation[]; control: BatchControl } {
   let text: string;
   try {
     text = filePath === "-" ? fs.readFileSync(0, "utf8") : fs.readFileSync(filePath, "utf8");
@@ -78,7 +115,8 @@ function readBatchFile(filePath: string): BatchOperation[] {
       "batch --args-file must be a JSON array of operations or an object with an operations array.",
     );
   }
-  return operations.map((item, index) => {
+  const control = readBatchControl(parsed);
+  const mapped = operations.map((item, index) => {
     if (item === null || typeof item !== "object" || Array.isArray(item)) {
       throw new CliError(ExitCode.Usage, `batch operation ${index} must be an object.`);
     }
@@ -104,6 +142,7 @@ function readBatchFile(filePath: string): BatchOperation[] {
     }
     return operation;
   });
+  return { operations: mapped, control };
 }
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "[::1]"]);
@@ -184,12 +223,13 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
   if (opts.argsJson !== undefined) {
     throw new CliError(ExitCode.Usage, "batch uses --args-file only; --args is not supported.");
   }
-  const operations = readBatchFile(opts.argsFile);
+  const { operations, control } = readBatchFile(opts.argsFile);
   const { endpoint, instanceId } = resolveBatchTarget(opts);
   const timeoutSec = callTimeoutSec(opts);
   {
     const results: { index: number; tool: string; ok: boolean; display: unknown; error?: string }[] = [];
     const errorCodes: number[] = [];
+    let stoppedByControl = false;
     for (let index = 0; index < operations.length; index += 1) {
       const operation = operations[index];
       const args: Record<string, unknown> = { ...operation.args };
@@ -203,6 +243,10 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
             `CONFIRMATION_REQUIRED: each high-risk batch item needs confirm=true (${summary.command}).`,
           ));
           errorCodes.push(ExitCode.ConfirmationRequired);
+          if (control.stop_on_error) {
+            stoppedByControl = true;
+            break;
+          }
           continue;
         }
         recordConfirmation(summary);
@@ -228,12 +272,20 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
         if (!businessFailure && failureCode === ExitCode.Transport) {
           break;
         }
+        if (!results[results.length - 1].ok && control.stop_on_error) {
+          stoppedByControl = true;
+          break;
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const code = error instanceof CliError ? error.code : ExitCode.ToolFailure;
         errorCodes.push(code);
         results.push(batchFailureEntry(index, operation.tool, message));
         if (isIpcRequestSent(error) || code === ExitCode.Transport) {
+          break;
+        }
+        if (control.stop_on_error) {
+          stoppedByControl = true;
           break;
         }
       }
@@ -247,6 +299,9 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
           results,
           status: status.partial ? "partial" : "complete",
           partial: status.partial,
+          stop_on_error: control.stop_on_error,
+          continue_on_error: control.continue_on_error,
+          stopped_by_control: stoppedByControl,
         },
       },
       "tool.batch",

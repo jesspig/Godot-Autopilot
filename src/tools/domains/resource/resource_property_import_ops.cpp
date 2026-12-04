@@ -142,6 +142,58 @@ godot_autopilot::util::JsonValue handle_reimport(const godot_autopilot::util::Js
   godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
   r["result"] = godot_autopilot::util::JsonValue("reimport queued for " + std::to_string(count) +
                                " file(s)");
+  r["queued"] = godot_autopilot::util::JsonValue(count);
+  r["import_state"] = godot_autopilot::util::JsonValue("pending");
+  r["status_tool"] = godot_autopilot::util::JsonValue("resource_import action=import_status");
+  r["poll"] = godot_autopilot::util::JsonValue(
+      "call resource_import action=import_status with path until import_state is imported");
+  return r;
+}
+
+godot_autopilot::util::JsonValue handle_import_status(const godot_autopilot::util::JsonValue &args) {
+  auto *path_arg = args.Find("path");
+  if (path_arg == nullptr || !path_arg->IsString() || path_arg->GetString().empty()) {
+    return util::error_json("missing required parameter: path");
+  }
+  std::string path;
+  std::string path_error;
+  if (!normalize_resource_path(path_arg->GetString(), path, path_error)) {
+    return util::error_detail("path rejected", "path", path_error,
+                              "import_status only accepts res:// project files");
+  }
+  const std::string sidecar = path + ".import";
+  const bool sidecar_exists = godot::FileAccess::file_exists(godot::String(sidecar.c_str()));
+  const bool source_exists = godot::FileAccess::file_exists(godot::String(path.c_str()));
+  bool loadable = false;
+  std::string load_class;
+  if (source_exists) {
+    godot::Ref<godot::Resource> loaded;
+    std::string load_error;
+    if (load_resource_or_error(path, loaded, load_error)) {
+      loadable = !loaded.is_null();
+      if (loadable) load_class = util::to_std(loaded->get_class());
+    }
+  }
+  bool scanning = false;
+  auto *editor = godot::EditorInterface::get_singleton();
+  if (editor != nullptr) {
+    auto *efs = editor->get_resource_filesystem();
+    if (efs != nullptr) scanning = efs->is_scanning();
+  }
+  std::string state = "pending";
+  if (loadable && sidecar_exists && !scanning) state = "imported";
+  else if (sidecar_exists || scanning) state = "pending";
+  else state = "missing";
+
+  godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
+  r["result"] = godot_autopilot::util::JsonValue("ok");
+  r["path"] = godot_autopilot::util::JsonValue(path);
+  r["import_state"] = godot_autopilot::util::JsonValue(state);
+  r["import_sidecar_exists"] = godot_autopilot::util::JsonValue(sidecar_exists);
+  r["source_exists"] = godot_autopilot::util::JsonValue(source_exists);
+  r["loadable"] = godot_autopilot::util::JsonValue(loadable);
+  r["class"] = godot_autopilot::util::JsonValue(load_class);
+  r["scanning"] = godot_autopilot::util::JsonValue(scanning);
   return r;
 }
 

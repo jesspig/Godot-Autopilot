@@ -3624,7 +3624,7 @@ godot_autopilot::util::JsonValue handle_import_action(const godot_autopilot::uti
   std::string action;
   godot_autopilot::util::JsonValue error;
   if (!resolve_resource_action(args, "resource_import",
-                               {"reimport", "import_options"}, action,
+                               {"reimport", "import_status", "import_options"}, action,
                                error)) {
     return error;
   }
@@ -3633,6 +3633,9 @@ godot_autopilot::util::JsonValue handle_import_action(const godot_autopilot::uti
       return missing_action_parameter(action, "path or files");
     }
     return handle_reimport(args);
+  }
+  if (action == "import_status") {
+    return handle_import_status(args);
   }
   if (!require_string_for_action(args, action, "path", error)) {
     return error;

@@ -302,6 +302,22 @@ export function extractPayload(
   return { display, toolFailed };
 }
 
+export function attachTerminalState(
+  display: unknown,
+  outcome: NativeCallOutcome,
+): unknown {
+  if (outcome.terminal_state === undefined || outcome.terminal_state === "") return display;
+  if (display === null || typeof display !== "object" || Array.isArray(display)) return display;
+  const record = display as Record<string, unknown>;
+  const terminal: Record<string, unknown> = {
+    terminal_state: outcome.terminal_state,
+  };
+  if (outcome.error_symbol !== undefined && outcome.error_symbol !== "") {
+    terminal.error_symbol = outcome.error_symbol;
+  }
+  return { ...record, ...terminal };
+}
+
 export function taskResultFailed(result: unknown): boolean {
   if (result === null || typeof result !== "object" || Array.isArray(result)) return false;
   const record = result as { isError?: unknown; content?: unknown };

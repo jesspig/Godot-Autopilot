@@ -104,8 +104,18 @@ function persist(command: string, task: NativeTaskRecord, binding: Binding): Job
   return record;
 }
 
-function persistedFor(taskId: string): JobRecord | undefined {
-  return Object.values(readJobStore()).find((record) => record.task_id === taskId);
+export function persistedFor(taskId: string, instanceId?: string, generation?: number): JobRecord | undefined {
+  const records = readJobStore();
+  if (instanceId !== undefined && generation !== undefined) {
+    const exact = records[keyOf(instanceId, generation, taskId)];
+    if (exact !== undefined) return exact;
+  }
+  const matches = Object.values(records).filter((record) => record.task_id === taskId);
+  if (matches.length === 0) return undefined;
+  if (instanceId !== undefined && generation !== undefined) {
+    return matches.find((record) => record.instance_id !== instanceId || record.generation !== generation);
+  }
+  return matches[0];
 }
 
 function binding(opts: GlobalOptions): Binding {
@@ -184,14 +194,32 @@ function progress(opts: GlobalOptions, command: string, state: string, taskId: s
   })}\n`);
 }
 
-function interrupted(opts: GlobalOptions, command: string, taskId: string, previous: JobRecord): number {
+function interrupted(opts: GlobalOptions, command: string, taskId: string, previous: JobRecord, target: Binding): number {
   const record: JobRecord = { ...previous, state: "interrupted", updated_at: new Date().toISOString(), terminal: true };
   const records = readJobStore();
   records[keyOf(record.instance_id, record.generation, record.task_id)] = record;
   writeJobStore(records);
   return emit(command, errorData("interrupted",
-    `job ${taskId} belonged to instance ${record.instance_id} generation ${record.generation}; the current target is different.`,
-    { ...taskData(record), interrupted: true }), opts, false);
+    `job ${taskId} belongs to a different instance/generation (${record.instance_id}/${record.generation}); the current target is ${target.instanceId}/${target.generation}. Re-run the command against the original instance, or list current jobs with 'gda job list'.`,
+    {
+      task_id: taskId,
+      instance_id: target.instanceId,
+      generation: target.generation,
+      belonged_to_instance_id: record.instance_id,
+      belonged_to_generation: record.generation,
+      interrupted: true,
+    }), opts, false);
+}
+
+function interruptedNative(opts: GlobalOptions, command: string, taskId: string, target: Binding): number {
+  return emit(command, errorData("interrupted",
+    `job ${taskId} came from a different instance/generation than the current target ${target.instanceId}/${target.generation}. Re-run against the original instance, or list current jobs with 'gda job list'.`,
+    {
+      task_id: taskId,
+      instance_id: target.instanceId,
+      generation: target.generation,
+      interrupted: true,
+    }), opts, false);
 }
 
 function fromNative(task: NativeTaskRecord, command: string, target: Binding): { record?: JobRecord; error?: number } {
@@ -227,9 +255,9 @@ async function runList(opts: GlobalOptions, target: Binding): Promise<number> {
 async function runStatus(positional: string[], opts: GlobalOptions, target: Binding): Promise<number> {
   const taskId = positional[1] ?? flagString(opts, "--task-id") ?? "";
   if (taskId === "") throw new CliError(ExitCode.Usage, "job status requires a <task-id>");
-  const previous = persistedFor(taskId);
+  const previous = persistedFor(taskId, target.instanceId, target.generation);
   if (previous !== undefined && (previous.instance_id !== target.instanceId || previous.generation !== target.generation)) {
-    return interrupted(opts, "job.status", taskId, previous);
+    return interrupted(opts, "job.status", taskId, previous, target);
   }
   let task: NativeTaskRecord;
   try {
@@ -244,11 +272,7 @@ async function runStatus(positional: string[], opts: GlobalOptions, target: Bind
   }
   const converted = fromNative(task, "job.status", target);
   if (converted.error === 8) {
-    return interrupted(opts, "job.status", taskId, previous ?? {
-      task_id: taskId, instance_id: target.instanceId, generation: target.generation, state: "interrupted",
-      cancel_stage: "", progress: 0, progress_message: "", result: null, error_symbol: "", error_message: "",
-      command: "job.status", started_at: new Date().toISOString(), updated_at: new Date().toISOString(), terminal: true,
-    });
+    return interruptedNative(opts, "job.status", taskId, target);
   }
   return emit("job.status", {
     instance_id: target.instanceId,
@@ -271,9 +295,9 @@ function waitTimeoutMs(opts: GlobalOptions): number {
 async function runWait(positional: string[], opts: GlobalOptions, target: Binding): Promise<number> {
   const taskId = positional[1] ?? flagString(opts, "--task-id") ?? "";
   if (taskId === "") throw new CliError(ExitCode.Usage, "job wait requires a <task-id>");
-  const previous = persistedFor(taskId);
+  const previous = persistedFor(taskId, target.instanceId, target.generation);
   if (previous !== undefined && (previous.instance_id !== target.instanceId || previous.generation !== target.generation)) {
-    return interrupted(opts, "job.wait", taskId, previous);
+    return interrupted(opts, "job.wait", taskId, previous, target);
   }
   const deadline = Date.now() + waitTimeoutMs(opts);
   const retries = flagNumber(opts, "--retries") ?? 2;
@@ -301,11 +325,7 @@ async function runWait(positional: string[], opts: GlobalOptions, target: Bindin
     }
     const converted = fromNative(task, "job.wait", target);
     if (converted.error === 8) {
-      return interrupted(opts, "job.wait", taskId, previous ?? {
-        task_id: taskId, instance_id: target.instanceId, generation: target.generation, state: "interrupted",
-        cancel_stage: "", progress: 0, progress_message: "", result: null, error_symbol: "", error_message: "",
-        command: "job.wait", started_at: new Date().toISOString(), updated_at: new Date().toISOString(), terminal: true,
-      });
+      return interruptedNative(opts, "job.wait", taskId, target);
     }
     if (task.state !== lastState) {
       lastState = task.state;
@@ -341,9 +361,9 @@ async function runCancel(positional: string[], opts: GlobalOptions, target: Bind
     args: { task_id: taskId, generation: target.generation },
   };
   requireConfirmation(summary, opts);
-  const previous = persistedFor(taskId);
+  const previous = persistedFor(taskId, target.instanceId, target.generation);
   if (previous !== undefined && (previous.instance_id !== target.instanceId || previous.generation !== target.generation)) {
-    return interrupted(opts, "job.cancel", taskId, previous);
+    return interrupted(opts, "job.cancel", taskId, previous, target);
   }
   const reason = flagString(opts, "--reason") ?? "cancelled by gda job cancel";
   let task: NativeTaskRecord;
@@ -359,11 +379,7 @@ async function runCancel(positional: string[], opts: GlobalOptions, target: Bind
   }
   const converted = fromNative(task, "job.cancel", target);
   if (converted.error === 8) {
-    return interrupted(opts, "job.cancel", taskId, previous ?? {
-      task_id: taskId, instance_id: target.instanceId, generation: target.generation, state: "interrupted",
-      cancel_stage: "", progress: 0, progress_message: "", result: null, error_symbol: "", error_message: "",
-      command: "job.cancel", started_at: new Date().toISOString(), updated_at: new Date().toISOString(), terminal: true,
-    });
+    return interruptedNative(opts, "job.cancel", taskId, target);
   }
   const stage = CANCEL_STAGES.has(task.cancel_stage)
     ? task.cancel_stage
@@ -422,8 +438,8 @@ async function runLogs(positional: string[], opts: GlobalOptions, target: Bindin
   const events = page.events
     .filter((event) => taskId === "" || event.task_id === taskId)
     .map(eventData);
-  const previous = taskId === "" ? undefined : persistedFor(taskId);
-  if (previous !== undefined) {
+  const previous = taskId === "" ? undefined : persistedFor(taskId, target.instanceId, target.generation);
+  if (previous !== undefined && previous.instance_id === target.instanceId && previous.generation === target.generation) {
     const records = readJobStore();
     records[keyOf(previous.instance_id, previous.generation, previous.task_id)] = {
       ...previous, cursor: page.next_cursor, updated_at: new Date().toISOString(),
