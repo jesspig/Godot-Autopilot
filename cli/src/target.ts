@@ -10,6 +10,7 @@ import {
 } from "./instances";
 import type { IpcEndpoint } from "./ipc/client";
 import { isAlive, processStartTime } from "./process";
+import { parseSocketPathIdentity } from "./probe";
 import { matchesProcessIdentity } from "./security-policy";
 
 import { projectPathKey } from "./platform";
@@ -39,14 +40,13 @@ export interface ResolvedTarget {
   instance?: InstanceEntry;
   pluginRecord?: PluginInstanceRecord;
   ipcEndpoint?: IpcEndpoint;
-  portSource: string;
   pluginVersion: string;
   instanceId?: string;
   pinned?: boolean;
   stale?: boolean;
 }
 
-export type TargetChain = "port" | "id" | "socket" | "env" | "cli-registry" | "plugin-index";
+export type TargetChain = "port" | "id" | "socket" | "cli-registry" | "plugin-index";
 
 export type TargetSelector = Pick<GlobalOptions, "portText" | "id" | "project" | "socketText">;
 
@@ -114,6 +114,14 @@ function endpointFor(record: PluginInstanceRecord): IpcEndpoint | undefined {
   };
 }
 
+function nativeEndpointPort(record: PluginInstanceRecord): number {
+  return record.port ?? record.ipcEndpoint?.port ?? 0;
+}
+
+function hasNativeEndpoint(record: PluginInstanceRecord): boolean {
+  return record.port !== null || record.ipcEndpoint !== null;
+}
+
 function resolved(
   port: number,
   source: string,
@@ -129,33 +137,26 @@ function resolved(
     ...(instance !== undefined ? { instance } : {}),
     ...(record !== undefined ? { pluginRecord: record } : {}),
     ...(ipcEndpoint !== undefined ? { ipcEndpoint } : {}),
-    portSource: record?.portSource ?? "",
     pluginVersion: record?.version ?? "",
   };
 }
 
 export function resolveTarget(opts: TargetSelector, ctx: TargetContext): ResolvedTarget {
   assertSingleSelector(opts);
+  rejectLegacyTransportEnv();
 
-  if (opts.portText !== undefined) {
-    return resolved(parseTargetPort(opts.portText), "cli", "port");
-  }
+  if (opts.portText !== undefined) rejectPortSelector();
 
   if (opts.id !== undefined) {
     const entry = ctx.findById(opts.id);
     if (entry === undefined || !isAlive(entry.pid)) {
       throw new CliError(ExitCode.Transport, `unknown instance: ${opts.id} (run "gda list" to see running instances)`);
     }
-    const record = findPluginRecordByPort(entry.port);
-    return resolved(entry.port, "id", "id", record, entry);
-  }
-
-  const envText = process.env.GODOT_AUTOPILOT_PORT;
-  if (envText !== undefined && envText !== "") {
-    const port = parsePortText(envText);
-    if (port !== null) {
-      return resolved(port, "env", "env", findPluginRecordByPort(port));
-    }
+    const record = entry.port > 0
+      ? findPluginRecordByPort(entry.port)
+      : findPluginRecordByProject(entry.project);
+    const port = record !== undefined ? nativeEndpointPort(record) : entry.port;
+    return resolved(port, "id", "id", record, entry);
   }
 
   const projectOption = opts.project;
@@ -163,8 +164,8 @@ export function resolveTarget(opts: TargetSelector, ctx: TargetContext): Resolve
   const projectPath = scoped ? normalizePath(projectOption) : process.cwd();
 
   const record = findPluginRecordByProject(projectPath);
-  if (record !== undefined && record.port !== null) {
-    return resolved(record.port, scoped ? "project" : "cwd", "plugin-index", record);
+  if (record !== undefined && hasNativeEndpoint(record)) {
+    return resolved(nativeEndpointPort(record), scoped ? "project" : "cwd", "plugin-index", record);
   }
 
   const entry = ctx.findLiveByProject(projectPath);
@@ -176,6 +177,26 @@ export function resolveTarget(opts: TargetSelector, ctx: TargetContext): Resolve
     ExitCode.Transport,
     `no running Godot Autopilot instance for ${projectPath}`,
     "open the editor with the plugin enabled, or run 'gda start' and then 'gda list' to confirm the instance.",
+  );
+}
+
+function rejectLegacyTransportEnv(): void {
+  const variables = ["GODOT_AUTOPILOT_PORT", "GODOT_AUTOPILOT_HOST"];
+  if (variables.some((name) => process.env[name] !== undefined)) {
+    throw new CliError(
+      ExitCode.Usage,
+      "GODOT_AUTOPILOT_PORT/GODOT_AUTOPILOT_HOST 不再支持；请使用 --id 或 --project",
+      "Unset both variables and select a running instance by --id or --project.",
+      { code: "transport_env_refused", variables },
+    );
+  }
+}
+
+function rejectPortSelector(): never {
+  throw new CliError(
+    ExitCode.Usage,
+    "--port 不再支持；请使用 --id 或 --project",
+    "Use --id or --project to select a running instance.",
   );
 }
 
@@ -213,10 +234,19 @@ function pin(target: ResolvedTarget, instanceId: string | undefined): ResolvedTa
   return { ...target, instanceId: instanceId ?? target.pluginRecord?.instanceId ?? target.instance?.id ?? "", pinned: true, stale: false };
 }
 
+function socketMatchesOwner(record: PluginInstanceRecord): boolean {
+  const ipc = record.ipcEndpoint;
+  if (ipc === null || ipc.path === "") return false;
+  const identity = parseSocketPathIdentity(ipc.path);
+  if (identity === null || record.pid === null) return true;
+  return identity.pid === record.pid;
+}
+
 function nativeBySocket(socketText: string): ResolvedTarget {
   const socketPath = path.resolve(socketText);
   const matched = readPluginInstanceIndex().filter((record) =>
-    record.ipcEndpoint !== null && path.resolve(record.ipcEndpoint.path) === socketPath,
+    record.ipcEndpoint !== null && path.resolve(record.ipcEndpoint.path) === socketPath &&
+    socketMatchesOwner(record),
   );
   const live = matched.filter((record) => record.pid !== null && isAlive(record.pid));
   if (live.length > 1) {
@@ -238,39 +268,32 @@ function nativeBySocket(socketText: string): ResolvedTarget {
   return pin({ ...result, ipcEndpoint: endpoint }, record?.instanceId);
 }
 
-function nativeByPort(port: number): ResolvedTarget {
-  const records = readPluginInstanceIndex().filter((record) => record.port === port || record.ipcEndpoint?.port === port);
-  const live = records.filter((record) => record.pid !== null && isAlive(record.pid));
-  rejectAmbiguous(`--port ${port}`, live.map((record) => ({
-    id: record.instanceId,
-    project: record.projectPath,
-    port: record.port ?? port,
-    pid: record.pid ?? 0,
-  })).filter((candidate) => candidate.id !== ""));
-  const record = findPluginRecordByPort(port);
-  return pin(resolved(port, "cli", "port", record), record?.instanceId);
-}
-
 export function resolveNativeTarget(opts: TargetSelector, ctx: TargetContext): ResolvedTarget {
   assertSingleSelector(opts);
+  rejectLegacyTransportEnv();
 
   if (opts.id !== undefined) {
+    const record = readPluginInstanceIndex().find((item) =>
+      item.instanceId === opts.id && socketMatchesOwner(item));
+    if (record !== undefined && record.pid !== null && isAlive(record.pid)) {
+      return pin(resolved(record.ipcEndpoint?.port ?? record.port ?? 0, "id", "id", record), record.instanceId);
+    }
     const entry = ctx.findById(opts.id);
     if (entry === undefined) {
       throw new CliError(ExitCode.Transport, `unknown instance: ${opts.id} (run 'gda editor list' to see running instances)`);
     }
     assertInstanceFresh(entry);
-    const record = findPluginRecordByPort(entry.port);
-    return pin(resolved(entry.port, "id", "id", record, entry), entry.id);
+    const pluginRecord = findPluginRecordByPort(entry.port);
+    return pin(resolved(entry.port, "id", "id", pluginRecord, entry), entry.id);
   }
 
   if (opts.socketText !== undefined) return nativeBySocket(opts.socketText);
 
-  if (opts.portText !== undefined) return nativeByPort(parseTargetPort(opts.portText));
+  if (opts.portText !== undefined) rejectPortSelector();
 
   const target = resolveTarget(opts, ctx);
   const usesProjectScope = opts.project !== undefined || target.chain === "plugin-index" ||
-    target.chain === "cli-registry" || target.chain === "env";
+    target.chain === "cli-registry";
   if (usesProjectScope) {
     const projectPath = opts.project !== undefined ? normalizePath(opts.project) : process.cwd();
     const matches = readPluginInstanceIndex().filter((record) =>

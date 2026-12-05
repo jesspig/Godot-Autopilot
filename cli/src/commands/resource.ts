@@ -57,17 +57,6 @@ const RESOURCE_COMMANDS: Readonly<Record<string, DomainCommand>> = {
     action: "exists",
     build: (opts, positional) => locatorArgs(opts, positional),
   },
-  prompts: {
-    tool: "os_file_text",
-    risk: "none",
-    action: "read",
-    build: (_opts, positional) => {
-      const args: Record<string, unknown> = { action: "read" };
-      const name = positional[0];
-      if (name !== undefined) args.path = name;
-      return args;
-    },
-  },
   inspect: {
     tool: "resource_query",
     risk: "none",

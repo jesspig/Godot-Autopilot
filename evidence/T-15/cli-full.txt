@@ -1,0 +1,828 @@
+bun test v1.4.5 (a7733435c)
+
+cli\tests\alias-migration.test.ts:
+(pass) Alias 与迁移映射 > 所有旧 alias 仍指向已注册 spec [0.27ms]
+(pass) Alias 与迁移映射 > 每个旧顶层命令保留 alias [0.05ms]
+(pass) Alias 与迁移映射 > 已退役 flag 迁移映射完整 [0.14ms]
+(pass) Alias 与迁移映射 > 公开帮助与 manifest 迁移信息一致 [2.50ms]
+
+cli\tests\archive.test.ts:
+(pass) extractZip zip-slip 纵深防御 > 正常压缩包解压后内容位于目标目录内 [66.29ms]
+(pass) extractZip zip-slip 纵深防御 > 解压项经符号链接越出目标目录时拒绝 [19.90ms]
+(pass) applyManagedTree 受管文件同步 > dry-run 只返回计划不写盘 [3.38ms]
+(pass) applyManagedTree 受管文件同步 > 越界写入被拒绝且不落盘 [2.13ms]
+(pass) applyManagedTree 受管文件同步 > 反斜杠与点段路径被拒绝 [1.59ms]
+(pass) applyManagedTree 受管文件同步 > 越界删除被拒绝 [1.54ms]
+(pass) applyManagedTree 受管文件同步 > 同内容未加 force 可跳过，异内容未加 force 拒绝且不写盘 [8.00ms]
+
+cli\tests\args.test.ts:
+(pass) 全局选项 > --quiet 不再被识别，报用法错误 [0.28ms]
+(pass) 全局选项 > --force-any 被识别且 --force 仍给出迁移提示 [0.07ms]
+(pass) 全局选项 > 帮助文本不含 --quiet [0.02ms]
+(pass) 全局选项 > --pretty 与 --raw 仍被识别 [0.02ms]
+(pass) 全局选项 > --offline 被识别 [0.02ms]
+(pass) 全局选项 > 寻址三选项 --id/--port/--project 仍被识别 [0.03ms]
+
+cli\tests\batch.test.ts:
+(pass) gda batch > 两个操作全成功：exit 0、results 两项 ok、握手只做一次 [23.52ms]
+(pass) gda batch > 一个 toolFailed：exit 1 且对应项 ok=false，confirm 写入参数 [13.37ms]
+(pass) gda batch > IPC timeout 立即停止 batch、关闭 session 并返回 Transport [213.72ms]
+(pass) gda batch > IPC 收到工具调用后断开立即停止 batch 并返回 Transport [4.55ms]
+(pass) gda batch > batch 遇到 Transport 错误立即停止并保留退出码 [4.37ms]
+(pass) gda batch > 非法 batch 文件：exit 3 (Usage) [2.93ms]
+(pass) gda batch > 非环回 tcp endpoint：Usage 错误且不建立连接、不发送令牌 [3.86ms]
+(pass) gda batch > 环回 tcp endpoint 127.0.0.1 正常解析并携带令牌握手 [4.58ms]
+(pass) gda batch > 环回 host 正常解析：127.0.0.1、::1、[::1] 均解析为环回端点 [0.78ms]
+(pass) gda batch > 解析层拒绝非环回 host 且不返回可用于连接的端点 [0.79ms]
+(pass) gda batch > 无可用 IPC endpoint：exit 2 (Transport) [2.86ms]
+
+cli\tests\batch_partial_failure.test.ts:
+(pass) batch 部分失败语义 > 传输异常被记录为失败条目而非抛出 [0.05ms]
+(pass) batch 部分失败语义 > 全部成功返回 Success，任一失败返回 ToolFailure [0.04ms]
+(pass) batch 部分失败语义 > 汇总退出码优先保留 Usage 与 Transport [0.02ms]
+
+cli\tests\boundary.test.ts:
+(pass) 边界：退出码、stdin 与 batch > 退出码矩阵完整覆盖 0/1/2/3/4/5/130 [0.11ms]
+(pass) 边界：退出码、stdin 与 batch > --args-file - 被解析为 stdin 标记 [0.06ms]
+(pass) 边界：退出码、stdin 与 batch > 文件型 --args-file 仍加载对象参数，非法对象报错 [12.27ms]
+(pass) 边界：退出码、stdin 与 batch > batch 失败条目保留索引与错误，且不吞掉结果 [0.09ms]
+(pass) 边界：退出码、stdin 与 batch > batch 汇总退出码优先级：Usage > Transport > Interrupted > Declined > Confirm > Tool [0.10ms]
+(pass) 边界：退出码、stdin 与 batch > 用法错误仍是 CliError 且 code=3 [0.15ms]
+
+cli\tests\cache.test.ts:
+(pass) cache manifests > 写入与读取 manifest [7.05ms]
+(pass) cache manifests > 插件按 semver 选最高非预发布 [18.14ms]
+(pass) cache manifests > skills 按 fetched_at 选择 [12.94ms]
+(pass) cache manifests > 校验 SHA-256 与大小 [5.64ms]
+(pass) cache manifests > 清理保留最近 3 版并删除旧 manifest [21.76ms]
+(pass) cache manifests > 内置条目不参与清理 [11.47ms]
+(pass) cache manifests > 超过总大小上限时删除最旧条目 [9.73ms]
+(pass) cache manifests > installer-written cli manifest is discoverable by self-update [12.51ms]
+(pass) cache manifests > cli candidates filtered by platform; higher wrong-platform version does not win [15.21ms]
+
+cli\tests\capabilities.test.ts:
+(pass) native capabilities > status 输出统一 envelope（协议专属字段已删除） [2.83ms]
+(pass) native capabilities > input_required 抛 ConfirmationRequiredError（exit 4，提示 --confirm）且不重发 [3.38ms]
+(pass) native capabilities > input_required 下旧 --input 不再触发重试（calls 保持 1） [2.71ms]
+(pass) native capabilities > input_required 带 --confirm 仍不重发，确认摘要写入 stderr [2.59ms]
+(pass) native capabilities > call --progress 写 stderr，stdout 保持 JSON [2.83ms]
+
+cli\tests\cli-contract.test.ts:
+(pass) CLI envelope 契约 > 原始业务负载被包装成同形 envelope [0.10ms]
+(pass) CLI envelope 契约 > 已带 envelope 的输出被归一化：error 始终存在且 data 不丢失 [0.08ms]
+(pass) CLI envelope 契约 > 字符串 error 被结构化为稳定 code [0.02ms]
+(pass) CLI envelope 契约 > 退出码到 envelope error.code 的矩阵 [0.16ms]
+(pass) CLI envelope 契约 > stdout 只输出 envelope，stderr 不承担机器数据 [0.09ms]
+(pass) CLI envelope 契约 > outputFormat 只接受 json，--json 别名归一到 json [0.07ms]
+(pass) CLI envelope 契约 > batch 部分失败标记 partial [0.03ms]
+
+cli\tests\client.test.ts:
+(pass) callTool > 原生 IPC 成功帧 [1.60ms]
+(pass) callTool > 进度通知帧与结果帧分别处理 [1.40ms]
+(pass) callTool > JSON-RPC error 原样返回 [1.33ms]
+(pass) callTool > failed task 透传 task.error 结构化数据并经 extractPayload 展示 [3.82ms]
+(pass) callTool > call_tool 包装结构 [1.89ms]
+(pass) callTool > initialize 声明的协议版本与客户端信息固定 [1.40ms]
+(pass) callTool > 超时 [51.59ms]
+(pass) callTool > 非法 JSON 帧报传输错误 [1.85ms]
+(pass) callTool > 请求体超过 4 MiB 在发送前报错 [2.65ms]
+(pass) callTool > IPC token 失败时不调用工具且不改投其它实例 [5.73ms]
+(pass) callTool > 长度前缀帧严格按声明长度切分，多个连续帧顺序解析 [1.81ms]
+
+cli\tests\client_handshake.test.ts:
+(pass) callTool 原生握手 > initialize 声明原生协议版本，握手后只发一次 tools/call [1.80ms]
+(pass) callTool 原生握手 > initialize 携带注册表中的 IPC token，且不使用任何 HTTP 头 [1.38ms]
+(pass) callTool 原生握手 > initialize 返回 token 错误时不重发工具调用 [1.28ms]
+(pass) callTool 原生握手 > initialize 业务错误作为结果透传，不重试 [1.16ms]
+(pass) callTool 原生握手 > 服务端重启后下一次调用重新握手，不复用失效会话 [2.28ms]
+(pass) callTool 原生握手 > IPC 不可达时报传输错误且不尝试任何其它通道 [1.98ms]
+
+cli\tests\command-alias.test.ts:
+(pass) 旧顶层命令 alias > 每个旧顶层命令都有 alias 映射 [0.10ms]
+(pass) 旧顶层命令 alias > 所有 alias 目标都解析到已注册 spec [0.16ms]
+(pass) 旧顶层命令 alias > 二级 alias 优先于一级 alias [0.02ms]
+(pass) 旧顶层命令 alias > alias 帮助指向对应新子命令 [0.39ms]
+(pass) 旧顶层命令 alias > alias 映射不为命令引入传输专属 flags [0.19ms]
+
+cli\tests\command-spec.test.ts:
+(pass) 命令树与 D-03 > 一级领域与当前命令面一致 [0.31ms]
+(pass) 命令树与 D-03 > search/filter/categories 只能作为二级动作或 flags [0.08ms]
+(pass) 命令树与 D-03 > docs/debug/logs 为一级领域 [0.02ms]
+(pass) 命令树与 D-03 > 每个 spec 完整表达 group/subcommand/tools/action/positional/flags/output/risk/long_running/examples [0.34ms]
+(pass) 命令树与 D-03 > manifest 单源输出名称、路径、参数、flags、输出 schema、风险与 invoke [0.42ms]
+(pass) 严格参数解析 > 接受全局 flags 与命令位置参数 [0.32ms]
+(pass) 严格参数解析 > 命令专属 flag 不得越界到其他命令 [0.13ms]
+(pass) 严格参数解析 > 传输专属 flag 不被 spec 接受 [0.05ms]
+(pass) 严格参数解析 > 互斥 flags 被拒绝 [0.04ms]
+(pass) 严格参数解析 > 数字 flag 校验 [0.06ms]
+(pass) 严格参数解析 > 必需位置参数缺失与多余位置参数均退出 3 [0.04ms]
+(pass) 严格参数解析 > 可选位置参数可省略 [0.02ms]
+(pass) alias 与补全 > alias 解析到新子命令路径 [0.03ms]
+(pass) alias 与补全 > 重复 alias 与不存在目标的 alias 被拒绝 [0.08ms]
+(pass) alias 与补全 > 补全候选来自同一 spec [0.41ms]
+
+cli\tests\commands.test.ts:
+(pass) 请求形状 > ping 直发 tools/call name=ping，由服务端别名兜底解析 [2.12ms]
+(pass) 请求形状 > status 经 call_tool 包装调 system_status [1.98ms]
+(pass) 请求形状 > categories 直达 list_categories [2.19ms]
+(pass) 请求形状 > search 直达 search_tools，args 含 query/category/tags [2.27ms]
+(pass) 请求形状 > search 无 query 时改用 list_categories [1.99ms]
+(pass) 请求形状 > call 忽略已删除的 --direct，仍经 call_tool 包装 [2.91ms]
+(pass) 请求形状 > describe 直达 get_tool_detail [2.14ms]
+(pass) 请求形状 > call 元工具直达 [2.53ms]
+(pass) 请求形状 > call 领域工具经 call_tool 包装 [2.57ms]
+(pass) 请求形状 > call --confirm 将 confirm 写入工具参数 [2.36ms]
+(pass) 请求形状 > call 默认 args 为 {} [2.54ms]
+(pass) 请求形状 > call --args-file 读取文件作为参数 [10.96ms]
+(pass) 载荷提取 > 多 text 载荷输出数组 [1.55ms]
+(pass) 载荷提取 > 仅 image 载荷输出空对象并合并图片报告 [1.51ms]
+(pass) 载荷提取 > text 与 image 合并到同一对象 [1.57ms]
+(pass) 载荷提取 > --save-images 落盘 tempfile 目录 [10.15ms]
+(pass) 载荷提取 > --pretty 缩进 2 空格 [1.69ms]
+(pass) 载荷提取 > --raw 输出脱敏信封 [1.77ms]
+(pass) 载荷提取 > text 非 JSON 报传输错误 [1.44ms]
+(pass) 载荷提取 > content 为空报传输错误 [1.15ms]
+(pass) search 投影 > query 输出 results 并只保留 name/score [1.28ms]
+(pass) toolFailed > result.isError 导致 exit 1 [1.26ms]
+(pass) toolFailed > 载荷顶层含 error 键导致 exit 1 [1.45ms]
+(pass) toolFailed > 载荷内层 result 含 error 键导致 exit 1 [1.43ms]
+(pass) toolFailed > results 数组项 status=error 导致 exit 1 [1.50ms]
+(pass) toolFailed > 载荷 runtime_error=true 导致 exit 1 [1.49ms]
+(pass) toolFailed > 载荷 structured_error.code 导致 exit 1 [1.69ms]
+(pass) toolFailed > 载荷 structured_error 无 code 不判失败 [1.76ms]
+(pass) toolFailed > runtime_error 非布尔 true 不判失败 [2.40ms]
+(pass) toolFailed > 正常载荷不判失败并 exit 0 [1.98ms]
+(pass) toolFailed > JSON-RPC 顶层 error 信封导致 exit 1 并透出服务端消息 [1.97ms]
+(pass) toolFailed > JSON-RPC 顶层 error 信封在 --raw 下 exit 1，服务端消息保留在 stderr（失败时 data 为空） [1.87ms]
+(pass) 用法错误 > describe 缺参数 exit 3 [0.18ms]
+(pass) 用法错误 > describe 多参数 exit 3 [0.10ms]
+(pass) 用法错误 > call 缺参数 exit 3 [0.08ms]
+(pass) 用法错误 > search 多 query exit 3 [0.07ms]
+(pass) 用法错误 > ping 用 --category exit 3 [0.09ms]
+(pass) 用法错误 > ping 用 --tags exit 3 [0.08ms]
+(pass) 用法错误 > status 用 --args exit 3 [0.07ms]
+(pass) 用法错误 > call --args 与 --args-file 互斥 exit 3 [0.08ms]
+(pass) 用法错误 > call --args 非法 JSON exit 3 [0.14ms]
+(pass) 用法错误 > call --args 非法 JSON 诊断含字节数摘要与 --args-file 提示 [0.20ms]
+(pass) 用法错误 > call --args-file 非法 JSON 诊断含字节数与 --args-file 提示 [2.86ms]
+(pass) 用法错误 > call --args 非对象 exit 3 [0.20ms]
+(pass) 用法错误 > call --args 为 null exit 3 [0.06ms]
+(pass) 连接与端口 > 连接失败 exit 2 且 stderr 含 suggestion [0.97ms]
+(pass) 连接与端口 > GODOT_AUTOPILOT_PORT 指向 stub [2.66ms]
+
+cli\tests\confirmation.test.ts:
+(pass) 业务确认语义 > 确认摘要包含工具、目标、风险与参数 [0.07ms]
+(pass) 业务确认语义 > --confirm 只走业务确认并写入 stderr 摘要 [0.13ms]
+(pass) 业务确认语义 > 非 TTY 缺确认停止且不执行工具 [0.96ms]
+(pass) 业务确认语义 > 交互式拒绝返回 5，接受才继续 [0.16ms]
+(pass) 业务确认语义 > 缺确认与拒绝退出码分别为 4 与 5，不同于用法错误 3 [0.02ms]
+
+cli\tests\contract-interrupted.test.ts:
+(pass) 中断契约一致性：flag 迁移 > parseArgv 对旧 flag 给出改名提示而不是裸 unknown option [0.12ms]
+(pass) 中断契约一致性：风险判定 > 真实工具名得到高风险，服务端 side_effect 可覆盖 [0.11ms]
+(pass) 中断契约一致性：风险判定 > 未知 GDA 命名空间工具 fail-closed [0.02ms]
+(pass) 中断契约一致性：失败渲染兜底 > outputFormat 拒绝 yaml，失败路径仍输出合法 JSON 信封 [0.25ms]
+(pass) 中断契约一致性：进程级退出码与文案 > gda stop --force 退出 3，提示已改名 [59.78ms]
+(pass) 中断契约一致性：进程级退出码与文案 > gda ping --format yaml 退出 3，stdout 仍是合法 JSON 信封 [65.02ms]
+(pass) 中断契约一致性：进程级退出码与文案 > gda call code_execute 退出 4，不发送请求且摘要风险 high [66.21ms]
+
+cli\tests\contract.test.ts:
+(pass) CLI native IPC contract > ping: direct tools/call name=ping, compact stdout [73.31ms]
+(pass) CLI native IPC contract > status: rich status body wraps system_status [68.80ms]
+(pass) CLI native IPC contract > categories: direct meta tool [67.33ms]
+(pass) CLI native IPC contract > search: projection of tools/call payload [72.59ms]
+(pass) CLI native IPC contract > search filters: category and tags forwarded [65.69ms]
+(pass) CLI native IPC contract > describe: direct get_tool_detail [66.22ms]
+(pass) CLI native IPC contract > call: wraps call_tool and ignores traceparent _meta [71.06ms]
+(pass) CLI native IPC contract > call: --args and --args-file are equivalent [154.08ms]
+(pass) CLI native IPC contract > call: meta tool goes direct [68.29ms]
+(pass) CLI native IPC contract > tool-level failure exits 1 [70.72ms]
+(pass) CLI native IPC contract > top-level JSON-RPC error exits 1 and surfaces the message [69.66ms]
+(pass) CLI native IPC contract > native IPC disconnect exits 2 [65.66ms]
+(pass) CLI native IPC contract > connection refused exits 2 [61.94ms]
+(pass) CLI native IPC contract > usage errors exit 3 [163.81ms]
+(pass) CLI native IPC contract > image payload is saved without leaking base64 [68.53ms]
+(pass) CLI native IPC contract > --port wins over GODOT_AUTOPILOT_PORT [66.08ms]
+(pass) CLI native IPC contract > GODOT_AUTOPILOT_PORT is used when --port is absent [62.52ms]
+(pass) CLI native IPC contract > pretty output indents but keeps the same payload [62.01ms]
+(pass) CLI native IPC contract > invalid JSON frame exits 2 [127.59ms]
+(pass) CLI native IPC contract > client timeout exits 2 [158.99ms]
+
+cli\tests\csharp_runtime_install.test.ts:
+(pass) C# runtime install configuration > skips a GDScript project [8.96ms]
+(pass) C# runtime install configuration > adds the autoload once to a C# project [10.20ms]
+
+cli\tests\debug-log-test-job.test.ts:
+(pass) T-10 命令契约 > debug/logs/test/job 子命令与 detach flags 在 spec 中登记 [1.36ms]
+(pass) T-10 命令契约 > tail 0 与 limit 0 返回空页，图片扩展名统一为 .png [18.52ms]
+(pass) T-10 命令契约 > debug repro 编排多个步骤，缺 --confirm 不发送任何工具调用 [729.91ms]
+(pass) T-10 命令契约 > logs editor/game/cli 过滤、导出并保留 tail 0 语义 [448.31ms]
+(pass) T-10 测试报告与任务状态 > JUnit XML 转义失败信息，coverage 与 shard/retries 参数进入 envelope [456.69ms]
+(pass) T-10 测试报告与任务状态 > detach 时 stdout 只有一份 envelope，进度写入 stderr [1296.07ms]
+(pass) T-10 测试报告与任务状态 > job status 绑定 generation 并持久化终态，cancel 报告真实阶段 [646.65ms]
+(pass) T-10 测试报告与任务状态 > monitor sessions limit 0 使用 session_id 字段命名 [233.97ms]
+
+cli\tests\detach.test.ts:
+(pass) spawnEditor 脱父验证 > 子进程退出后目标进程仍存活 [1528.01ms]
+
+cli\tests\docs_api.test.ts:
+(pass) docs api > 解析类、内建类、全局函数与全局枚举 [0.05ms]
+(pass) docs api > 合成 @GlobalScope 并可查询全局函数与枚举 [1.39ms]
+(pass) docs api > 保留继承链与类签名 [1.72ms]
+(pass) docs api > 搜索按精确、前缀、子串排序并支持 kind/class/limit [1.63ms]
+(pass) docs api > resolveMember 识别方法、属性、枚举值与枚举名 [1.02ms]
+(pass) docs api > 同名方法与属性返回全部匹配 [0.36ms]
+(pass) docs api > 类视图默认只给摘要与计数，按 section/member/full 展开 [2.58ms]
+(pass) docs api > Vector2 内建类包含成员、运算符与构造器 [0.62ms]
+(pass) docs api > 非法 section/kind 报用法错误 [0.29ms]
+(pass) docs api > 未知类与非法 dump 报对应错误 [0.20ms]
+
+cli\tests\docs_cache.test.ts:
+(pass) docs cache > bucketKey 按 stable 与预发布分桶 [2.86ms]
+(pass) docs cache > 写入后可读回文本、meta 与校验值 [37.47ms]
+(pass) docs cache > 覆盖写入保留可解析的完整文件且不残留临时文件 [52.28ms]
+(pass) docs cache > meta 缺失或损坏时视为无缓存 [14.81ms]
+(pass) docs cache > listBuckets 按版本排序且只列出完整桶 [49.11ms]
+(pass) docs cache > clearBuckets 只删除指定桶 [54.97ms]
+(pass) docs cache > 非法桶键被拒绝 [2.59ms]
+
+cli\tests\docs_command.test.ts:
+(pass) docs command > 缺子命令与未知子命令报用法错误 [2.58ms]
+(pass) docs command > search 支持 --docs-file 与 limit，stdout 是纯 JSON [12.37ms]
+(pass) docs command > search 支持 kind 与 class 过滤 [23.97ms]
+(pass) docs command > limit 上限 200 之外报用法错误 [8.42ms]
+(pass) docs command > class 默认给摘要，--section/--member 展开 [24.93ms]
+(pass) docs command > member 命中方法，未命中返回 1 [17.84ms]
+(pass) docs command > status 只读并报告项目 pin [16.04ms]
+(pass) docs command > clear 需要明确范围，--all-buckets 需要 --force-clear [20.99ms]
+
+cli\tests\docs_engine.test.ts:
+(pass) docs engine resolution > --godot 优先于 live 与项目 pin [2.56ms]
+(pass) docs engine resolution > live 实例优先于项目 pin [2.91ms]
+(pass) docs engine resolution > 无 live 时回退到项目 pin [3.96ms]
+(pass) docs engine resolution > 无 pin 时回退到最新缓存 [18.89ms]
+(pass) docs engine resolution > 无缓存时回退到 PATH [3.32ms]
+(pass) docs engine resolution > readGodotVersion 解析三段版本 [31.22ms]
+(pass) docs freshness > 完整版本按 x.y.z + status 比对 [7.61ms]
+(pass) docs freshness > 只有 x.y 时同 minor 复用且未验证 [11.87ms]
+[gda] exported Godot 4.7 docs from C:/fake/godot.exe (363291 bytes)
+(pass) docs ensure > 无缓存时自动导出一次，第二次命中缓存 [58.95ms]
+[gda] exported Godot 4.7 docs from C:/fake/godot.exe (363286 bytes)
+(pass) docs ensure > 同 minor 换 patch 会重导且仍只有一个桶 [78.79ms]
+(pass) docs ensure > 项目 pin 只有 x.y 时复用同 minor 缓存且 verified=false [32.26ms]
+(pass) docs ensure > 项目 pin 与可用二进制跨 minor 时报错并建议 --godot [2.40ms]
+(pass) docs ensure > 导出失败不写缓存且不回退 [4.37ms]
+[gda] exported Godot 4.7 docs from C:/fake/godot.exe (363291 bytes)
+(pass) docs ensure > 缓存损坏按缺失处理并重导 [65.84ms]
+(pass) docs ensure > exportDocs 校验目标版本后再写缓存 [23.63ms]
+(pass) docs ensure > --docs-file 绕过缓存并标记 external [9.77ms]
+(pass) docs ensure > cacheStatus 报告缺失、新鲜与漂移 [51.26ms]
+(pass) docs ensure > 并发写入同一桶仍得到可解析的完整文件 [92.71ms]
+
+cli\tests\doctor.test.ts:
+(pass) doctor --ci > 无实例与无缓存时给出稳定 code 与 remediation [11.31ms]
+(pass) doctor --ci > 陈旧实例报 GDA_STALE_INSTANCE 且 exit 2 [411.28ms]
+(pass) doctor --ci > catalog hash 不匹配报 GDA_CATALOG_HASH_MISMATCH [19.81ms]
+(pass) doctor --ci > doctor 子命令路由到 run [7.65ms]
+(pass) diagnose > 无目标时报 GDA_TARGET_FAILED 且给出可操作提示 [5.30ms]
+(pass) diagnose > 活实例经原生 hello 诊断成功且不发送 initialize 握手帧 [209.98ms]
+
+cli\tests\domain.test.ts:
+(pass) T-09 领域命令映射 > scene.property 映射 property_set 并返回 scene_path/revision/receipt [216.50ms]
+(pass) T-09 领域命令映射 > scene.tree 与 scene.verify/diff 映射 get_scene_tree 并强制验证标记 [586.41ms]
+(pass) T-09 领域命令映射 > scene.signal --disconnect 切换工具名 [202.84ms]
+(pass) T-09 领域命令映射 > script.create/patch/compile/attach/reload/test 映射到真实工具 [1224.19ms]
+(pass) T-09 领域命令映射 > resource 读写与事务命令映射 [1230.01ms]
+[gda] confirm game.input: tool=game_input target=instance:native-domain risk=high args={"action":"queue","type":"key","mode":"event"}
+[gda] confirm game.eval: tool=game_script target=instance:native-domain risk=high args={"action":"execute","script_action":"script","source_code":"return 1"}
+[gda] confirm game.scenario: tool=game_input target=instance:native-domain risk=high args={"events":[],"action":"sequence"}
+(pass) T-09 领域命令映射 > game 运行时命令映射与只读命令不需确认 [1245.93ms]
+(pass) T-09 领域命令映射 > 所有 T-09 spec 存在且 tools 为非空数组 [3.99ms]
+(pass) T-09 领域命令映射 > 复杂 JSON 可经 --args-file 文件与 stdin - 提供 [597.13ms]
+(pass) T-09 领域命令映射 > gda tool call 仍可经原生 call.start 访问 canonical 工具 [308.03ms]
+(pass) T-09 领域命令映射 > CLI 端到端: gda scene tree 经领域路由到原生 call.start [348.07ms]
+(pass) T-09 领域命令映射 > CLI 端到端: gda tool call 可达未提升工具 [356.45ms]
+(pass) T-09 领域命令映射 > CLI 端到端: 高危命令缺 --confirm 时不建立原生连接 [306.82ms]
+(pass) T-09 统一高危确认 > 高危命令缺 --confirm 不发送任何原生调用 [1668.21ms]
+[gda] confirm resource.rename: tool=resource_file target=instance:native-domain risk=high args={"path":"res://a.tres","new_path":"res://b.tres","action":"rename"}
+(pass) T-09 统一高危确认 > 高危命令带 --confirm 时执行并携带 confirm=true [198.45ms]
+(pass) T-09 统一高危确认 > 服务器再次要求确认且客户端未确认时返回工具失败 [219.36ms]
+
+cli\tests\flag-scope.test.ts:
+(pass) Flag 作用域与已退役 flag 删除 > 已退役 flag 不再被全局解析 [0.40ms]
+(pass) Flag 作用域与已退役 flag 删除 > 帮助文本不暴露已退役 flag [0.21ms]
+(pass) Flag 作用域与已退役 flag 删除 > 命令 spec 不声明已删除 flag [0.30ms]
+(pass) Flag 作用域与已退役 flag 删除 > --json 归一为 --format json 兼容 alias [0.08ms]
+(pass) Flag 作用域与已退役 flag 删除 > --tag/--include 可重复，单值 flag 重复报错 [0.30ms]
+(pass) Flag 作用域与已退役 flag 删除 > 命令局部 flag 由 spec 校验：tool.call 拒绝已退役 flag [0.32ms]
+(pass) Flag 作用域与已退役 flag 删除 > 多义 flag 已按命令拆分 [0.44ms]
+(pass) Flag 作用域与已退役 flag 删除 > 全局 flag 清单与迁移表一致 [0.29ms]
+
+cli\tests\harness.test.ts:
+(pass) IF-04 canonical catalog > exports the 253 canonical names without aliases [608.81ms]
+(pass) IF-01 setup > builds the seven-step command sequence in order [2.68ms]
+(pass) IF-01 setup > every gda step carries --project so no instance lookup falls back to the repo root [1.99ms]
+(pass) IF-01 setup > adds --headless only when explicitly requested [2.59ms]
+(pass) IF-01 setup > runs every step and returns 0 on full success [4.27ms]
+(pass) IF-01 setup > stops at the first failing step and returns its exit code [2.28ms]
+(pass) coverage parsing and computation > parses jsonl records and skips malformed lines [2.21ms]
+(pass) coverage parsing and computation > counts canonical usage, excludes aliases and marks invalid touches [2.59ms]
+(pass) coverage parsing and computation > uses the real 253 catalog and flags coverage with no evidence [151.74ms]
+(pass) coverage parsing and computation > CLI trace source drops plugin lifecycle events and pre-round calls [11.37ms]
+(pass) coverage parsing and computation > counts evidence rows from a table or markers [3.32ms]
+(pass) coverage parsing and computation > scopes coverage to the round start parsed from the directory name [2.89ms]
+(pass) IF-02 coverage command > writes coverage.json and snapshot and prints catalog_total=253 [85.50ms]
+(pass) IF-02 coverage command > uses the CLI trace source by default and snapshots only scoped tool calls [67.97ms]
+(pass) IF-02 coverage command > reads an exported trace snapshot via --trace [61.22ms]
+(pass) IF-02 coverage command > writes coverage scoped to the round start for a named round directory [69.45ms]
+(pass) IF-02 coverage command > returns a non-zero code when trace export fails [39.79ms]
+(pass) digest parsing and computation > extracts Q/S ids, levels, playtime and causal triples [2.69ms]
+(pass) digest parsing and computation > builds a digest with all required fields [1.96ms]
+(pass) digest parsing and computation > recognizes the functional-unit count and full-playthrough wording used in report section 3 [2.08ms]
+(pass) digest parsing and computation > throws on empty or unparseable inputs [2.15ms]
+(pass) IF-03 digest command > writes digest.json into the round directory [24.79ms]
+(pass) IF-03 digest command > reconciles coverage evidence fields with the complete evidence used by digest [19.39ms]
+(pass) IF-03 digest command > reports a missing input as error exit code 1 [2.16ms]
+(pass) main.ts harness registration > parses harness arguments strictly [2.53ms]
+(pass) main.ts harness registration > returns usage exit code 2 for invalid harness invocations [2.35ms]
+
+cli\tests\help-snapshots.test.ts:
+(pass) 帮助输出快照 > editor.stop 子命令帮助由 spec 字段稳定生成 [1.77ms]
+(pass) 帮助输出快照 > 每个 spec 有独立子命令帮助且首行与路径一致 [5.18ms]
+(pass) 帮助输出快照 > 领域帮助列出全部二级动作，不把 search/filter/categories 当一级 [0.89ms]
+(pass) 帮助输出快照 > gda commands --help 列出所有一级领域 [0.18ms]
+
+cli\tests\install.test.ts:
+(pass) install 运行实例路径匹配 > 大小写差异视为同一项目 [2.56ms]
+(pass) install 运行实例路径匹配 > 相对路径与绝对路径视为同一项目，空路径不匹配 [2.04ms]
+{"schema_version":1,"ok":true,"command":"","data":{"ok":true,"artifact":"skills","version":"0.3.7-dev","asset_version":"0.3.7-dev","content_digest":"76ad298e436db708d29efdf06ad69e309bd5870d8c2e1407bc233758020c98e2","tree_digest":"661d6461c11052d91d74dc25077bfe5a867db9ee6bcddbc91492bb33d9ec9a9a","origin":"builtin","target":"C:\\Users\\jesspig\\Documents\\Projects\\VibeCoding\\Godot-Autopilot\\.worktrees\\wt-fix-t15\\build\\cli-test-tmp\\gda-install-uuDeyn\\skills","files":24,"skills":["godot-autopilot"],"stale":[],"removed":[],"preserved":[],"cache_version":null,"cache_version_matches_asset":null,"sync":{"written":["godot-autopilot/references/cli.md","godot-autopilot/references/content.md","godot-autopilot/references/csharp.md","godot-autopilot/references/debugging.md","godot-autopilot/references/offline.md","godot-autopilot/references/recipes/asset-pipeline.md","godot-autopilot/references/recipes/bootstrap.md","godot-autopilot/references/recipes/error-recovery.md","godot-autopilot/references/recipes/long-task.md","godot-autopilot/references/recipes/playtest-debug.md","godot-autopilot/references/recipes/safe-refactor.md","godot-autopilot/references/recipes/scene-script.md","godot-autopilot/references/recipes/skills-sync.md","godot-autopilot/references/resources.md","godot-autopilot/references/runtime.md","godot-autopilot/references/safety.md","godot-autopilot/references/scene.md","godot-autopilot/references/scripting.md","godot-autopilot/references/servers.md","godot-autopilot/references/setup.md","godot-autopilot/references/testing.md","godot-autopilot/references/tools.md","godot-autopilot/references/workflows.md","godot-autopilot/SKILL.md",".gda-skills-manifest.json"],"deleted":[],"rolled_back":false}},"error":null,"meta":{"request_id":"","instance_id":"","project":"","duration_ms":0},"warnings":[]}
+(pass) install skills > builtin 源写入入口卡与 references [219.15ms]
+{"schema_version":1,"ok":true,"command":"","data":{"ok":true,"artifact":"skills","version":"0.3.7-dev","asset_version":"0.3.7-dev","content_digest":"76ad298e436db708d29efdf06ad69e309bd5870d8c2e1407bc233758020c98e2","tree_digest":"661d6461c11052d91d74dc25077bfe5a867db9ee6bcddbc91492bb33d9ec9a9a","origin":"builtin","target":"C:\\Users\\jesspig\\Documents\\Projects\\VibeCoding\\Godot-Autopilot\\.worktrees\\wt-fix-t15\\build\\cli-test-tmp\\gda-install-LV0ij5\\skills-offline","files":24,"skills":["godot-autopilot"],"stale":[],"removed":[],"preserved":[],"cache_version":null,"cache_version_matches_asset":null,"sync":{"written":["godot-autopilot/references/cli.md","godot-autopilot/references/content.md","godot-autopilot/references/csharp.md","godot-autopilot/references/debugging.md","godot-autopilot/references/offline.md","godot-autopilot/references/recipes/asset-pipeline.md","godot-autopilot/references/recipes/bootstrap.md","godot-autopilot/references/recipes/error-recovery.md","godot-autopilot/references/recipes/long-task.md","godot-autopilot/references/recipes/playtest-debug.md","godot-autopilot/references/recipes/safe-refactor.md","godot-autopilot/references/recipes/scene-script.md","godot-autopilot/references/recipes/skills-sync.md","godot-autopilot/references/resources.md","godot-autopilot/references/runtime.md","godot-autopilot/references/safety.md","godot-autopilot/references/scene.md","godot-autopilot/references/scripting.md","godot-autopilot/references/servers.md","godot-autopilot/references/setup.md","godot-autopilot/references/testing.md","godot-autopilot/references/tools.md","godot-autopilot/references/workflows.md","godot-autopilot/SKILL.md",".gda-skills-manifest.json"],"deleted":[],"rolled_back":false}},"error":null,"meta":{"request_id":"","instance_id":"","project":"","duration_ms":0},"warnings":[]}
+(pass) install skills > 内置源与 --offline 写入入口与参考 [164.39ms]
+{"schema_version":1,"ok":true,"command":"","data":{"ok":true,"artifact":"skills","version":"0.3.7-dev","asset_version":"0.3.7-dev","content_digest":"76ad298e436db708d29efdf06ad69e309bd5870d8c2e1407bc233758020c98e2","tree_digest":"661d6461c11052d91d74dc25077bfe5a867db9ee6bcddbc91492bb33d9ec9a9a","origin":"builtin","target":"C:\\Users\\jesspig\\Documents\\Projects\\VibeCoding\\Godot-Autopilot\\.worktrees\\wt-fix-t15\\build\\cli-test-tmp\\gda-install-fbOQvV\\skills","files":24,"skills":["godot-autopilot"],"stale":[],"removed":[],"preserved":[],"cache_version":null,"cache_version_matches_asset":null,"sync":{"written":["godot-autopilot/references/cli.md","godot-autopilot/references/content.md","godot-autopilot/references/csharp.md","godot-autopilot/references/debugging.md","godot-autopilot/references/offline.md","godot-autopilot/references/recipes/asset-pipeline.md","godot-autopilot/references/recipes/bootstrap.md","godot-autopilot/references/recipes/error-recovery.md","godot-autopilot/references/recipes/long-task.md","godot-autopilot/references/recipes/playtest-debug.md","godot-autopilot/references/recipes/safe-refactor.md","godot-autopilot/references/recipes/scene-script.md","godot-autopilot/references/recipes/skills-sync.md","godot-autopilot/references/resources.md","godot-autopilot/references/runtime.md","godot-autopilot/references/safety.md","godot-autopilot/references/scene.md","godot-autopilot/references/scripting.md","godot-autopilot/references/servers.md","godot-autopilot/references/setup.md","godot-autopilot/references/testing.md","godot-autopilot/references/tools.md","godot-autopilot/references/workflows.md","godot-autopilot/SKILL.md",".gda-skills-manifest.json"],"deleted":[],"rolled_back":false}},"error":null,"meta":{"request_id":"","instance_id":"","project":"","duration_ms":0},"warnings":[]}
+(pass) install skills > 已存在且内容不同时未传 force 报错 [397.11ms]
+(pass) install skills > 未加 --prune 只报告 stale，不删除退役目录 [212.93ms]
+(pass) install skills > --prune 删除退役目录并保留自建目录 [254.88ms]
+(pass) install skills > 目标不存在时 --prune 正常创建且没有 stale [281.43ms]
+(pass) install skills > --help 列出 --prune [3.27ms]
+
+cli\tests\install_ordering.test.ts:
+(pass) install plugin process shutdown ordering > does not stop the editor before a valid archive is ready [8.70ms]
+(pass) install plugin process shutdown ordering > stops the editor only after the archive is validated [0.12ms]
+
+cli\tests\instances_ipc.test.ts:
+(pass) instances ipc endpoint > 旧记录缺 ipc 字段时解析为 null [13.76ms]
+(pass) instances ipc endpoint > 新记录解析 unix ipc 端点字段 [18.34ms]
+(pass) instances ipc endpoint > 新记录解析 tcp ipc 端点字段 [9.49ms]
+(pass) instances ipc endpoint > ipc 缺 path/tcp 地址时按无 IPC 处理 [26.52ms]
+
+cli\tests\instance_identity_test.ts:
+(pass) 实例身份二次确认 > pid 不存活时不发信号 [0.08ms]
+(pass) 实例身份二次确认 > pid 存活且端点存活时发信号 [0.03ms]
+(pass) 实例身份二次确认 > pid 存活但端点明确不存活时不发信号（防 PID 复用误杀） [0.02ms]
+(pass) 实例身份二次确认 > 无端点信息时按 pid 判定，不误拒 [0.02ms]
+(pass) 实例身份二次确认 > 端点不符时回退为 pid 停止并给出告警，不误拒合法实例 [0.07ms]
+
+cli\tests\ipc-endpoint-transport.test.ts:
+(pass) 顶层命令 IPC 端点透传 > 登记端点端口与 legacy 端口不同且带 token 时 ping 连到登记端点并完成鉴权 [22.99ms]
+(pass) 顶层命令 IPC 端点透传 > tools list 连到登记端点并按请求形状调用 search_tools [26.33ms]
+(pass) 顶层命令 IPC 端点透传 > categories 透传登记端点且不触碰 legacy 端口 [26.11ms]
+(pass) 顶层命令 IPC 端点透传 > search categories 透传登记端点且不触碰 legacy 端口 [20.68ms]
+(pass) 顶层命令 IPC 端点透传 > search tools 透传登记端点且不触碰 legacy 端口 [23.80ms]
+(pass) 顶层命令 IPC 端点透传 > describe 透传登记端点且不触碰 legacy 端口 [21.05ms]
+(pass) 顶层命令 IPC 端点透传 > UNIX kind 登记端点把 socket 路径透传到传输层 [23.85ms]
+
+cli\tests\ipc_call_fallback.test.ts:
+(pass) call 原生通道安全语义 > IPC 超时后不重发，工具调用仅一次 [204.07ms]
+(pass) call 原生通道安全语义 > IPC 收到工具调用后断开不重发，工具调用仅一次 [3.47ms]
+(pass) call 原生通道安全语义 > runCall 的 --port 目标只连接原生 IPC [10.30ms]
+
+cli\tests\ipc_client.test.ts:
+(pass) ipc client > 长度前缀 JSON-RPC 请求-响应往返 [6.03ms]
+(pass) ipc client > 端口不可达映射为传输错误并提示 [1.88ms]
+(pass) ipc client > 非法 JSON 帧映射为传输错误 [2.44ms]
+(pass) ipc client > 超时映射为传输错误 [152.73ms]
+(pass) ipc client > 分块累计缓冲超过 4 MiB 但单帧合法时按完整帧接收 [47.36ms]
+(pass) ipc client > 单帧声明超过 4 MiB 上限时拒绝 [4.36ms]
+(pass) ipc client > 连接提前关闭映射为传输错误 [2.92ms]
+(pass) native-only transport > callTool 以端口为目标时只走原生 IPC 并完成握手 [5.78ms]
+(pass) native-only transport > 原生 IPC 不可达时直接失败且没有其它通道 [2.56ms]
+(pass) ipc session and socket channel > callTool 经 IPC 完成握手与调用 [5.76ms]
+(pass) ipc session and socket channel > call --port 失败时直接报传输错误 [7.40ms]
+
+cli\tests\ipc_no_resend.test.ts:
+(pass) IPC 失败分类标记 > 请求已发送与认证拒绝标记互不混淆 [0.18ms]
+(pass) IPC 发送后失败禁止重发 > tools/call 已收到后连接断开，不重发也不改投其它实例 [5.09ms]
+
+cli\tests\jam.test.ts:
+(pass) game jam themes > loads a 50-theme v2 bank with unique ids and complete fields [34.73ms]
+(pass) game jam themes > validates v2 theme data [4.20ms]
+(pass) brief rendering > renders only the sampled subset and design constraints [4.20ms]
+(pass) brief rendering > omits the constraints section when the jam has none [2.08ms]
+(pass) brief rendering > rejects missing and unknown placeholders [4.66ms]
+(pass) sampling > samples 3 to 5 unique items from the source array [4.35ms]
+(pass) sampling > uses different random sequences to produce different variants [6.08ms]
+(pass) sampling > renders a minimal Godot project with the requested name [2.15ms]
+(pass) sampling > derives ASCII slugs and leaves non-ASCII names to --slug [2.42ms]
+(pass) intake and project creation > draws an intake with a sampled brief and refreshes it on redraw [59.43ms]
+[ERROR] refusing to overwrite non-intake directory: C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t15\build\cli-test-tmp\gda-jam-B1nfwa\brackeys_2026_2_trust_no_one\project
+(pass) intake and project creation > refuses to overwrite a non-intake directory [13.18ms]
+[JAM] TRUST NO ONE (Brackeys Game Jam 2026.2)
+[JAM] intake: build/cli-test-tmp/gda-jam-bxtsE9/brackeys_2026_2_trust_no_one/project
+[JAM] sampled: 3 keywords, 3 concept ideas
+[JAM] next: read build/cli-test-tmp/gda-jam-bxtsE9/brackeys_2026_2_trust_no_one/project/GAMEJAM.md, then create a project with: bun run gda-dev-tools jam create --theme brackeys_2026_2_trust_no_one --name "<project name>"
+(pass) intake and project creation > creates a named project from the intake without design doc templates [47.12ms]
+[JAM] TRUST NO ONE (Brackeys Game Jam 2026.2)
+[JAM] intake: build/cli-test-tmp/gda-jam-3mPaFd/brackeys_2026_2_trust_no_one/project
+[JAM] sampled: 3 keywords, 3 concept ideas
+[JAM] next: read build/cli-test-tmp/gda-jam-3mPaFd/brackeys_2026_2_trust_no_one/project/GAMEJAM.md, then create a project with: bun run gda-dev-tools jam create --theme brackeys_2026_2_trust_no_one --name "<project name>"
+(pass) intake and project creation > retries the hash when the same name is created twice [37.33ms]
+[JAM] TRUST NO ONE (Brackeys Game Jam 2026.2)
+[JAM] intake: build/cli-test-tmp/gda-jam-mKHzBo/brackeys_2026_2_trust_no_one/project
+[JAM] sampled: 3 keywords, 3 concept ideas
+[JAM] next: read build/cli-test-tmp/gda-jam-mKHzBo/brackeys_2026_2_trust_no_one/project/GAMEJAM.md, then create a project with: bun run gda-dev-tools jam create --theme brackeys_2026_2_trust_no_one --name "<project name>"
+[ERROR] cannot derive an ASCII slug from the project name; pass --slug <ascii-slug>
+[JAM] project: build/cli-test-tmp/gda-jam-mKHzBo/brackeys_2026_2_trust_no_one/neon-7cf77306
+[JAM] name: 霓虹 (neon-7cf77306)
+[JAM] next: bun run gda-dev-tools deploy --project build/cli-test-tmp/gda-jam-mKHzBo/brackeys_2026_2_trust_no_one/neon-7cf77306
+(pass) intake and project creation > requires an ASCII slug for non-ASCII names [38.59ms]
+[JAM] TRUST NO ONE (Brackeys Game Jam 2026.2)
+[JAM] intake: build/cli-test-tmp/gda-jam-zfmUEZ/brackeys_2026_2_trust_no_one/project
+[JAM] sampled: 3 keywords, 3 concept ideas
+[JAM] next: read build/cli-test-tmp/gda-jam-zfmUEZ/brackeys_2026_2_trust_no_one/project/GAMEJAM.md, then create a project with: bun run gda-dev-tools jam create --theme brackeys_2026_2_trust_no_one --name "<project name>"
+[ERROR] output directory already exists: C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t15\build\cli-test-tmp\gda-jam-zfmUEZ\custom
+(pass) intake and project creation > refuses an existing explicit output directory [28.56ms]
+[ERROR] missing intake project for brackeys_2026_2_trust_no_one; run jam first: C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t15\build\cli-test-tmp\gda-jam-VlXpB0\brackeys_2026_2_trust_no_one\project
+(pass) intake and project creation > reports a missing intake as a usage error [5.70ms]
+(pass) e2e project > creates a fixed e2e project and refreshes it without losing the project [44.42ms]
+[JAM] e2e project: build/cli-test-tmp/gda-jam-AoYB5T/e2e
+[JAM] theme: TRUST NO ONE (Brackeys Game Jam 2026.2)
+[JAM] next: bun run gda-dev-tools build && bun run gda-dev-tools deploy --project build/cli-test-tmp/gda-jam-AoYB5T/e2e
+[JAM] e2e project: build/cli-test-tmp/gda-jam-AoYB5T/e2e
+[JAM] theme: SHIFT (Game Off 2026)
+[JAM] next: bun run gda-dev-tools build && bun run gda-dev-tools deploy --project build/cli-test-tmp/gda-jam-AoYB5T/e2e
+[ERROR] refusing to overwrite non-e2e directory: C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t15\build\cli-test-tmp\gda-jam-AoYB5T\e2e
+[ERROR] refusing to reset non-e2e directory: C:\Users\jesspig\Documents\Projects\VibeCoding\Godot-Autopilot\.worktrees\wt-fix-t15\build\cli-test-tmp\gda-jam-AoYB5T\e2e
+(pass) e2e project > resets the e2e project and refuses non-e2e directories [51.19ms]
+[JAM] TRUST NO ONE (Brackeys Game Jam 2026.2)
+[JAM] intake: build/cli-test-tmp/gda-jam-pjVj9O/brackeys_2026_2_trust_no_one/project
+[JAM] sampled: 3 keywords, 3 concept ideas
+[JAM] next: read build/cli-test-tmp/gda-jam-pjVj9O/brackeys_2026_2_trust_no_one/project/GAMEJAM.md, then create a project with: bun run gda-dev-tools jam create --theme brackeys_2026_2_trust_no_one --name "<project name>"
+[JAM] project: build/cli-test-tmp/gda-jam-pjVj9O/brackeys_2026_2_trust_no_one/neon-shift-a598f392
+[JAM] name: Neon Shift (neon-shift-a598f392)
+[JAM] next: bun run gda-dev-tools deploy --project build/cli-test-tmp/gda-jam-pjVj9O/brackeys_2026_2_trust_no_one/neon-shift-a598f392
+[JAM] e2e project: build/cli-test-tmp/gda-jam-pjVj9O/e2e
+[JAM] theme: SHIFT (Game Off 2026)
+[JAM] next: bun run gda-dev-tools build && bun run gda-dev-tools deploy --project build/cli-test-tmp/gda-jam-pjVj9O/e2e
+[JAM] index: build/cli-test-tmp/gda-jam-pjVj9O/INDEX.md (1 projects)
+(pass) e2e project > keeps e2e projects out of the competition index and used themes [108.85ms]
+[JAM] TRUST NO ONE (Brackeys Game Jam 2026.2)
+[JAM] intake: build/cli-test-tmp/gda-jam-1OKtaI/brackeys_2026_2_trust_no_one/project
+[JAM] sampled: 3 keywords, 3 concept ideas
+[JAM] next: read build/cli-test-tmp/gda-jam-1OKtaI/brackeys_2026_2_trust_no_one/project/GAMEJAM.md, then create a project with: bun run gda-dev-tools jam create --theme brackeys_2026_2_trust_no_one --name "<project name>"
+[JAM] project: build/cli-test-tmp/gda-jam-1OKtaI/brackeys_2026_2_trust_no_one/neon-shift-a598f392
+[JAM] name: Neon Shift (neon-shift-a598f392)
+[JAM] next: bun run gda-dev-tools deploy --project build/cli-test-tmp/gda-jam-1OKtaI/brackeys_2026_2_trust_no_one/neon-shift-a598f392
+[JAM] index: build/cli-test-tmp/gda-jam-1OKtaI/INDEX.md (1 projects)
+(pass) collection > scans projects, marks used themes, lists projects and writes an index [87.29ms]
+(pass) collection > creates a project from a fixture intake without loading theme data [31.59ms]
+
+cli\tests\jam_projects.test.ts:
+(pass) jam project discovery > finds nested projects, skips intakes and tool directories [72.10ms]
+(pass) jam project discovery > reads metadata and identifies intakes [38.26ms]
+
+cli\tests\job-reconnect.test.ts:
+(pass) T-10 断线重连与过期 > job wait 在读取连接断开后重连，且不重发原始 call.start [288.88ms]
+(pass) T-10 断线重连与过期 > 任务过期映射为 not_found，不陷入永久 working [220.09ms]
+(pass) T-10 断线重连与过期 > 事件 cursor 过期映射为 resync_required [219.49ms]
+(pass) T-10 断线重连与过期 > 编辑器重启后 generation/instance 变化报告 interrupted [233.09ms]
+
+cli\tests\lifecycle.test.ts:
+(pass) list > 空登记输出 [] 且 exit 0 [202.23ms]
+(pass) list > 只输出存活实例并标注 live [2561.13ms]
+(pass) list > --pretty 输出缩进多行 [1625.63ms]
+(skip) start > headless 启动写入登记并探测就绪
+(skip) start > ping 直达探测 1s 内就绪
+(skip) start > 同工程已有活跃实例时拒绝启动并给出端口、进程号与可操作提示
+(skip) start > 未知多实例取值拒绝第二实例
+(skip) start > 带空白大写 TRUE 允许第二实例
+(skip) start > 无活跃实例时正常启动且不给出冲突提示
+(skip) start > 显式指定端口时按用户意图启动并给出冲突提示
+(skip) start > 显式指定端口与既有实例同端口时提示端口已被占用
+(skip) start > 默认执行 import 预步，--no-import 跳过
+(skip) start > --play 就绪后调用 play_editor_current_scene
+(skip) start > 端口被占用时自动跳过选择下一个
+(skip) start > 显式 --port 直接使用
+(skip) start > 非 headless 不注入无头环境
+(skip) start > 就绪超时返回 exit 2、终止编辑器、清 pending 日志且不登记
+(skip) start > 编辑器进程立即退出时不登记、清 pending 日志且不留残留
+(skip) start > 就绪探测失败时终止进程、清理 pending 日志且不登记
+(pass) stop > 未命中提示 gda list 且 exit 2 [185.65ms]
+(pass) stop > 缺少 id 与 project 报用法错误 [192.03ms]
+(pass) stop > 优雅停止失败不静默升级，提示 --force-stop 且保留登记 [3520.21ms]
+(pass) stop > --force-stop 终止进程并清理登记 [2078.59ms]
+(pass) stop > 陈旧登记复用 pid 时拒绝停止且保留登记与进程 [2203.14ms]
+(pass) stop > 陈旧登记即使端点存活也拒绝停止 [2263.03ms]
+(pass) stop > 统一时间源登记的正常实例可停止 [2523.89ms]
+(pass) stop > 无法验证身份时必须 force-any 才发送信号 [3572.70ms]
+(pass) stop > 进程已死时直接清理登记 [1799.96ms]
+(pass) stop > --project 按工程路径定位实例 [2774.55ms]
+(pass) stop > --id 终止登记实例并清理登记 [2215.59ms]
+(pass) stop > --port 终止该端口上的登记实例 [2652.12ms]
+(pass) stop > --port 无登记实例时报传输错误且不输出 ok:true [239.57ms]
+(pass) stop > --id 与 --port 互斥报用法错误 [233.65ms]
+(pass) stop > 位置 id 与 --id 互斥报用法错误 [243.27ms]
+(pass) stop > 含 .. 的相对 --project 在寻址链与 stop 下解析到同一实例 [2941.48ms]
+(pass) logs > 默认输出全部行，--tail 截取末 N 行 [916.41ms]
+(pass) logs > 实例未登记与日志文件缺失均报传输错误 [1106.52ms]
+(pass) logs > 缺少 id 报用法错误 [275.46ms]
+(pass) CLI 端到端 > gda list 空登记输出 [] 且 exit 0 [358.31ms]
+(pass) CLI 端到端 > gda stop nope 未命中 exit 2 [319.12ms]
+(pass) T-08 命令树与 alias > gda editor list 空登记输出 [] [302.90ms]
+(pass) T-08 命令树与 alias > gda editor status 无实例输出原生状态错误且无传输专属字段 [306.72ms]
+(pass) T-08 命令树与 alias > gda editor stop 未命中 exit 2 [317.25ms]
+(pass) T-08 命令树与 alias > projects 旧顶层 alias 仍可用 [315.38ms]
+(pass) T-08 命令树与 alias > ping 旧顶层 alias 帮助指向 editor ping [287.21ms]
+(pass) T-08 命令树与 alias > gda tool categories --offline 无缓存报传输错误 [276.73ms]
+(pass) T-08 命令树与 alias > gda shell 缺少 --protocol ndjson 报用法错误 [267.32ms]
+(pass) T-08 命令树与 alias > gda doctor --ci 输出稳定字段 [285.34ms]
+
+cli\tests\list.test.ts:
+(pass) list 合并插件索引 > 合并 CLI registry 与插件索引并标注 source/live [1133.57ms]
+(pass) list 合并插件索引 > pid 或 port 与 CLI 条目重复时保留 CLI 条目 [886.23ms]
+(pass) list 合并插件索引 > 按 startedAt 降序排列在 CLI 条目之后 [1303.29ms]
+(pass) list 合并插件索引 > 进程已死的插件条目保留但 live=false [855.77ms]
+(pass) list 合并插件索引 > 插件索引损坏时跳过且不影响 CLI 条目 [446.42ms]
+(pass) list 合并插件索引 > 缺端口或进程号的插件条目保留且 port=null 可见 [16.21ms]
+(pass) list 合并插件索引 > --stale 仅保留非存活条目 [1551.05ms]
+(pass) list 合并插件索引 > --projects 按工程聚合 [1369.48ms]
+(pass) list 合并插件索引 > 空索引提示可加 --probe 探测端口 [10.36ms]
+(pass) list --probe 端口探测 > 命中监听端口时输出 source=probe 条目 [16.69ms]
+(pass) list --probe 端口探测 > 端口无人监听时省略条目且不报错 [12.50ms]
+(pass) list --probe 端口探测 > 非法 --probe 值报用法错误 [3.75ms]
+(pass) list --probe 端口探测 > parseProbePort 接受 1-65535 的整数 [2.75ms]
+(pass) list 兼容性 > 仅 CLI registry 时旧字段与值不变 [425.49ms]
+(pass) list 兼容性 > 空注册表输出空数组且退出码 0 [6.40ms]
+(pass) list 兼容性 > parseArgv 识别 list 的 --probe-port 端口值 [2.04ms]
+
+cli\tests\monitor.test.ts:
+(pass) parseMonitorText reads session, frames and custom changes [0.61ms]
+(pass) analyzeMonitorFile computes frame and series statistics [5.68ms]
+
+cli\tests\preflight.test.ts:
+(pass) detectActiveInstance > 无任何登记时检测不到活跃实例 [12.88ms]
+(pass) detectActiveInstance > CLI 注册表有存活实例时命中并带出端口与进程号 [438.31ms]
+(pass) detectActiveInstance > CLI 注册表条目进程已死时忽略 [216.72ms]
+(pass) detectActiveInstance > 插件实例索引的存活且端口可达记录被命中 [228.61ms]
+(pass) detectActiveInstance > 插件实例索引记录端口不可达时忽略 [220.52ms]
+(pass) detectActiveInstance > 插件实例索引记录进程已死时忽略 [212.58ms]
+(pass) detectActiveInstance > 其它工程的插件实例索引记录不被计入 [18.19ms]
+(pass) multiInstanceAllowed > 环境变量名与开启值集合锚点 [3.23ms]
+(pass) multiInstanceAllowed > 开启值表按 ASCII 裁剪与小写归一后生效 [3.71ms]
+(pass) multiInstanceAllowed > 未知值一律 fail-closed [3.69ms]
+
+cli\tests\probe.test.ts:
+(pass) endpointAlive > 监听端口判活为 true 并写入缓存 [2.43ms]
+(pass) endpointAlive > 无人监听判活为 false [1.49ms]
+(pass) endpointAlive > 缓存命中不再重新探测 [0.17ms]
+(pass) endpointAlive > 未探测端口返回 null [0.02ms]
+
+cli\tests\process.test.ts:
+(pass) resolveGodotBin > ignores GODOT_PATH which is reserved for the L2 runner [0.52ms]
+(pass) resolveGodotBin > explicit --godot wins without touching the environment [0.19ms]
+(pass) resolveGodotBin > falls back to PATH lookup [3.73ms]
+(pass) isAlive > 存活进程为 true、已退出进程为 false（与 tasklist 本地化文案无关） [725.19ms]
+(pass) terminateProcess > 已退出进程返回 already-exited 且不误杀 [584.28ms]
+(pass) terminateProcess > 存活进程被终止且确认消失 [870.57ms]
+(pass) terminationNote > 三种结局都带 pid，失败结局带可执行补救指令 [0.20ms]
+(pass) spawnEditor > 引擎不可执行时报可诊断错误而非静默失败 [5.03ms]
+
+cli\tests\projects.test.ts:
+(pass) projects > 聚合工程名、hash、实例数与存活状态 [220.53ms]
+(pass) projects > 无工程目录时输出空数组并给出提示 [4.32ms]
+
+cli\tests\readback.test.ts:
+(pass) T-09 写后读回 > scene.property 写入后 scene.tree 读到相同值且调用顺序为先写后读 [417.64ms]
+(pass) T-09 写后读回 > resource.set 写入后 resource.get 读回写入值 [432.55ms]
+[gda] confirm resource.rename: tool=resource_file target=instance:readback-native risk=high args={"path":"res://a.tres","new_path":"res://b.tres","action":"rename"}
+(pass) T-09 写后读回 > 高危资源事务经 --confirm 执行后可经 references 读回且不绕过确认 [655.18ms]
+
+cli\tests\registry.test.ts:
+(pass) stateDir > 返回 GODOT_AUTOPILOT_CLI_HOME 环境变量 [1.77ms]
+(pass) loadRegistry 三态 > 文件不存在返回空数据 [7.88ms]
+(pass) loadRegistry 三态 > 损坏 JSON 抛 CliError(Transport) [9.12ms]
+(pass) loadRegistry 三态 > 正常数据经 saveRegistry 往返 [734.38ms]
+(pass) 死 pid 清理 > 加载时剔除死 pid 条目并原子回写 [224.61ms]
+(pass) withLock 并发竞速 > 跨进程后进入者等待前者释放且都成功 [925.04ms]
+(pass) 孤儿 tmp 清理 > loadRegistry 删除死 pid 的孤儿 tmp 文件并保留当前进程 pid 的 tmp [445.22ms]
+(pass) readRawEntries 绕锁修复 > 子进程持锁期间 readRawEntries 等待锁释放后才返回 [674.31ms]
+(pass) findById > 命中与未命中 [1319.02ms]
+(pass) findLiveByProject > 归一化路径比较并复核存活 [1671.95ms]
+(pass) 锁偷取 > 死 pid 且 mtime 过旧的锁文件被等待超时后偷取成功 [2223.06ms]
+(pass) 锁偷取 > 存活 pid 的新鲜锁等待超时后抛 registry lock busy [2054.29ms]
+
+cli\tests\registry_atomic_test.ts:
+(pass) withRegistryLock 原子读改写 > 连续的读改写在单锁内完成且不丢记录 [228.95ms]
+(pass) withRegistryLock 原子读改写 > mutate 的返回值被透传 [8.72ms]
+
+cli\tests\restart.test.ts:
+(skip) restart > 重启成功：停止旧实例并按原端口、原 headless、原 godot 重新启动
+(skip) restart > 停止超时：--wait 的秒数同时约束停止阶段，超时后不启动新实例并保留旧登记
+(skip) restart > 启动失败：回滚新进程并提示原实例已停止
+(skip) restart > --force 强杀忽略优雅信号的旧实例后重启
+
+cli\tests\restart_port_note.test.ts:
+(pass) restart 端口语义 > 端口变化时回包说明新端口由插件决定 [0.10ms]
+(pass) restart 端口语义 > 端口相同时无需说明 [0.03ms]
+
+cli\tests\root_dir.test.ts:
+(pass) gdaHome > 环境变量覆写生效 [2.05ms]
+(pass) gdaHome > 覆写为相对路径时解析为绝对路径 [2.07ms]
+(pass) gdaHome > 未设覆写时回退到家目录下的 .godot-autopilot [1.84ms]
+(pass) gdaHome > 覆写为空白字符串时按未设处理 [1.91ms]
+(pass) stateDir > 默认落在集中根的 cli 子目录 [2.15ms]
+(pass) 注册表 > 写入条目后能从集中根下读出且含扩展字段 [215.74ms]
+(pass) 注册表 > 读取缺扩展字段的旧结构条目不抛异常且取默认值 [214.58ms]
+
+cli\tests\search_queries.test.ts:
+(pass) search queries baseline > contains fifty unique well-formed queries [0.22ms]
+
+cli\tests\security-policy.test.ts:
+(pass) archive entry validation > accepts relative entries [0.09ms]
+(pass) archive entry validation > rejects traversal, absolute and drive paths [0.08ms]
+(pass) task and skill names > task ids are whitelisted and hashed when unsafe [0.17ms]
+(pass) task and skill names > skill names reject dot segments [0.04ms]
+(pass) path containment > recognises nested paths and rejects sibling prefixes [0.71ms]
+(pass) path containment > normalises slash style and trailing separators [0.05ms]
+(pass) process identity > rejects pid reuse by start time [0.10ms]
+(pass) update target restriction > only the running executable is a valid target [0.11ms]
+
+cli\tests\shell-ndjson.test.ts:
+(pass) gda shell --protocol ndjson > argv 请求经 argv 路径回显 id 与 argv，子进程退出码如实回传 [43.31ms]
+(pass) gda shell --protocol ndjson > 独立 shell 操作符 argv 元素与空 argv 被拒绝 [0.66ms]
+(pass) gda shell --protocol ndjson > 缺 --confirm 抛确认错误且不启动子进程 [0.25ms]
+(pass) gda shell --protocol ndjson > 超时 kill 子进程并产生结构化 timeout error [64.42ms]
+(pass) gda shell --protocol ndjson > 超长 argv 被 usage 错误拒绝 [0.41ms]
+(pass) gda shell --protocol ndjson > envelope 请求按 id 转发 [0.17ms]
+(pass) gda shell --protocol ndjson > shutdown 请求终止子进程并确认 id [6.94ms]
+(pass) gda shell --protocol ndjson > 未知请求类型产生 error frame [0.19ms]
+(pass) gda shell --protocol ndjson > 非 ndjson protocol 报用法错误 [0.88ms]
+(pass) gda shell --protocol ndjson > 非法 --timeout 报用法错误 [0.40ms]
+
+cli\tests\skills-sync.test.ts:
+(pass) skill asset manifest > schema、计数与 digest 由生成脚本写入且可复算 [3.69ms]
+(pass) gda skills sync > --check 预演只读：列出将删除/覆盖/保留项且不写盘 [32.92ms]
+(pass) gda skills sync > --dry-run 子动作同样不写盘 [23.22ms]
+(pass) gda skills sync > --force 删除旧 reference、覆盖受管文件并保留自建目录 [184.55ms]
+{"schema_version":1,"ok":true,"command":"","data":{"ok":true,"artifact":"skills","action":"sync","dry_run":false,"force":true,"version":"0.3.7-dev","content_digest":"76ad298e436db708d29efdf06ad69e309bd5870d8c2e1407bc233758020c98e2","target":"C:\\Users\\jesspig\\Documents\\Projects\\VibeCoding\\Godot-Autopilot\\.worktrees\\wt-fix-t15\\build\\cli-test-tmp\\gda-skills-sync-5rzo3I\\damaged","managed_books":["godot-autopilot"],"old_version":null,"would_delete":[],"would_overwrite":[],"would_remove_retired":[],"preserved":[],"written":["godot-autopilot/references/cli.md","godot-autopilot/references/content.md","godot-autopilot/references/csharp.md","godot-autopilot/references/debugging.md","godot-autopilot/references/offline.md","godot-autopilot/references/recipes/asset-pipeline.md","godot-autopilot/references/recipes/bootstrap.md","godot-autopilot/references/recipes/error-recovery.md","godot-autopilot/references/recipes/long-task.md","godot-autopilot/references/recipes/playtest-debug.md","godot-autopilot/references/recipes/safe-refactor.md","godot-autopilot/references/recipes/scene-script.md","godot-autopilot/references/recipes/skills-sync.md","godot-autopilot/references/resources.md","godot-autopilot/references/runtime.md","godot-autopilot/references/safety.md","godot-autopilot/references/scene.md","godot-autopilot/references/scripting.md","godot-autopilot/references/servers.md","godot-autopilot/references/setup.md","godot-autopilot/references/testing.md","godot-autopilot/references/tools.md","godot-autopilot/references/workflows.md","godot-autopilot/SKILL.md",".gda-skills-manifest.json"],"deleted":[],"retired_removed":[],"rolled_back":false,"verification":{"ok":true,"reason":"not_installed","version":null}},"error":null,"meta":{"request_id":"","instance_id":"","project":"","duration_ms":0},"warnings":[]}
+{"schema_version":1,"ok":true,"command":"","data":{"ok":true,"artifact":"skills","action":"sync","dry_run":false,"force":true,"version":"0.3.7-dev","content_digest":"76ad298e436db708d29efdf06ad69e309bd5870d8c2e1407bc233758020c98e2","target":"C:\\Users\\jesspig\\Documents\\Projects\\VibeCoding\\Godot-Autopilot\\.worktrees\\wt-fix-t15\\build\\cli-test-tmp\\gda-skills-sync-5rzo3I\\damaged","managed_books":["godot-autopilot"],"old_version":"0.3.7-dev","would_delete":[],"would_overwrite":["godot-autopilot/SKILL.md"],"would_remove_retired":[],"preserved":[],"written":["godot-autopilot/references/cli.md","godot-autopilot/references/content.md","godot-autopilot/references/csharp.md","godot-autopilot/references/debugging.md","godot-autopilot/references/offline.md","godot-autopilot/references/recipes/asset-pipeline.md","godot-autopilot/references/recipes/bootstrap.md","godot-autopilot/references/recipes/error-recovery.md","godot-autopilot/references/recipes/long-task.md","godot-autopilot/references/recipes/playtest-debug.md","godot-autopilot/references/recipes/safe-refactor.md","godot-autopilot/references/recipes/scene-script.md","godot-autopilot/references/recipes/skills-sync.md","godot-autopilot/references/resources.md","godot-autopilot/references/runtime.md","godot-autopilot/references/safety.md","godot-autopilot/references/scene.md","godot-autopilot/references/scripting.md","godot-autopilot/references/servers.md","godot-autopilot/references/setup.md","godot-autopilot/references/testing.md","godot-autopilot/references/tools.md","godot-autopilot/references/workflows.md","godot-autopilot/SKILL.md",".gda-skills-manifest.json"],"deleted":[],"retired_removed":[],"rolled_back":false,"verification":{"ok":false,"reason":"installed skills content digest mismatch","version":"0.3.7-dev"}},"error":null,"meta":{"request_id":"","instance_id":"","project":"","duration_ms":0},"warnings":[]}
+(pass) gda skills sync > 内容 digest 损坏时拒绝并要求 --force 修复 [377.50ms]
+(pass) gda skills sync > 旧 manifest 越界声明时拒绝且保留旧文件 [25.29ms]
+(pass) gda skills sync > 写盘中途失败回滚到旧安装并清理临时文件 [52.22ms]
+(pass) install skills upgrade > 旧版升级清零过期 reference、写入 recipe 并保留自建目录 [230.67ms]
+(pass) install skills upgrade > offline 安装使用内置技能且报告真实 asset 版本 [230.59ms]
+{"schema_version":1,"ok":true,"command":"","data":{"ok":true,"artifact":"skills","action":"sync","dry_run":false,"force":true,"version":"0.3.7-dev","content_digest":"76ad298e436db708d29efdf06ad69e309bd5870d8c2e1407bc233758020c98e2","target":"C:\\Users\\jesspig\\Documents\\Projects\\VibeCoding\\Godot-Autopilot\\.worktrees\\wt-fix-t15\\build\\cli-test-tmp\\gda-skills-sync-BE4hOv\\status","managed_books":["godot-autopilot"],"old_version":null,"would_delete":[],"would_overwrite":[],"would_remove_retired":[],"preserved":[],"written":["godot-autopilot/references/cli.md","godot-autopilot/references/content.md","godot-autopilot/references/csharp.md","godot-autopilot/references/debugging.md","godot-autopilot/references/offline.md","godot-autopilot/references/recipes/asset-pipeline.md","godot-autopilot/references/recipes/bootstrap.md","godot-autopilot/references/recipes/error-recovery.md","godot-autopilot/references/recipes/long-task.md","godot-autopilot/references/recipes/playtest-debug.md","godot-autopilot/references/recipes/safe-refactor.md","godot-autopilot/references/recipes/scene-script.md","godot-autopilot/references/recipes/skills-sync.md","godot-autopilot/references/resources.md","godot-autopilot/references/runtime.md","godot-autopilot/references/safety.md","godot-autopilot/references/scene.md","godot-autopilot/references/scripting.md","godot-autopilot/references/servers.md","godot-autopilot/references/setup.md","godot-autopilot/references/testing.md","godot-autopilot/references/tools.md","godot-autopilot/references/workflows.md","godot-autopilot/SKILL.md",".gda-skills-manifest.json"],"deleted":[],"retired_removed":[],"rolled_back":false,"verification":{"ok":true,"reason":"not_installed","version":null}},"error":null,"meta":{"request_id":"","instance_id":"","project":"","duration_ms":0},"warnings":[]}
+(pass) update skills status > 回报真实 asset version、digest 与已安装版本 [226.08ms]
+(pass) update skills status > 缓存版本与 asset 版本匹配状态可核查 [36.10ms]
+
+cli\tests\skills.test.ts:
+(pass) retired skills > 内置退役清单为 9 个领域册且不含入口 [0.13ms]
+(pass) retired skills > 旧 asset 缺少 retired 或含非法名时安全归一 [0.12ms]
+(pass) skills > list 离线列出 1 张入口技能卡并带路径与文件数 [5.52ms]
+(pass) skills > show 输出 SKILL.md 正文 [11.70ms]
+(pass) skills > show --file 读取 references 文件 [12.66ms]
+(pass) skills > 未知册名报用法错误 [1.02ms]
+(pass) skills > --file 逃出技能目录被拒 [0.48ms]
+(pass) skills > 缺子命令报用法错误 [0.16ms]
+
+cli\tests\skills_contract.test.ts:
+(pass) skills contract > skill book satisfies the CLI contract [239.16ms]
+
+cli\tests\source.test.ts:
+(pass) asset source > Release tag 无 v 前缀时回退并校验 [19.06ms]
+(pass) asset source > Release tag 带 v 前缀时直接命中 [18.88ms]
+(pass) asset source > 校验和不一致时拒绝 [17.80ms]
+
+cli\tests\status.test.ts:
+(pass) editor status 原生状态 > 输出 instance/project/version/ipc_kind/ready/tool_count/capabilities，无传输专属字段 [289.53ms]
+(pass) editor status 原生状态 > editor status 子命令经 run 分发且无实例时返回结构化错误 [10.31ms]
+(pass) editor status 原生状态 > editor ping 走原生 hello，不发送 initialize 握手帧 [240.21ms]
+(pass) editor status 原生状态 > 未知 editor 子命令报用法错误 [1.77ms]
+
+cli\tests\stop_diagnosis.test.ts:
+(pass) 任务存储中毒签名判定 > 命中：日志含 SDK 持久化失败签名 [3.95ms]
+(pass) 任务存储中毒签名判定 > 命中：CreateTask 抛出的持久化失败文本 [1.66ms]
+(pass) 任务存储中毒签名判定 > 未命中：无关日志与空文本 [1.67ms]
+(pass) graceful 失败提示增补 > 未命中时 stop 提示与基线一致 [1.84ms]
+(pass) graceful 失败提示增补 > 命中时 stop 提示含中毒诊断与 force 丢编辑风险 [1.65ms]
+(pass) graceful 失败提示增补 > 未命中时 restart 建议与基线一致 [1.68ms]
+(pass) graceful 失败提示增补 > 命中时 restart 建议含中毒诊断与 force 丢编辑风险 [1.75ms]
+(pass) graceful 失败提示增补 > force 语义不变：无论是否命中都保留 force 失败提示 [3.07ms]
+(pass) 中毒证据采集（集中根插件日志） > 命中：项目日志含签名时判定中毒 [23.99ms]
+(pass) 中毒证据采集（集中根插件日志） > 未命中：项目日志无签名时不诊断 [31.17ms]
+(pass) 中毒证据采集（集中根插件日志） > 未命中：无集中根项目目录时不伪造诊断 [2.39ms]
+(pass) 中毒证据采集（集中根插件日志） > 未命中：项目路径不匹配时不串读其他项目日志 [22.07ms]
+
+cli\tests\stop_method.test.ts:
+(pass) 停止方法选择 > 显式强制时强制 [0.04ms]
+(pass) 停止方法选择 > 无窗口实例强制，因为没有窗口可响应优雅关闭请求 [0.03ms]
+(pass) 停止方法选择 > 有窗口且未强制时优雅关闭 [0.02ms]
+(pass) 停止身份证据门禁 > 同源登记与观测时间一致时允许停止 [0.05ms]
+(pass) 停止身份证据门禁 > 登记时间陈旧或不可解析时拒绝，端点存活或 force-any 才放行 [0.06ms]
+(pass) 停止身份证据门禁 > 仅读到创建时间不构成证据 [0.03ms]
+(pass) 进程创建时间读取 > Windows 时间字符串解析为有限毫秒值 [2.78ms]
+(pass) 进程创建时间读取 > 非数字或非安全整数 pid 不进入探测命令 [0.15ms]
+
+cli\tests\target.test.ts:
+(pass) resolveTarget > --id 命中返回实例端口 [220.95ms]
+(pass) resolveTarget > --id 未命中按传输失败报错并附 list 提示 [3.48ms]
+(pass) resolveTarget > --id 指向已死进程按传输失败报错 [208.97ms]
+(pass) resolveTarget > --port 合法值直连 [3.38ms]
+(pass) resolveTarget > --port 非法值报用法错误 [4.09ms]
+(pass) resolveTarget > 显式 flag 互斥报用法错误 [3.72ms]
+(pass) resolveTarget > --project 登记命中优先返回实例端口 [10.68ms]
+(pass) resolveTarget > --project 未命中不再走 trace [20.35ms]
+(pass) resolveTarget > --project 未命中不再走 config [17.22ms]
+(pass) resolveTarget > --project 未命中且 trace/config 均缺失时报错而非 9527 [12.75ms]
+(pass) resolveTarget > --project 从子目录向上找到 project.godot 但仍需实例 [26.53ms]
+(pass) resolveTarget > 环境变量端口优先于 cwd 登记与默认 [4.29ms]
+(pass) resolveTarget > 环境变量不合法时静默回退 [7.05ms]
+(pass) resolveTarget > 无显式 flag 时 cwd 登记命中 [6.91ms]
+(pass) resolveTarget > 无显式 flag 且全部缺失时报错而非 9527 [5.01ms]
+(pass) resolveNativeTarget > 显式 selector 优先级 --id > --socket > --port > --project [6.93ms]
+(pass) resolveNativeTarget > --socket 返回 socket 链并附带 IPC endpoint [222.13ms]
+(pass) resolveNativeTarget > --port 返回 port 链并保留原生 endpoint [225.68ms]
+(pass) resolveNativeTarget > --project 多实例产生 candidates 歧义错误 [450.49ms]
+(pass) resolveNativeTarget > --id 指向陈旧实例时拒绝固定 [201.40ms]
+(pass) resolveNativeTarget > --id 命中活实例时固定实例 id [211.59ms]
+
+cli\tests\test-report-junit.test.ts:
+(pass) T-10 JUnit 报告输出 > summary/cases 字段命名归一且统计与用例一致 [4.42ms]
+(pass) T-10 JUnit 报告输出 > JUnit XML 使用 testsuite/testcase/failure/skipped 并转义特殊字符 [1.85ms]
+(pass) T-10 JUnit 报告输出 > test.run 将 JUnit 写入指定路径并在 envelope 中返回 junit_path 与 coverage [263.24ms]
+(pass) T-10 JUnit 报告输出 > test scenario 未确认不发送工具调用 [229.17ms]
+
+cli\tests\tool-coverage.test.ts:
+(pass) T-09 工具覆盖 > canonical 工具目录可用 [1.87ms]
+(pass) T-09 工具覆盖 > scene/script/resource/game 的 spec.tools 全部指向 canonical 工具 [1.79ms]
+(pass) T-09 工具覆盖 > 每个 canonical 工具有专用命令或通用 tool call 通路 [3.08ms]
+(pass) T-09 工具覆盖 > 未提升工具经原生 call.start 仍可通用调用 [218.19ms]
+(pass) T-09 工具覆盖 > T-09 二级动作数量达到任务要求 [2.27ms]
+
+cli\tests\tools.test.ts:
+(pass) tool 子命令与离线 catalog > 离线 list 输出 source=offline 与 hash，过滤 category/tags [10.92ms]
+(pass) tool 子命令与离线 catalog > 离线 search/describe/categories 共用同一 catalog [12.75ms]
+(pass) tool 子命令与离线 catalog > catalog hash 被篡改时拒绝离线读取 [15.27ms]
+(pass) tool 子命令与离线 catalog > live catalog.list 不发送 initialize 握手帧并写入离线缓存 [233.52ms]
+(pass) tool 子命令与离线 catalog > 未知 tool 子命令报用法错误 [4.85ms]
+(pass) tools list (live) > list 请求全量并过滤 5 个协议工具 [7.83ms]
+(pass) tools list (live) > list 传 category 与 tags [6.58ms]
+(pass) tools list (live) > tools search/describe 已删除 [2.46ms]
+(pass) tools list (live) > 无 live 实例时报 live 错误而非离线 catalog [5.16ms]
+
+cli\tests\tty_mrtr.test.ts:
+(skip) live CLI MRTR over a pty > accepting the prompt retries with inputResponses
+(skip) live CLI MRTR over a pty > declining the prompt skips the call
+
+cli\tests\update.test.ts:
+(pass) cliUpdateBinaryName appends .exe on Windows [0.09ms]
+(pass) cliUpdateBinaryName keeps the extensionless name on POSIX [0.04ms]
+
+cli\tests\command-manifest\surface.test.ts:
+(pass) CLI command manifest > top-level registry matches the current surface snapshot [0.06ms]
+(pass) CLI command manifest > help text exposes the same top-level commands as the registry [0.34ms]
+(pass) CLI command manifest > every manifest entry has a runnable handler [0.07ms]
+
+cli\tests\skills-contract\tree.test.ts:
+(pass) Skills tree contract > English tree matches the current snapshot [0.14ms]
+(pass) Skills tree contract > embedded skill asset mirrors the tree [1.19ms]
+
+22 tests skipped:
+(skip) start > headless 启动写入登记并探测就绪
+(skip) start > ping 直达探测 1s 内就绪
+(skip) start > 同工程已有活跃实例时拒绝启动并给出端口、进程号与可操作提示
+(skip) start > 未知多实例取值拒绝第二实例
+(skip) start > 带空白大写 TRUE 允许第二实例
+(skip) start > 无活跃实例时正常启动且不给出冲突提示
+(skip) start > 显式指定端口时按用户意图启动并给出冲突提示
+(skip) start > 显式指定端口与既有实例同端口时提示端口已被占用
+(skip) start > 默认执行 import 预步，--no-import 跳过
+(skip) start > --play 就绪后调用 play_editor_current_scene
+(skip) start > 端口被占用时自动跳过选择下一个
+(skip) start > 显式 --port 直接使用
+(skip) start > 非 headless 不注入无头环境
+(skip) start > 就绪超时返回 exit 2、终止编辑器、清 pending 日志且不登记
+(skip) start > 编辑器进程立即退出时不登记、清 pending 日志且不留残留
+(skip) start > 就绪探测失败时终止进程、清理 pending 日志且不登记
+(skip) restart > 重启成功：停止旧实例并按原端口、原 headless、原 godot 重新启动
+(skip) restart > 停止超时：--wait 的秒数同时约束停止阶段，超时后不启动新实例并保留旧登记
+(skip) restart > 启动失败：回滚新进程并提示原实例已停止
+(skip) restart > --force 强杀忽略优雅信号的旧实例后重启
+(skip) live CLI MRTR over a pty > accepting the prompt retries with inputResponses
+(skip) live CLI MRTR over a pty > declining the prompt skips the call
+
+ 569 pass
+ 22 skip
+ 0 fail
+ 6893 expect() calls
+Ran 591 tests across 71 files. [97.67s]

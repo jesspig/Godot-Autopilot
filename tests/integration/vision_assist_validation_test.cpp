@@ -34,7 +34,7 @@ TEST_F(VisionAssistSuite, EditorAnnotateNodesNotArray) {
   godot_autopilot::util::JsonValue result = call("capture_editor_viewport", args);
   assert_exact_error(
       result,
-      "invalid parameter: annotate_nodes must be an array of node path strings");
+      "invalid parameter: annotate_nodes must be an array");
 }
 
 TEST_F(VisionAssistSuite, EditorAnnotateNodesEmpty) {
@@ -143,7 +143,7 @@ TEST_F(VisionAssistSuite, ReviewUnknownParameter) {
   args["bogus_param"] = godot_autopilot::util::JsonValue(1);
   godot_autopilot::util::JsonValue result = call("review_scene_visually", args);
   assert_exact_error(result,
-                     "unknown parameter for review_scene_visually: bogus_param");
+                     "unknown parameter: bogus_param");
 }
 
 TEST_F(VisionAssistSuite, ReviewBothTargetsSkipped) {
@@ -218,7 +218,7 @@ TEST_F(VisionAssistSuite, ReviewIncludeEditorNotBool) {
   godot_autopilot::util::JsonValue args = make_args();
   args["include_editor"] = godot_autopilot::util::JsonValue("yes");
   godot_autopilot::util::JsonValue result = call("review_scene_visually", args);
-  assert_exact_error(result, "include_editor must be a boolean");
+  assert_exact_error(result, "invalid parameter: include_editor must be a boolean");
 }
 
 } // namespace

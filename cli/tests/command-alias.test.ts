@@ -14,7 +14,6 @@ const LEGACY_TOP_LEVEL = [
   "search",
   "describe",
   "call",
-  "batch",
   "list",
   "start",
   "stop",
@@ -47,8 +46,8 @@ describe("旧顶层命令 alias", () => {
   });
 
   test("二级 alias 优先于一级 alias", () => {
-    expect(resolveCommand(["install", "plugin"])!.path).toBe("plugin.install");
-    expect(resolveCommand(["install"])!.path).toBe("setup.install");
+    expect(resolveCommand(["install", "plugin"])!.path).toBe("install.plugin");
+    expect(resolveCommand(["install"])!.path).toBe("install.skills");
   });
 
   test("alias 帮助指向对应新子命令", () => {

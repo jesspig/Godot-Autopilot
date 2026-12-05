@@ -1,4 +1,5 @@
 #include "tools/domains/editor/editor_ops.hpp"
+#include "tools/base/job_wait.hpp"
 #include "tools/domains/editor/csharp_build_result.hpp"
 #include "tools/domains/os/os_ops.hpp"
 #include "runtime/gda_protocol.hpp"
@@ -189,13 +190,13 @@ godot_autopilot::util::JsonValue probe_editor_assembly(const std::string &probe_
 
 namespace {
 const char *kBuildCsharpNote =
-    "本工具仅等效触发 C# 项目编译，不等同于在编辑器中点击 Build 后的程序集热重载。"
-    "GDExtension(C++) 无公共 API 触发编辑器内的 C# 程序集重载——该能力位于引擎 "
-    "modules/mono 内部，非 GDExtension 可调用。适合 CI / 命令行式编译验证；若需编辑器内"
-    "类或签名变更后校验渲染，仍须用户在编辑器中点 Build 或重启编辑器。构建完成后返回 "
-    "next_action 与 restart_required（success=true 即为 true，与游戏是否在运行无关）；"
-    "传入 probe_script 会 load 该 .cs 并报告 editor_assembly_probe 的 can_instantiate，"
-    "用于判断编辑器已加载程序集是否已更新。";
+    "This tool only triggers C# project compilation; it does not perform the assembly hot reload that clicking Build in the editor performs."
+    "GDExtension (C++) has no public API to trigger C# assembly reload inside the editor; that capability lives inside engine "
+    "modules/mono and is not callable from GDExtension. Use this tool for CI or command-line build verification; to validate rendering after changing editor-side "
+    "classes or signatures, the user must still click Build in the editor or restart it. After a build the result returns "
+    "next_action and restart_required (true when success=true, regardless of whether a game is running); "
+    "passing probe_script loads that .cs file and reports editor_assembly_probe.can_instantiate "
+    "to determine whether the editor has loaded an updated assembly.";
 } // namespace
 
 godot_autopilot::util::JsonValue handle_build_csharp_assembly(const godot_autopilot::util::JsonValue &args) {
@@ -273,7 +274,7 @@ godot_autopilot::util::JsonValue handle_build_csharp_assembly(const godot_autopi
   std::string project_path =
       util::to_std(settings->globalize_path(godot::String(project_file.c_str())));
   if (project_path.empty())
-    return util::error_json("无法把工程文件路径换算为系统绝对路径: " +
+    return util::error_json("failed to convert the project file path to a system absolute path: " +
                             project_file);
   std::string command = "dotnet build --nologo " + project_file;
   if (!wait) {
@@ -310,8 +311,8 @@ godot_autopilot::util::JsonValue handle_build_csharp_assembly(const godot_autopi
     r["result"] = std::move(inner);
     if (pid <= 0) {
       r["error"] = godot_autopilot::util::JsonValue(
-          "启动 dotnet 失败（SDK 缺失或不在 PATH？），请确认已安装 .NET SDK 且 "
-          "dotnet 命令可用");
+          "failed to start dotnet (SDK missing or not on PATH?); make sure the .NET SDK is installed and "
+          "dotnet is available on PATH");
     }
     LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                               "build_csharp_assembly completed");
@@ -344,8 +345,10 @@ godot_autopilot::util::JsonValue handle_build_csharp_assembly(const godot_autopi
   wait_meta["game_running"] = JV(game_running);
   wait_meta["probe"] = std::move(probe);
   wait_meta["has_probe"] = JV(!probe_script.empty());
-  godot_autopilot::util::JsonValue marker(JV::object_tag);
-  marker["__gda_wait"] = std::move(wait_meta);
+  const std::string task_id =
+      job_wait::start("csharp_build", 0, timeout_ms, wait_meta.Dump());
+  godot_autopilot::util::JsonValue marker =
+      job_wait::mark(task_id, 0, timeout_ms);
   return marker;
 }
 
@@ -431,10 +434,10 @@ godot_autopilot::util::JsonValue wait_csharp_build(const godot_autopilot::util::
   inner["output_empty"] = JV(all_output.empty());
   if (all_output.empty()) {
     inner["output_hint"] = JV(
-        "dotnet 未产生任何可捕获输出：exit_code=" +
+        "dotnet produced no capturable output: exit_code=" +
         std::to_string(exit_code) +
-        "（-1 表示进程未能启动，常见于 dotnet 不在 PATH；0 且无输出说明构建"
-        "未产生日志）");
+        " (-1 means the process failed to start, commonly because dotnet is not on PATH; 0 with no output means the build"
+        "produced no log)");
   }
   if (digest.truncated) inner["output_truncated"] = JV(true);
   if (errors.truncated) inner["errors_truncated"] = JV(true);
@@ -472,7 +475,7 @@ godot_autopilot::util::JsonValue handle_dotnet_environment(const godot_autopilot
   int32_t exit_code =
       os->execute(godot::String("dotnet"), version_args, output, true);
   if (exit_code != 0)
-    return util::error_json("启动 dotnet 失败（SDK 缺失或不在 PATH？），请确认已安装 .NET SDK 且 dotnet 命令可用");
+    return util::error_json("failed to start dotnet (SDK missing or not on PATH?); make sure the .NET SDK is installed and dotnet is available on PATH");
   std::string dotnet_version;
   {
     std::vector<std::string> version_lines = collect_execute_output_lines(output);
@@ -498,11 +501,11 @@ godot_autopilot::util::JsonValue handle_dotnet_environment(const godot_autopilot
   inner["mono_feature"] = godot_autopilot::util::JsonValue(probe.mono_feature);
   inner["dotnet_feature"] = godot_autopilot::util::JsonValue(probe.dotnet_feature);
   inner["hint"] = godot_autopilot::util::JsonValue(
-      "is_dotnet_editor 由 CSharpScript 类注册（Godot 4.x 的 .NET 模块装载时"
-      "注册该类）判定，并以 OS.has_feature(dotnet)（4.4+）或 OS.has_feature("
-      "mono)（4.4 之前）按引擎版本兜底；Godot 4.x 未注册 mono/dotnet 特性"
-      "标签，特性名探测在多数版本下恒为 false；assembly_loaded 同样源于 "
-      "CSharpScript 类存在性，反映 .NET 模块已装载而非项目程序集已加载");
+      "is_dotnet_editor is determined by CSharpScript class registration (the .NET module registers the class when loaded in Godot 4.x) "
+      "and falls back to OS.has_feature(dotnet) (4.4+) or OS.has_feature("
+      "mono) (before 4.4) by engine version. Godot 4.x does not register mono/dotnet feature "
+      "tags, so feature-name probes are false on most versions. assembly_loaded likewise derives from "
+      "the presence of the CSharpScript class, indicating that the .NET module is loaded rather than the project assembly being loaded");
   godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
   r["result"] = std::move(inner);
   LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,

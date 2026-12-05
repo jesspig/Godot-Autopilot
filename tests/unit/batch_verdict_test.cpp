@@ -5,6 +5,7 @@
 #include "util/json_value.hpp"
 
 using godot_autopilot::batch_detail::op_succeeded;
+using godot_autopilot::batch_detail::stamp_rollback_skipped;
 
 namespace {
 godot_autopilot::util::JsonValue make(const char *key, const char *val) {
@@ -34,4 +35,17 @@ TEST(BatchVerdictTest, RuntimeErrorFails) {
   godot_autopilot::util::JsonValue j(godot_autopilot::util::JsonValue::object_tag);
   j["runtime_error"] = godot_autopilot::util::JsonValue(true);
   EXPECT_FALSE(op_succeeded(j));
+}
+
+TEST(BatchVerdictTest, SnapshotFailureReportsNoRollbackAndReason) {
+  godot_autopilot::util::JsonValue j(godot_autopilot::util::JsonValue::object_tag);
+  stamp_rollback_skipped(j, "undo snapshot failed");
+
+  const godot_autopilot::util::JsonValue *rolled = j.Find("rolled_back");
+  ASSERT_NE(rolled, nullptr);
+  EXPECT_EQ(rolled->GetInt(), 0);
+  const godot_autopilot::util::JsonValue *reason =
+      j.Find("rollback_skipped_reason");
+  ASSERT_NE(reason, nullptr);
+  EXPECT_EQ(reason->GetString(), "undo snapshot failed");
 }

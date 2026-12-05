@@ -1,3 +1,4 @@
+import { writePluginInstances } from "./support/plugin-instances";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import net from "node:net";
@@ -7,6 +8,7 @@ import path from "node:path";
 import type { GlobalOptions } from "../src/args";
 import { run as runEditor, editorPing, editorStatus } from "../src/commands/editor";
 import { CliError } from "../src/errors";
+import { encodeNativeFrame, nativeAuthResponse, registerNativeServer } from "./support/native-ipc";
 
 interface FakeNative {
   port: number;
@@ -28,6 +30,10 @@ async function serveNative(handler: (request: Record<string, unknown>) => unknow
         const text = buffer.subarray(4, 4 + size).toString("utf8");
         buffer = buffer.subarray(4 + size);
         const request = JSON.parse(text) as Record<string, unknown>;
+        if (request.kind === "auth") {
+          socket.write(encodeNativeFrame(nativeAuthResponse()));
+          continue;
+        }
         requests.push(request);
         const result = handler(request);
         const body = Buffer.from(JSON.stringify({
@@ -47,9 +53,11 @@ async function serveNative(handler: (request: Record<string, unknown>) => unknow
       }
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const boundPort = (server.address() as net.AddressInfo).port;
+  registerNativeServer(boundPort);
   return {
-    port: (server.address() as net.AddressInfo).port,
+    port: boundPort,
     requests,
     close: async () => {
       for (const socket of sockets) socket.destroy();
@@ -61,8 +69,7 @@ async function serveNative(handler: (request: Record<string, unknown>) => unknow
 function writePluginIndex(tmp: string, port: number, instanceId = "native-1"): void {
   const dir = path.join(tmp, ".godot-autopilot");
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
-    instances: [{
+  writePluginInstances(tmp, [{
       instance_id: instanceId,
       port,
       pid: process.pid,
@@ -72,9 +79,7 @@ function writePluginIndex(tmp: string, port: number, instanceId = "native-1"): v
       },
       started_at: Date.now(),
       version: "0.3.5",
-      port_source: "persisted",
-    }],
-  }));
+    }]);
 }
 
 function capture(): { stdout(): string; restore(): void } {
@@ -130,8 +135,8 @@ describe("editor status 原生状态", () => {
       return [{ name: "scene_open", category: "Scene" }];
     });
     try {
-      writePluginIndex(tmp, native.port);
-      const opts: GlobalOptions = { portText: String(native.port) };
+      writePluginIndex(tmp, native.port, `gda-test-native-${native.port}`);
+      const opts: GlobalOptions = { id: "gda-test-native-" + String(native.port) };
       const { code, stdout } = await captureRun(() => editorStatus(opts));
       expect(code).toBe(0);
       const body = JSON.parse(stdout);
@@ -144,7 +149,7 @@ describe("editor status 原生状态", () => {
       expect(body.data.ready).toBe(true);
       expect(body.data.tool_count).toBe(1);
       expect(body.data.capabilities.protocol_version).toBe(1);
-      for (const forbidden of ["http_url", "endpoint_url", "protocol_version", "server_info"]) {
+      for (const forbidden of ["http_url", "endpoint_url", "protocol_version", "server_info", "port_source"]) {
         expect(Object.keys(body.data)).not.toContain(forbidden);
       }
       for (const request of native.requests) {
@@ -174,8 +179,8 @@ describe("editor status 原生状态", () => {
       request.method === "hello" ? { instance_id: "native-1", capabilities: {} } : {},
     );
     try {
-      writePluginIndex(tmp, native.port);
-      const { code, stdout } = await captureRun(() => editorPing({ portText: String(native.port) }));
+      writePluginIndex(tmp, native.port, `gda-test-native-${native.port}`);
+      const { code, stdout } = await captureRun(() => editorPing({ id: "gda-test-native-" + String(native.port) }));
       expect(code).toBe(0);
       expect(JSON.parse(stdout).data.pong).toBe(true);
       expect(native.requests.map((request) => request.method)).toEqual(["hello"]);

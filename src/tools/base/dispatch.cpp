@@ -8,9 +8,10 @@
 #include "core/observability/trace_recorder.hpp"
 #include "core/export_guard.hpp"
 #include "tools/base/dispatch.hpp"
-#include "tools/domains/editor/editor_ops.hpp"
-#include "tools/domains/os/os_ops.hpp"
+#include "tools/base/domain_hooks.hpp"
+#include "tools/base/job_wait.hpp"
 #include "tools/base/register_all.hpp"
+#include "tools/base/tool_surface.hpp"
 #include "tools/base/runtime_ops.hpp"
 #include "tools/base/tool_invoke.hpp"
 #include "tools/base/tool_spec.hpp"
@@ -30,9 +31,7 @@ namespace dispatch {
 
 namespace {
 
-std::mutex g_handlers_mutex;
-HandlerMap g_handlers;
-HandlerMap g_meta_handlers;
+
 thread_local int g_depth = 0;
 
 constexpr std::size_t kErrorArgsPreviewBytes = 256;
@@ -93,7 +92,7 @@ void record_dispatch_exception(const std::string &name,
       truncate_utf8_prefix(sanitized.text, kTraceArgsTextBytes);
   monitor::tool_call(
       std::move(event), LogLevel::Error,
-      "call_tool " + name + " -> error internal",
+      "tool invoke " + name + " -> error internal",
       "trace=" + trace + " span=" + span + " depth=" +
           std::to_string(tools::invoke_depth()) +
           " queue=0ms args=" + args_text + " err=internal");
@@ -106,11 +105,11 @@ void log_alias_hit(const ToolAlias &alias) {
 }
 
 std::optional<ToolAlias> resolve_tool_alias(const std::string &name) {
-  auto registry = get_active_registry();
-  if (!registry) {
+  const SurfacePtr surface = acquire_tool_surface();
+  if (!surface || !surface->registry) {
     return std::nullopt;
   }
-  return registry->resolve_alias(name);
+  return surface->registry->resolve_alias(name);
 }
 
 godot_autopilot::util::JsonValue call_handler_impl(const std::string &name,
@@ -120,8 +119,9 @@ godot_autopilot::util::JsonValue call_handler_impl(const std::string &name,
   }
   godot_autopilot::util::JsonValue result(godot_autopilot::util::JsonValue::object_tag);
   std::optional<ToolAlias> alias;
-  if (auto registry = get_active_registry()) {
-    alias = registry->resolve_alias(name);
+  const SurfacePtr surface = acquire_tool_surface();
+  if (surface && surface->registry) {
+    alias = surface->registry->resolve_alias(name);
   }
   godot_autopilot::util::JsonValue alias_error;
   if (alias && alias->validate_args) {
@@ -132,15 +132,13 @@ godot_autopilot::util::JsonValue call_handler_impl(const std::string &name,
   const godot_autopilot::util::JsonValue call_args =
       alias && !has_alias_error ? apply_alias_args(*alias, args) : args;
   HandlerFn handler;
-  {
-    monitor::LockProbe probe("dispatch_handlers_lock", 5.0);
-    std::lock_guard<std::mutex> lock(g_handlers_mutex);
-    auto it = g_handlers.find(lookup_name);
-    if (it != g_handlers.end()) {
+  if (surface && surface->handlers && surface->meta_handlers) {
+    auto it = surface->handlers->find(lookup_name);
+    if (it != surface->handlers->end()) {
       handler = it->second;
     } else {
-      auto meta_it = g_meta_handlers.find(lookup_name);
-      if (meta_it != g_meta_handlers.end()) {
+      auto meta_it = surface->meta_handlers->find(lookup_name);
+      if (meta_it != surface->meta_handlers->end()) {
         handler = meta_it->second;
       }
     }
@@ -179,7 +177,7 @@ godot_autopilot::util::JsonValue call_handler_impl(const std::string &name,
   }
   const bool has_error = !spec_detail::verdict_of(result).ok;
   LogSystem::instance().log(LogLevel::Debug, LogCategory::Tools,
-      "call_tool: " + name + " -> " + (has_error ? "error" : "ok"));
+      "tool invoke: " + name + " -> " + (has_error ? "error" : "ok"));
   tools::take_queued_wait_ms();
   return result;
 }
@@ -333,20 +331,15 @@ ScopedDepthContext::ScopedDepthContext(const DepthContext &ctx)
 ScopedDepthContext::~ScopedDepthContext() { g_depth = saved_depth_; }
 
 bool has_deferred_marker(const godot_autopilot::util::JsonValue &result) {
-  if (!result.IsObject()) {
-    return false;
-  }
-  return result.Find("__gda_pending") != nullptr ||
-         result.Find("__gda_wait") != nullptr ||
-         result.Find("__gda_job") != nullptr;
+  return job_wait::is_deferred(result);
 }
 
 std::optional<std::string> resolve_alias_canonical(const std::string &name) {
-  auto registry = get_active_registry();
-  if (!registry) {
+  const SurfacePtr surface = acquire_tool_surface();
+  if (!surface || !surface->registry) {
     return std::nullopt;
   }
-  auto alias = registry->resolve_alias(name);
+  auto alias = surface->registry->resolve_alias(name);
   if (!alias) {
     return std::nullopt;
   }
@@ -415,9 +408,14 @@ godot_autopilot::util::JsonValue dispatch_timeout_result(const std::string &name
 }
 
 void replace_handlers(HandlerMap handlers, HandlerMap meta_handlers) {
-  std::lock_guard<std::mutex> lock(g_handlers_mutex);
-  g_handlers = std::move(handlers);
-  g_meta_handlers = std::move(meta_handlers);
+  SurfacePtr current = acquire_tool_surface();
+  auto next = std::make_shared<ToolSurface>();
+  if (current) {
+    *next = *current;
+  }
+  next->handlers = std::make_shared<HandlerMap>(std::move(handlers));
+  next->meta_handlers = std::make_shared<HandlerMap>(std::move(meta_handlers));
+  publish_tool_surface(std::move(next));
 }
 
 void clear_handlers() { replace_handlers({}, {}); }
@@ -489,138 +487,134 @@ godot_autopilot::util::JsonValue exec_timeout_result(int64_t timeout_ms,
   return result;
 }
 
-godot_autopilot::util::JsonValue run_on_main_thread_with_budget(
-    CommandQueue &queue, const std::string &tool_name, uint32_t flags,
-    std::function<godot_autopilot::util::JsonValue()> fn) {
+SubmitOutcome submit_with_budget(CommandQueue &queue, const SubmitRequest &request,
+                                 std::function<godot_autopilot::util::JsonValue()> fn) {
+  SubmitOutcome out;
+  const auto started = std::chrono::steady_clock::now();
+  const auto elapsed_ms = [started]() {
+    return static_cast<int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::steady_clock::now() - started)
+                                    .count());
+  };
   if (queue.is_main_thread()) {
-    return fn();
+    try {
+      out.result = fn();
+    } catch (const std::exception &ex) {
+      out.waited_ms = elapsed_ms();
+      out.error = std::string("editor main thread task failed: ") + ex.what();
+      out.result = internal_error_result(request.label, ex.what());
+      return out;
+    } catch (...) {
+      out.waited_ms = elapsed_ms();
+      out.error = "editor main thread task failed: unexpected C++ exception";
+      out.result = internal_error_result(request.label, "unexpected C++ exception");
+      return out;
+    }
+    out.waited_ms = elapsed_ms();
+    if (request.check_inline_budget && request.budget_ms > 0 &&
+        out.waited_ms > request.budget_ms) {
+      out.timed_out = true;
+      out.error = "editor main thread inline task '" + request.label + "' exceeded its " +
+                  std::to_string(request.budget_ms) + " ms budget after " +
+                  std::to_string(out.waited_ms) +
+                  " ms; the task already ran to completion and could not be preempted";
+      out.result = main_thread_timeout_result(request.label, out.waited_ms, false);
+      return out;
+    }
+    out.ok = true;
+    return out;
   }
-  int64_t budget_ms = main_thread_wait_budget_ms(
-      flags, dispatch_wait_default_ms(), dispatch_wait_health_ms(),
-      dispatch_wait_long_blocking_ms());
-  if (budget_ms <= 0) {
-    budget_ms = dispatch_wait_default_ms();
-  }
-  const auto submit_time = std::chrono::steady_clock::now();
   CommandQueue::TrackedSubmission<godot_autopilot::util::JsonValue> submission;
   try {
     const CommandQueue::Stats stats_before = queue.stats();
-    if (stats_before.capacity > 0 &&
-        stats_before.pending >= stats_before.capacity) {
-      return queue_unavailable_result(tool_name,
-                                      "the command queue is full",
-                                      stats_before,
-                                      queue.oldest_pending_age_ms(),
-                                      queue.last_drain_age_ms(), 0);
+    if (stats_before.capacity > 0 && stats_before.pending >= stats_before.capacity) {
+      out.error = "the command queue is full";
+      out.result = queue_unavailable_result(request.label, out.error, stats_before,
+                                             queue.oldest_pending_age_ms(),
+                                             queue.last_drain_age_ms(), 0);
+      return out;
     }
     if (queue.is_closed()) {
-      return queue_unavailable_result(tool_name,
-                                      "the command queue is closed",
-                                      stats_before,
-                                      queue.oldest_pending_age_ms(),
-                                      queue.last_drain_age_ms(), 0);
+      out.error = "the command queue is closed";
+      out.result = queue_unavailable_result(request.label, out.error, stats_before,
+                                             queue.oldest_pending_age_ms(),
+                                             queue.last_drain_age_ms(), 0);
+      return out;
     }
     submission = queue.submit_tracked(std::move(fn));
   } catch (const std::exception &ex) {
-    return queue_unavailable_result(tool_name, std::string(ex.what()));
+    out.error = ex.what();
+    out.result = queue_unavailable_result(request.label, out.error);
+    return out;
   } catch (...) {
-    return queue_unavailable_result(tool_name, "unknown queue failure");
+    out.error = "unknown queue failure";
+    out.result = queue_unavailable_result(request.label, out.error);
+    return out;
   }
+  const int64_t budget_ms = request.budget_ms > 0 ? request.budget_ms : 1;
   std::future_status status = std::future_status::timeout;
   try {
     status = submission.future.wait_for(std::chrono::milliseconds(budget_ms));
   } catch (const std::exception &ex) {
-    return queue_unavailable_result(tool_name, std::string(ex.what()));
+    out.error = ex.what();
+    out.result = queue_unavailable_result(request.label, out.error);
+    return out;
   } catch (...) {
-    return queue_unavailable_result(tool_name, "unknown queue failure");
+    out.error = "unknown queue failure";
+    out.result = queue_unavailable_result(request.label, out.error);
+    return out;
   }
   if (status == std::future_status::ready) {
+    out.waited_ms = elapsed_ms();
     try {
-      return submission.future.get();
+      out.result = submission.future.get();
+      out.ok = true;
+      return out;
     } catch (const CommandQueue::Rejected &ex) {
-      return queue_unavailable_result(
-          tool_name, ex.what(), queue.stats(),
-          queue.oldest_pending_age_ms(), queue.last_drain_age_ms(),
-          std::chrono::duration_cast<std::chrono::milliseconds>(
-              std::chrono::steady_clock::now() - submit_time)
-              .count());
+      out.error = ex.what();
+      out.result = queue_unavailable_result(request.label, out.error, queue.stats(),
+                                             queue.oldest_pending_age_ms(),
+                                             queue.last_drain_age_ms(), out.waited_ms);
+      return out;
     } catch (const std::exception &ex) {
-      return internal_error_result(tool_name, ex.what());
+      out.error = ex.what();
+      out.result = internal_error_result(request.label, ex.what());
+      return out;
     } catch (...) {
-      return internal_error_result(tool_name, "unexpected C++ exception");
+      out.error = "unexpected C++ exception";
+      out.result = internal_error_result(request.label, "unexpected C++ exception");
+      return out;
     }
   }
   bool cancelled = false;
-  int64_t waited_ms = budget_ms;
   CommandQueue::Stats stats;
   int64_t oldest_pending_ms = -1;
   int64_t last_drain_age_ms = -1;
   try {
     cancelled = queue.cancel(submission.id);
-    waited_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::chrono::steady_clock::now() - submit_time)
-                    .count();
-    stats = queue.stats();
     oldest_pending_ms = queue.oldest_pending_age_ms();
     last_drain_age_ms = queue.last_drain_age_ms();
+    stats = queue.stats();
   } catch (...) {
     cancelled = false;
   }
-  emit_dispatch_timeout_observation(tool_name, waited_ms, stats,
-                                    oldest_pending_ms, last_drain_age_ms,
-                                    cancelled);
-  return dispatch_timeout_result(
-      tool_name, waited_ms, stats, oldest_pending_ms, last_drain_age_ms,
-      cancelled, (flags & tool_flags::kHealthProbe) != 0);
-}
-
-godot_autopilot::util::JsonValue run_main_thread_slice(CommandQueue &queue, const std::string &label,
-                                     std::function<godot_autopilot::util::JsonValue()> slice,
-                                     int64_t budget_ms) {
-  if (queue.is_main_thread()) {
-    return slice();
+  const int64_t elapsed = elapsed_ms();
+  out.waited_ms = elapsed < budget_ms ? elapsed : budget_ms;
+  out.timed_out = true;
+  out.cancelled = cancelled;
+  out.error = main_thread_timeout_message(request.label, out.waited_ms, cancelled);
+  if (request.tool_error_result) {
+    emit_dispatch_timeout_observation(request.label, out.waited_ms, stats,
+                                       oldest_pending_ms, last_drain_age_ms,
+                                       cancelled);
+    out.result = dispatch_timeout_result(request.label, out.waited_ms, stats,
+                                          oldest_pending_ms, last_drain_age_ms,
+                                          cancelled,
+                                          (request.flags & tool_flags::kHealthProbe) != 0);
+  } else {
+    out.result = main_thread_timeout_result(request.label, out.waited_ms, cancelled);
   }
-  const auto submit_time = std::chrono::steady_clock::now();
-  CommandQueue::TrackedSubmission<godot_autopilot::util::JsonValue> submission;
-  try {
-    submission = queue.submit_tracked(std::move(slice));
-  } catch (const std::exception &ex) {
-    return queue_unavailable_result(label, ex.what());
-  } catch (...) {
-    return queue_unavailable_result(label, "unknown queue failure");
-  }
-  std::future_status status = std::future_status::timeout;
-  try {
-    status = submission.future.wait_for(std::chrono::milliseconds(budget_ms));
-  } catch (const std::exception &ex) {
-    return queue_unavailable_result(label, ex.what());
-  } catch (...) {
-    return queue_unavailable_result(label, "unknown queue failure");
-  }
-  if (status != std::future_status::ready) {
-    bool cancelled = false;
-    int64_t waited_ms = budget_ms;
-    try {
-      cancelled = queue.cancel(submission.id);
-      const int64_t elapsed_ms =
-          std::chrono::duration_cast<std::chrono::milliseconds>(
-              std::chrono::steady_clock::now() - submit_time)
-              .count();
-      waited_ms = elapsed_ms < budget_ms ? elapsed_ms : budget_ms;
-    } catch (...) {
-      cancelled = false;
-    }
-    return main_thread_timeout_result(label, waited_ms, cancelled);
-  }
-  try {
-    return submission.future.get();
-  } catch (const CommandQueue::Rejected &ex) {
-    return queue_unavailable_result(label, ex.what());
-  } catch (const std::exception &ex) {
-    return internal_error_result(label, ex.what());
-  } catch (...) {
-    return internal_error_result(label, "unexpected C++ exception");
-  }
+  return out;
 }
 
 godot_autopilot::util::JsonValue resolve_deferred_wait(const std::string &name,
@@ -628,14 +622,8 @@ godot_autopilot::util::JsonValue resolve_deferred_wait(const std::string &name,
   std::string deferred_trace_key;
   const bool has_deferred_trace =
       spec_detail::deferred_key_of(result, &deferred_trace_key);
-  int64_t job_id = 0;
-  const bool is_game_job =
-      runtime_ops::payload_is_game_job(result, &job_id);
-  const godot_autopilot::util::JsonValue *wait_p = result.Find("__gda_wait");
-  const bool is_deferred_wait = wait_p && wait_p->IsObject();
-  auto *pending_p = result.Find("__gda_pending");
-  const bool is_pending_op = !is_game_job && pending_p && pending_p->IsInt();
-  if (!is_game_job && !is_deferred_wait && !is_pending_op) {
+  const std::string task_id = job_wait::task_id_of(result);
+  if (task_id.empty()) {
     if (!result.IsObject()) {
       godot_autopilot::util::JsonValue wrapped(godot_autopilot::util::JsonValue::object_tag);
       wrapped["result"] = std::move(result);
@@ -643,51 +631,56 @@ godot_autopilot::util::JsonValue resolve_deferred_wait(const std::string &name,
     }
     return result;
   }
-  int64_t timeout = GDA_DEFAULT_TIMEOUT_MS;
-  const godot_autopilot::util::JsonValue *timeout_source =
-      is_deferred_wait ? wait_p->Find("timeout_ms") : result.Find("timeout_ms");
-  if (timeout_source && timeout_source->IsInt() &&
-      timeout_source->GetInt() > 0) {
-    timeout = timeout_source->GetInt();
-  }
-  if (is_game_job) {
-    result = runtime_ops::wait_game_job(job_id, timeout);
-  } else if (is_deferred_wait) {
-    const godot_autopilot::util::JsonValue *kind_p = wait_p->Find("kind");
-    const godot_autopilot::util::JsonValue *id_p = wait_p->Find("id");
-    const std::string kind =
-        (kind_p && kind_p->IsString()) ? kind_p->GetString() : std::string();
-    const int64_t id = (id_p && id_p->IsInt()) ? id_p->GetInt() : 0;
-    if (kind == "os_process") {
-      result = os_ops::wait_os_process(id, timeout);
-    } else if (kind == "editor_scene_switch") {
-      result = editor_ops::wait_scene_switch(id, timeout);
-    } else if (kind == "csharp_build") {
-      result = editor_ops::wait_csharp_build(*wait_p, timeout);
-    } else {
-      godot_autopilot::util::JsonValue error(godot_autopilot::util::JsonValue::object_tag);
-      error["error"] = godot_autopilot::util::JsonValue("unknown deferred wait kind: " + kind);
-      error["code"] = godot_autopilot::util::JsonValue("internal_error");
-      error["retryable"] = godot_autopilot::util::JsonValue(false);
-      result = std::move(error);
-    }
-  } else {
-    const int64_t rid = pending_p->GetInt();
-    godot_autopilot::util::JsonValue pending_options = result;
-    godot_autopilot::util::JsonValue awaited = runtime_ops::wait_pending_response(rid, timeout);
+  const std::optional<gda::control::TaskRecord> record =
+      job_wait::get(task_id);
+  const std::string kind = record.has_value() ? record->kind : std::string();
+  const int64_t timeout =
+      job_wait::timeout_of(result, GDA_DEFAULT_TIMEOUT_MS);
+  godot_autopilot::util::JsonValue awaited(
+      godot_autopilot::util::JsonValue::object_tag);
+  if (kind == "game") {
+    const std::optional<int64_t> job_id = job_wait::game_id_of(task_id);
+    awaited = job_id.has_value()
+                  ? runtime_ops::wait_game_job(*job_id, timeout)
+                  : godot_autopilot::util::JsonValue(
+                        "invalid game job id");
+  } else if (kind == "pending") {
+    const int64_t request_id = job_wait::request_id_of(result);
+    awaited = runtime_ops::wait_pending_response(request_id, timeout);
     const bool is_capture_tool =
         name == "capture_game_viewport" || name == "capture_editor_viewport";
     if (is_capture_tool) {
-      awaited =
-          runtime_ops::finalize_capture_response(awaited, pending_options);
+      awaited = runtime_ops::finalize_capture_response(awaited, result);
     }
-    result = std::move(awaited);
+  } else {
+    godot_autopilot::util::JsonValue wait_ctx =
+        record.has_value() ? godot_autopilot::util::JsonValue::Parse(record->detail)
+                           : godot_autopilot::util::JsonValue(
+                                 godot_autopilot::util::JsonValue::object_tag);
+    if (!wait_ctx.IsObject()) {
+      wait_ctx = godot_autopilot::util::JsonValue(
+          godot_autopilot::util::JsonValue::object_tag);
+    }
+    const godot_autopilot::util::JsonValue *id_p = wait_ctx.Find("id");
+    const int64_t id = (id_p && id_p->IsInt()) ? id_p->GetInt() : 0;
+    const domain_hooks::DeferredWaitHook *hook =
+        domain_hooks::deferred_wait(kind);
+    if (hook != nullptr) {
+      awaited = (*hook)(wait_ctx, timeout);
+    } else {
+      awaited["error"] = godot_autopilot::util::JsonValue(
+          "unknown deferred wait kind: " + kind);
+      awaited["code"] = godot_autopilot::util::JsonValue("internal_error");
+      awaited["retryable"] = godot_autopilot::util::JsonValue(false);
+    }
   }
-  if (!result.IsObject()) {
+  if (!awaited.IsObject()) {
     godot_autopilot::util::JsonValue wrapped(godot_autopilot::util::JsonValue::object_tag);
-    wrapped["result"] = std::move(result);
-    result = std::move(wrapped);
+    wrapped["result"] = std::move(awaited);
+    awaited = std::move(wrapped);
   }
+  job_wait::finish(task_id, awaited);
+  result = std::move(awaited);
   if (has_deferred_trace) {
     spec_detail::finish_deferred_trace(deferred_trace_key, result);
   }
@@ -711,23 +704,31 @@ godot_autopilot::util::JsonValue call_handler(const std::string &name,
         name, "the plugin has not attached the editor main thread queue yet "
               "(startup) or has already detached it (shutdown)");
   }
-  if (get_editor_queue().is_main_thread() || depth_ctx.run_on_calling_thread) {
+  if (get_editor_queue().is_main_thread()) {
     return call_handler_with_context(name, args, depth_ctx);
   }
   CommandQueue &queue = get_editor_queue();
   uint32_t flags = tool_flags::kNone;
-  if (auto registry = get_active_registry()) {
-    if (auto tool = registry->find_any(name)) {
+  const SurfacePtr surface = acquire_tool_surface();
+  if (surface && surface->registry) {
+    if (auto tool = surface->registry->find_any(name)) {
       flags = tool->tool_flags();
-    } else if (auto alias = registry->resolve_alias(name)) {
-      if (auto tool = registry->find_any(alias->canonical)) {
+    } else if (auto alias = surface->registry->resolve_alias(name)) {
+      if (auto tool = surface->registry->find_any(alias->canonical)) {
         flags = tool->tool_flags();
       }
     }
   }
+  SubmitRequest request;
+  request.label = name;
+  request.flags = flags;
+  request.budget_ms = main_thread_wait_budget_ms(
+      flags, dispatch_wait_default_ms(), dispatch_wait_health_ms(),
+      dispatch_wait_long_blocking_ms());
+  request.tool_error_result = true;
   const auto submit_time = std::chrono::steady_clock::now();
-  return run_on_main_thread_with_budget(
-      queue, name, flags,
+  SubmitOutcome outcome = submit_with_budget(
+      queue, request,
       [name, args, submit_time, depth_ctx] {
         const int64_t waited_ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -736,6 +737,14 @@ godot_autopilot::util::JsonValue call_handler(const std::string &name,
         tools::set_queued_wait_ms(waited_ms);
         return call_handler_with_context(name, args, depth_ctx);
       });
+  return std::move(outcome.result);
+}
+
+godot_autopilot::util::ToolOutcome call_handler_outcome(
+    const std::string &name, const godot_autopilot::util::JsonValue &args,
+    const DepthContext &depth_ctx) {
+  return godot_autopilot::util::ToolOutcome::from_json(
+      call_handler(name, args, depth_ctx));
 }
 
 godot_autopilot::util::JsonValue export_blocked_json_result() {

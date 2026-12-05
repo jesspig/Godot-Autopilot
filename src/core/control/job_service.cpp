@@ -1,6 +1,7 @@
 #include "core/control/job_service.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -14,6 +15,8 @@
 namespace gda {
 namespace control {
 namespace {
+
+constexpr std::size_t kMaxTasks = 4096;
 
 std::string job_flatten(const std::string &text) {
   std::string out;
@@ -41,6 +44,16 @@ std::vector<std::string> job_split_fields(const std::string &line) {
     start = end + 1;
   }
   return out;
+}
+
+template <typename T> bool job_parse_int(const std::string &text, T &out) {
+  if (text.empty()) {
+    return false;
+  }
+  const char *begin = text.data();
+  const char *end = begin + text.size();
+  const std::from_chars_result result = std::from_chars(begin, end, out);
+  return result.ec == std::errc() && result.ptr == end;
 }
 
 } // namespace
@@ -92,6 +105,36 @@ TaskRecord JobService::create(const std::string &instance_id,
   record.created_at_ms = now_ms;
   record.updated_at_ms = now_ms;
   record.ttl_ms = ttl_ms > 0 ? ttl_ms : default_ttl_ms_;
+  if (tasks_.size() >= kMaxTasks &&
+      tasks_.find(record.key.task_id) == tasks_.end()) {
+    std::map<std::string, TaskRecord>::iterator victim = tasks_.end();
+    for (std::map<std::string, TaskRecord>::iterator it = tasks_.begin();
+         it != tasks_.end(); ++it) {
+      if (victim == tasks_.end() ||
+          it->second.updated_at_ms < victim->second.updated_at_ms) {
+        victim = it;
+      }
+    }
+    if (victim != tasks_.end()) {
+      tasks_.erase(victim);
+    }
+  }
+  tasks_[record.key.task_id] = record;
+  return record;
+}
+
+TaskRecord JobService::create(
+    const std::string &instance_id, std::int64_t generation,
+    const std::string &task_id, std::int64_t ttl_ms, std::int64_t now_ms,
+    const std::string &kind, std::int64_t request_id,
+    const std::string &detail, std::int64_t deadline_ms) {
+  TaskRecord record = create(instance_id, generation, task_id, ttl_ms, now_ms);
+  record.kind = kind;
+  record.request_id = request_id;
+  record.detail = detail;
+  record.deadline_ms = (deadline_ms > 0 && now_ms > 0)
+                           ? now_ms + deadline_ms
+                           : 0;
   tasks_[record.key.task_id] = record;
   return record;
 }
@@ -100,7 +143,46 @@ bool JobService::exists(const TaskKey &key) const {
   return const_find(key) != nullptr;
 }
 
-std::optional<TaskRecord> JobService::get(const TaskKey &key) const {
+bool JobService::bind_request(const TaskKey &key, std::int64_t request_id) {
+  TaskRecord *record = mutable_find(key);
+  if (record == nullptr) {
+    return false;
+  }
+  record->request_id = request_id;
+  return true;
+}
+
+std::optional<TaskRecord>
+JobService::find_by_request(std::int64_t request_id) const {
+  if (request_id == 0) {
+    return std::nullopt;
+  }
+  for (const std::pair<const std::string, TaskRecord> &item : tasks_) {
+    if (item.second.request_id == request_id) {
+      return item.second;
+    }
+  }
+  return std::nullopt;
+}
+
+bool JobService::erase(const TaskKey &key) {
+  return tasks_.erase(key.task_id) != 0;
+}
+
+bool JobService::cancel_by_request(std::int64_t request_id,
+                                   std::int64_t now_ms) {
+  const std::optional<TaskRecord> record = find_by_request(request_id);
+  if (!record.has_value()) {
+    return false;
+  }
+  return request_cancel(record->key, now_ms);
+}
+
+std::optional<TaskRecord> JobService::get(const TaskKey &key,
+                                          std::int64_t now_ms) const {
+  if (now_ms > 0) {
+    const_cast<JobService *>(this)->expire(now_ms);
+  }
   const TaskRecord *found = const_find(key);
   if (found == nullptr) {
     return std::nullopt;
@@ -205,8 +287,9 @@ std::size_t JobService::expire(std::int64_t now_ms) {
   for (std::map<std::string, TaskRecord>::iterator it = tasks_.begin();
        it != tasks_.end();) {
     const TaskRecord &record = it->second;
-    if (record.ttl_ms > 0 && gcp::is_terminal_task(record.state) &&
-        record.updated_at_ms + record.ttl_ms <= now_ms) {
+    if ((record.deadline_ms > 0 && now_ms > record.deadline_ms) ||
+        (record.ttl_ms > 0 && gcp::is_terminal_task(record.state) &&
+         record.updated_at_ms + record.ttl_ms <= now_ms)) {
       it = tasks_.erase(it);
       ++removed;
       continue;
@@ -217,7 +300,11 @@ std::size_t JobService::expire(std::int64_t now_ms) {
 }
 
 std::vector<TaskRecord> JobService::list(const std::string &instance_id,
-                                         std::int64_t generation) const {
+                                         std::int64_t generation,
+                                         std::int64_t now_ms) const {
+  if (now_ms > 0) {
+    const_cast<JobService *>(this)->expire(now_ms);
+  }
   std::vector<TaskRecord> out;
   for (const std::pair<const std::string, TaskRecord> &item : tasks_) {
     if (item.second.key.instance_id != instance_id ||
@@ -255,7 +342,9 @@ std::string JobService::snapshot() const {
          << job_flatten(record.error_message) << '\t'
          << static_cast<int>(record.cancel_stage) << '\t'
          << record.created_at_ms << '\t' << record.updated_at_ms << '\t'
-         << record.ttl_ms;
+         << record.ttl_ms << '\t' << job_flatten(record.kind) << '\t'
+         << record.request_id << '\t' << job_flatten(record.detail)
+         << '\t' << record.deadline_ms;
     out += line.str();
     out.push_back('\n');
   }
@@ -271,23 +360,54 @@ bool JobService::restore(const std::string &text) {
         end == std::string::npos ? text.substr(start)
                                  : text.substr(start, end - start);
     const std::vector<std::string> fields = job_split_fields(line);
-    if (fields.size() != 13u) {
+    if (fields.size() != 13u && fields.size() != 17u) {
       return false;
     }
     TaskRecord record;
+    int state = 0;
+    int error = 0;
+    int cancel_stage = 0;
+    if (fields[2].empty() ||
+        !job_parse_int(fields[1], record.key.generation) ||
+        !job_parse_int(fields[3], state) ||
+        !job_parse_int(fields[4], record.progress) ||
+        !job_parse_int(fields[7], error) ||
+        !job_parse_int(fields[9], cancel_stage) ||
+        !job_parse_int(fields[10], record.created_at_ms) ||
+        !job_parse_int(fields[11], record.updated_at_ms) ||
+        !job_parse_int(fields[12], record.ttl_ms) ||
+        (fields.size() == 17u &&
+         (!job_parse_int(fields[14], record.request_id) ||
+          !job_parse_int(fields[16], record.deadline_ms)))) {
+      return false;
+    }
     record.key.instance_id = fields[0];
-    record.key.generation = std::stoll(fields[1]);
     record.key.task_id = fields[2];
-    record.state = static_cast<gcp::TaskState>(std::stoi(fields[3]));
-    record.progress = std::stoi(fields[4]);
+    record.state = static_cast<gcp::TaskState>(state);
     record.progress_message = fields[5];
     record.result = fields[6];
-    record.error = static_cast<gcp::ErrorCode>(std::stoi(fields[7]));
+    record.error = static_cast<gcp::ErrorCode>(error);
     record.error_message = fields[8];
-    record.cancel_stage = static_cast<gcp::CancelStage>(std::stoi(fields[9]));
-    record.created_at_ms = std::stoll(fields[10]);
-    record.updated_at_ms = std::stoll(fields[11]);
-    record.ttl_ms = std::stoll(fields[12]);
+    record.cancel_stage = static_cast<gcp::CancelStage>(cancel_stage);
+    if (fields.size() == 17u) {
+      record.kind = fields[13];
+      record.detail = fields[15];
+    }
+    if (record.progress < 0 || record.progress > 100 || record.ttl_ms < 0 ||
+        record.created_at_ms < 0 || record.updated_at_ms < 0 ||
+        state < static_cast<int>(gcp::TaskState::pending) ||
+        state > static_cast<int>(gcp::TaskState::failed) ||
+        (error != static_cast<int>(gcp::ErrorCode::none) &&
+         (error < static_cast<int>(gcp::ErrorCode::unsupported_version) ||
+          error > static_cast<int>(gcp::ErrorCode::backpressure_exceeded))) ||
+        cancel_stage < static_cast<int>(gcp::CancelStage::requested) ||
+        cancel_stage > static_cast<int>(gcp::CancelStage::completed)) {
+      return false;
+    }
+    if (restored.size() >= kMaxTasks &&
+        restored.find(record.key.task_id) == restored.end()) {
+      return false;
+    }
     restored[record.key.task_id] = record;
     if (end == std::string::npos) {
       break;

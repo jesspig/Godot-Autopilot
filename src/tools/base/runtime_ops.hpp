@@ -20,6 +20,7 @@ namespace runtime_ops {
 
 struct LateResult {
   int64_t request_id = 0;
+  int64_t sort_key = 0;
   std::string op;
   int64_t age_ms = 0;
   std::string summary;
@@ -45,38 +46,6 @@ struct GameTimeoutReceiptInput {
 };
 
 godot_autopilot::util::JsonValue build_game_timeout_receipt(const GameTimeoutReceiptInput &input);
-
-struct GameJob {
-  int64_t job_id = 0;
-  int64_t request_id = 0;
-  std::string op;
-  int64_t started_ms = 0;
-  int64_t timeout_ms = 0;
-};
-
-struct GameJobTable {
-  static constexpr size_t kMaxJobs = 16;
-  static constexpr int64_t kExpiryGraceMs = 2000;
-  struct CollectOutcome {
-    bool found = false;
-    bool expired = false;
-    int64_t request_id = 0;
-    bool had_suppression = false;
-  };
-  int64_t next_id = 1;
-  std::map<int64_t, GameJob> jobs;
-  int64_t register_job(int64_t request_id, const std::string &op,
-                        int64_t timeout_ms, int64_t now_ms);
-  bool bind_request(int64_t job_id, int64_t request_id);
-  bool release_job(int64_t job_id);
-  bool contains(int64_t job_id) const;
-  CollectOutcome collect(int64_t job_id, int64_t now_ms);
-  int expire_stale(int64_t now_ms);
-  size_t sweep_on_start(int64_t now_ms) { return expire_stale(now_ms); }
-};
-
-GameJobTable &game_jobs();
-std::mutex &game_jobs_mutex();
 
 void set_editor_queue(godot_autopilot::CommandQueue *q);
 bool has_editor_queue();
@@ -124,8 +93,6 @@ bool wait_pending_completion(int64_t request_id, int64_t timeout_ms);
 
 godot_autopilot::util::JsonValue wait_game_job(int64_t job_id, int64_t timeout_ms);
 
-bool payload_is_game_job(const godot_autopilot::util::JsonValue &payload, int64_t *out_job_id);
-
 godot_autopilot::util::JsonValue start_pending_op(const std::string &op,
                                  const godot_autopilot::util::JsonValue &params,
                                  bool suppress_error_breaks,
@@ -137,15 +104,24 @@ bool try_collect_response(int64_t request_id, godot_autopilot::util::JsonValue &
 
 void cancel_game_op_request(int64_t request_id);
 
-bool payload_is_pending(const godot_autopilot::util::JsonValue &payload, int64_t *out_request_id);
-
 bool discard_pending(int64_t request_id, std::string &out_detail);
 
 godot_autopilot::util::JsonValue finalize_capture_response(
     const godot_autopilot::util::JsonValue &pending_result,
     const godot_autopilot::util::JsonValue &options = godot_autopilot::util::JsonValue());
 
-void handle_game_response(const std::string &json_str);
+void handle_game_response(const std::string &json_str, int32_t session_id);
+
+struct GeneratedRequestId {
+  int64_t id = 0;
+  int64_t sort_key = 0;
+};
+
+GeneratedRequestId generate_request_id();
+
+int64_t request_sort_key(int64_t request_id);
+
+size_t late_results_count();
 
 } // namespace runtime_ops
 } // namespace godot_autopilot

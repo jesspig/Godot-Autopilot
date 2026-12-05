@@ -368,7 +368,7 @@ SanitizeResult TraceRecorder::sanitize_args(const std::string &args_dump, bool d
 }
 
 std::string TraceRecorder::fnv1a_hex(const std::string &text) {
-  return util::fnv1a64_hex_printf(text);
+  return util::fnv1a64_hex(text);
 }
 
 std::string TraceRecorder::decode_base64(const std::string &input) {
@@ -456,7 +456,6 @@ std::string TraceRecorder::to_json_line(const TraceEvent &event) {
   append_string_field(out, "event_id", event.event_id, false);
   append_string_field(out, "source", event.source, false);
   append_string_field(out, "transport", event.transport, false);
-  append_string_field(out, "port_source", event.port_source, false);
   append_string_field(out, "cache_source", event.cache_source, false);
   append_int_field(out, "dispatch_wait_ms", event.dispatch_wait_ms, false);
   append_int_field(out, "exec_ms", event.exec_ms, false);

@@ -4,9 +4,10 @@ import path from "node:path";
 
 import type { GlobalOptions } from "../args";
 import { extractZip, readTree } from "../archive";
-import { cacheRoot, cacheAssetPath, selectLatest, verifyManifest } from "../cache";
+import { cacheRoot, cacheAssetPath, selectLatest, verifySignedCachedAsset } from "../cache";
 import { CliError, ExitCode } from "../errors";
 import { readPluginInstanceIndex } from "../instances";
+import { projectPathKey } from "../platform";
 import { isAlive, terminateGraceful } from "../process";
 import {
   applySkillSync,
@@ -26,6 +27,10 @@ type Source = "auto" | "online" | "cache" | "builtin" | "offline";
 
 export function shouldStopRunningForInstall(archiveReady: boolean): boolean {
   return archiveReady;
+}
+
+export function matchesProjectPath(recordPath: string, project: string): boolean {
+  return recordPath !== "" && projectPathKey(recordPath) === projectPathKey(project);
 }
 
 function parseSource(text: string | undefined): Source {
@@ -68,8 +73,8 @@ function cacheSkills(): { files: Record<string, string>; version: string } {
   if (manifest === undefined) {
     throw new CliError(ExitCode.Transport, "no cached skills archive is available.");
   }
-  if (!verifyManifest(manifest)) {
-    throw new CliError(ExitCode.Transport, `cached skills archive failed integrity check: ${manifest.asset}`);
+  if (!verifySignedCachedAsset(manifest)) {
+    throw new CliError(ExitCode.Transport, `cached skills archive failed signature verification: ${manifest.asset}`);
   }
   const zip = cacheAssetPath(manifest);
   const temp = fs.mkdtempSync(path.join(cacheRoot(), "skills-cache-"));
@@ -241,7 +246,8 @@ async function installPlugin(opts: GlobalOptions): Promise<number> {
   const project = path.resolve(opts.project ?? process.cwd());
   const target = path.join(project, "addons", "godot-autopilot");
   const running = readPluginInstanceIndex().filter(
-    (record) => record.projectPath === project && record.pid !== null && isAlive(record.pid),
+    (record) =>
+      matchesProjectPath(record.projectPath, project) && record.pid !== null && isAlive(record.pid),
   );
   const temp = fs.mkdtempSync(path.join(cacheRoot(), "plugin-install-"));
   try {
@@ -259,7 +265,7 @@ async function installPlugin(opts: GlobalOptions): Promise<number> {
     }
     if (zip === undefined && (source === "cache" || source === "auto")) {
       const manifest = selectLatest("plugin");
-      if (manifest !== undefined && verifyManifest(manifest)) {
+      if (manifest !== undefined && verifySignedCachedAsset(manifest)) {
         zip = cacheAssetPath(manifest);
         origin = "cache";
       } else if (source === "cache") {

@@ -80,10 +80,8 @@ TEST(DupHelpersTest, Fnv1a) {
   using godot_autopilot::util::fnv1a64;
   using godot_autopilot::util::fnv1a64_chars;
   using godot_autopilot::util::fnv1a64_hex;
-  using godot_autopilot::util::fnv1a64_hex_printf;
   EXPECT_EQ(fnv1a64(""), 14695981039346656037ULL);
   EXPECT_EQ(fnv1a64_hex(""), "cbf29ce484222325");
-  EXPECT_EQ(fnv1a64_hex_printf("hello"), fnv1a64_hex("hello"));
   EXPECT_EQ(fnv1a64_hex("hello").size(), 16u);
   const std::string payload(200, 'x');
   EXPECT_EQ(fnv1a64_chars(payload.data(), payload.size()), fnv1a64(payload));

@@ -75,7 +75,6 @@ struct TraceEvent {
   std::string event_id;
   std::string source;
   std::string transport;
-  std::string port_source;
   std::string cache_source;
   int64_t dispatch_wait_ms = 0;
   int64_t exec_ms = 0;

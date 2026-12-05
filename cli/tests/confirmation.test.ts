@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import path from "node:path";
 
+import { encodeCallParams } from "../src/discovery";
 import { ExitCode } from "../src/errors";
 import {
   confirmationText,
-  confirmOrDecline,
   isConfirmed,
-  promptConfirmation,
   requireConfirmation,
   type ConfirmationSummary,
 } from "../src/output";
@@ -52,39 +53,55 @@ describe("业务确认语义", () => {
     expect(text).toContain("confirm scene.node.add");
   });
 
-  test("非 TTY 缺确认停止且不执行工具", async () => {
-    const original = process.stdin.isTTY;
-    Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true });
-    try {
-      let threw = false;
+  test("缺确认无论 TTY 都输出风险摘要并抛 exit 4，不执行工具", () => {
+    for (const isTTY of [true, false]) {
+      const original = process.stdin.isTTY;
+      Object.defineProperty(process.stdin, "isTTY", { value: isTTY, configurable: true });
       try {
-        await promptConfirmation(summary(), {});
-      } catch (error) {
-        threw = true;
-        const record = error as { code?: number; details?: { confirmation?: ConfirmationSummary } };
-        expect(record.code).toBe(ExitCode.ConfirmationRequired);
-        expect(record.details?.confirmation?.tool).toBe("create_scene_node");
+        let threw = false;
+        const text = captureStderr(() => {
+          try {
+            requireConfirmation(summary(), {});
+          } catch (error) {
+            threw = true;
+            const record = error as { code?: number; details?: { confirmation?: ConfirmationSummary } };
+            expect(record.code).toBe(ExitCode.ConfirmationRequired);
+            expect(record.details?.confirmation?.tool).toBe("create_scene_node");
+            expect(record.details?.confirmation?.risk).toBe("high");
+          }
+        });
+        expect(threw).toBe(true);
+        expect(text).toContain("risk=high");
+        expect(text).toContain("tool=create_scene_node");
+      } finally {
+        Object.defineProperty(process.stdin, "isTTY", { value: original, configurable: true });
       }
-      expect(threw).toBe(true);
-    } finally {
-      Object.defineProperty(process.stdin, "isTTY", { value: original, configurable: true });
     }
   });
 
-  test("交互式拒绝返回 5，接受才继续", () => {
-    expect(() => confirmOrDecline("n", summary())).toThrow();
-    try {
-      confirmOrDecline("no", summary());
-    } catch (error) {
-      expect((error as { code: number }).code).toBe(ExitCode.UserDeclined);
+  test("确认实现不含交互式提示与拒绝退出码", () => {
+    const source = fs.readFileSync(path.join(import.meta.dir, "../src/output.ts"), "utf8");
+    for (const forbidden of [
+      "readline",
+      "promptInteractive",
+      "confirmOrDecline",
+      "UserDeclinedError",
+      "[y/N]",
+    ]) {
+      expect(source).not.toContain(forbidden);
     }
-    const accepted = captureStderr(() => confirmOrDecline("yes", summary()));
-    expect(accepted).toContain("confirm scene.node.add");
   });
 
-  test("缺确认与拒绝退出码分别为 4 与 5，不同于用法错误 3", () => {
+  test("--confirm 作为普通参数编码后传给原生工具", () => {
+    const args = { path: "res://a.tres", confirm: true };
+    const encoded = encodeCallParams(args);
+    expect(encoded.confirm).toBe("true");
+    expect(encodeCallParams({ confirm: false }).confirm).toBe("false");
+  });
+
+  test("缺确认退出码为 4，且不再存在用户拒绝退出码 5", () => {
     expect(ExitCode.ConfirmationRequired).toBe(4);
-    expect(ExitCode.UserDeclined).toBe(5);
     expect(ExitCode.Usage).toBe(3);
+    expect(Object.values(ExitCode)).not.toContain(5);
   });
 });

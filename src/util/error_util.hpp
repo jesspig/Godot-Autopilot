@@ -3,6 +3,7 @@
 
 #include <godot_cpp/variant/string.hpp>
 #include "util/json_value.hpp"
+#include <cstdint>
 #include <string>
 #include <utility>
 
@@ -10,6 +11,9 @@ namespace godot_autopilot {
 namespace util {
 
 godot_autopilot::util::JsonValue error_json(const std::string &msg);
+
+godot_autopilot::util::JsonValue engine_error_json(int64_t engine_error_code,
+                                                  const std::string &operation);
 
 godot_autopilot::util::JsonValue ok_result(godot_autopilot::util::JsonValue value);
 

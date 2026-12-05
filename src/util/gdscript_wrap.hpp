@@ -348,7 +348,7 @@ inline WrapResult wrap_whole_script(const std::string &source,
   result.mode = WRAP_MODE_WHOLE_SCRIPT;
   if (!defines_function_named(source, entry_name)) {
     result.error = "multi-function mode requires a func " + entry_name +
-                   "() entry point（或将函数改为 lambda 变量）";
+                   "() entry point (or convert the function to a lambda variable)";
     return result;
   }
   result.ok = true;
@@ -593,30 +593,44 @@ inline DeadlineTransform inject_deadline_checks(const std::string &source) {
     const std::string body = trim_whitespace(trimmed.substr(colon + 1));
     const std::string &loop_check =
         enclosing_function_typed ? break_check : check;
-    if (body.empty()) {
-      out.push_back(current);
-      size_t scan = index + 1;
-      while (scan < lines.size()) {
-        const std::string next_indent = leading_whitespace(lines[scan]);
-        const std::string next_trimmed =
-            lines[scan].substr(next_indent.size());
-        if (next_trimmed.empty() || is_comment_only(next_trimmed)) {
-          ++scan;
-          continue;
-        }
-        if (next_indent.size() > indent.size()) {
-          out.push_back(next_indent + loop_check);
-        }
-        break;
-      }
-      continue;
-    }
-    if (is_while_header(trimmed)) {
+    if (is_while_header(trimmed) && !body.empty()) {
       out.push_back(indent + "while (" + head.substr(6) + ") and " +
                     deadline_loop_condition() + ": " + body);
       continue;
     }
+    if (!body.empty()) {
+      const std::string body_indent = indent + "    ";
+      const size_t inline_colon = find_top_level_colon(body);
+      if (body.compare(0, 3, "if ") == 0 &&
+          inline_colon != std::string::npos) {
+        out.push_back(current);
+        continue;
+      }
+      if (body.find(';') != std::string::npos ||
+          body.find("else:") != std::string::npos ||
+          body.find("elif ") != std::string::npos) {
+        out.push_back(current);
+        continue;
+      }
+      out.push_back(indent + head + ":");
+      out.push_back(body_indent + loop_check);
+      out.push_back(body_indent + body);
+      continue;
+    }
     out.push_back(current);
+    size_t scan = index + 1;
+    while (scan < lines.size()) {
+      const std::string next_indent = leading_whitespace(lines[scan]);
+      const std::string next_trimmed = lines[scan].substr(next_indent.size());
+      if (next_trimmed.empty() || is_comment_only(next_trimmed)) {
+        ++scan;
+        continue;
+      }
+      if (next_indent.size() > indent.size()) {
+        out.push_back(next_indent + loop_check);
+      }
+      break;
+    }
   }
   result.source = join_lines(out);
   return result;

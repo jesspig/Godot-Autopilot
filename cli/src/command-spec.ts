@@ -1,14 +1,172 @@
 import {
-  GLOBAL_BOOLEAN_FLAGS,
-  GLOBAL_SCOPE_FLAGS,
-  GLOBAL_STRING_FLAGS,
-  repeatableFlag,
-  VALUE_ALIASES,
+  FLAG_MIGRATIONS,
+  flagMigrationMessage,
+  type FlagMigration,
+  type GlobalOptions,
 } from "./args";
 import { CliError, ExitCode } from "./errors";
+import { CLI_VERSION } from "./version";
 
 export type FlagType = "string" | "number" | "boolean";
 export type RiskLevel = "none" | "low" | "high";
+
+const GLOBAL_FLAG_TYPES: Record<string, FlagType> = {
+  "--help": "boolean",
+  "--version": "boolean",
+  "--format": "string",
+  "--json": "boolean",
+  "--pretty": "boolean",
+  "--raw": "boolean",
+  "--confirm": "boolean",
+  "--call-wait": "boolean",
+  "--timeout": "string",
+  "--auth-timeout": "string",
+  "--id": "string",
+  "--socket": "string",
+  "--project": "string",
+  "--args-file": "string",
+  "--tag": "string",
+  "--include": "string",
+};
+
+const VALUE_ALIASES: Readonly<Record<string, { key: keyof GlobalOptions; value: string }>> = {
+  "--json": { key: "formatText", value: "json" },
+};
+
+const REPEATABLE_FLAGS: ReadonlySet<string> = new Set(["--tag", "--include"]);
+
+const RETIRED_FLAGS: ReadonlySet<string> = new Set(["--port"]);
+
+const LEGACY_GLOBAL_FLAG_TYPES: Readonly<Record<string, FlagType>> = {
+  "--id": "string",
+  "--project": "string",
+  "--timeout": "string",
+  "--auth-timeout": "string",
+  "--protocol": "string",
+  "--category": "string",
+  "--tags": "string",
+  "--tag": "string",
+  "--include": "string",
+  "--artifact": "string",
+  "--path": "string",
+  "--source": "string",
+  "--args": "string",
+  "--args-file": "string",
+  "--save-images": "string",
+  "--godot": "string",
+  "--wait": "string",
+  "--tail": "string",
+  "--probe-level": "string",
+  "--probe-port": "string",
+  "--report-file": "string",
+  "--skill-file": "string",
+  "--input-file": "string",
+  "--socket": "string",
+  "--format": "string",
+  "--export-format": "string",
+  "--slow": "string",
+  "--limit": "string",
+  "--save": "string",
+  "--interval": "string",
+  "--docs-file": "string",
+  "--section": "string",
+  "--member": "string",
+  "--kind": "string",
+  "--engine": "string",
+  "--class": "string",
+  "--pretty": "boolean",
+  "--raw": "boolean",
+  "--help": "boolean",
+  "--version": "boolean",
+  "--headless": "boolean",
+  "--play": "boolean",
+  "--no-import": "boolean",
+  "--force-stop": "boolean",
+  "--force-any": "boolean",
+  "--force-clear": "boolean",
+  "--force-install": "boolean",
+  "--all-projects": "boolean",
+  "--all-buckets": "boolean",
+  "--projects": "boolean",
+  "--stale": "boolean",
+  "--progress": "boolean",
+  "--offline": "boolean",
+  "--with-csharp-runtime": "boolean",
+  "--check": "boolean",
+  "--confirm": "boolean",
+  "--full": "boolean",
+  "--prune": "boolean",
+};
+
+const FLAG_OPTION_KEYS: Readonly<Record<string, keyof GlobalOptions>> = {
+  "--id": "id",
+  "--project": "project",
+  "--timeout": "timeoutText",
+  "--auth-timeout": "authTimeoutText",
+  "--category": "category",
+  "--tags": "tagsText",
+  "--tag": "tag",
+  "--include": "include",
+  "--artifact": "artifactText",
+  "--path": "pathText",
+  "--source": "sourceText",
+  "--args": "argsJson",
+  "--args-file": "argsFile",
+  "--save-images": "saveImages",
+  "--godot": "godot",
+  "--wait": "waitText",
+  "--tail": "tailText",
+  "--probe-level": "probe",
+  "--probe-port": "probe",
+  "--report-file": "file",
+  "--skill-file": "file",
+  "--input-file": "file",
+  "--socket": "socketText",
+  "--format": "formatText",
+  "--export-format": "exportFormat",
+  "--slow": "slowText",
+  "--limit": "limitText",
+  "--save": "saveText",
+  "--interval": "intervalText",
+  "--docs-file": "docsFile",
+  "--section": "section",
+  "--member": "member",
+  "--kind": "kind",
+  "--engine": "engine",
+  "--class": "classFilter",
+  "--pretty": "pretty",
+  "--raw": "raw",
+  "--help": "help",
+  "--version": "version",
+  "--headless": "headless",
+  "--play": "play",
+  "--no-import": "noImport",
+  "--force-stop": "force",
+  "--force-any": "forceAny",
+  "--force-clear": "force",
+  "--force-install": "force",
+  "--all-projects": "all",
+  "--all-buckets": "all",
+  "--projects": "projectsView",
+  "--stale": "stale",
+  "--progress": "progress",
+  "--offline": "offline",
+  "--with-csharp-runtime": "withCsharpRuntime",
+  "--check": "check",
+  "--confirm": "confirm",
+  "--call-wait": "callWait",
+  "--full": "full",
+  "--prune": "prune",
+};
+
+for (const [name, type] of Object.entries(LEGACY_GLOBAL_FLAG_TYPES)) {
+  if (!(name in GLOBAL_FLAG_TYPES)) GLOBAL_FLAG_TYPES[name] = type;
+}
+
+function repeatableFlag(name: string): boolean {
+  return REPEATABLE_FLAGS.has(name);
+}
+
 
 export interface CommandFlag {
   name: string;
@@ -115,7 +273,6 @@ function targetFlags(): CommandFlag[] {
   return [
     stringFlag("--id", "Target instance id"),
     stringFlag("--socket", "Target native IPC socket"),
-    stringFlag("--port", "Target connection port"),
     stringFlag("--project", "Target project directory"),
   ];
 }
@@ -150,7 +307,6 @@ export const COMMAND_GROUPS: ReadonlyArray<CommandGroup> = [
   { name: "editor", description: "Editor and instance lifecycle" },
   { name: "project", description: "Project discovery and metadata" },
   { name: "tool", description: "Tool discovery and generic tool calls" },
-  { name: "workflow", description: "Saved multi-step workflows" },
   { name: "docs", description: "Engine documentation cache and lookup" },
   { name: "debug", description: "Live editor inspection and evaluation" },
   { name: "logs", description: "Instance logs and log streams" },
@@ -162,15 +318,12 @@ export const COMMAND_GROUPS: ReadonlyArray<CommandGroup> = [
   { name: "job", description: "Asynchronous jobs" },
   { name: "trace", description: "Trace events and latency reports" },
   { name: "monitor", description: "Game monitor sessions and reports" },
-  { name: "setup", description: "Environment and installation setup" },
-  { name: "skill", description: "Bundled skill books" },
-  { name: "plugin", description: "Godot addon management" },
   { name: "cache", description: "Local cache manifests and entries" },
   { name: "update", description: "CLI, skills, and plugin updates" },
   { name: "doctor", description: "Environment diagnostics" },
-  { name: "config", description: "CLI configuration" },
   { name: "shell", description: "Shell-level execution" },
-  { name: "completion", description: "Shell completion generation" },
+  { name: "skills", description: "Bundled skill books" },
+  { name: "install", description: "Install skills and the Godot plugin" },
 ];
 
 export const COMMAND_SPECS: ReadonlyArray<CommandSpec> = [
@@ -215,9 +368,9 @@ export const COMMAND_SPECS: ReadonlyArray<CommandSpec> = [
     positional: [positional("id", "Instance id", false)],
     flags: [
       stringFlag("--id", "Target instance id"),
-      stringFlag("--port", "Target connection port"),
       stringFlag("--project", "Target project directory"),
       boolFlag("--force-stop", "Force-stop the process", ["--wait"]),
+      boolFlag("--force-any", "Confirm stopping without verifiable identity"),
       stringFlag("--wait", "Stop wait in seconds", ["--force-stop"]),
       stringFlag("--socket", "Target native IPC socket"),
     ],
@@ -230,6 +383,7 @@ export const COMMAND_SPECS: ReadonlyArray<CommandSpec> = [
     tools: ["editor_restart"],
     flags: [
       boolFlag("--force-stop", "Force-stop the process", ["--wait"]),
+      boolFlag("--force-any", "Confirm stopping without verifiable identity"),
       stringFlag("--wait", "Stop wait in seconds", ["--force-stop"]),
       boolFlag("--no-import", "Skip the asset import pre-step"),
       ...targetFlags(),
@@ -320,38 +474,11 @@ export const COMMAND_SPECS: ReadonlyArray<CommandSpec> = [
       stringFlag("--args-file", "Arguments from a JSON file (- reads stdin)", ["--args"]),
       boolFlag("--progress", "Print progress diagnostics to stderr"),
       boolFlag("--confirm", "Confirm the shown tool/target/risk/argument summary"),
+      boolFlag("--call-wait", "Wait for the native job terminal state before returning"),
       stringFlag("--timeout", "Call timeout in seconds"),
     ],
     risk: "high",
   }),
-  define({
-    group: "tool",
-    subcommand: "batch",
-    description: "Run multiple tool calls in one process",
-    tools: ["tool_batch"],
-    flags: [stringFlag("--args-file", "Batch arguments from a JSON file")],
-    risk: "high",
-  }),
-
-  define({
-    group: "workflow",
-    subcommand: "run",
-    description: "Run a saved workflow",
-    tools: ["workflow_run"],
-    positional: [positional("name", "Workflow name")],
-    flags: [stringFlag("--args", "Workflow arguments as JSON")],
-    risk: "high",
-    long_running: true,
-  }),
-  define({ group: "workflow", subcommand: "list", description: "List saved workflows", tools: ["workflow_list"] }),
-  define({
-    group: "workflow",
-    subcommand: "status",
-    description: "Show a workflow run",
-    tools: ["workflow_status"],
-    positional: [positional("id", "Workflow run id")],
-  }),
-
   define({
     group: "docs",
     subcommand: "sync",
@@ -497,7 +624,6 @@ export const COMMAND_SPECS: ReadonlyArray<CommandSpec> = [
     flags: [
       numberFlag("--tail", "Number of trailing lines"),
       stringFlag("--id", "Target instance id"),
-      stringFlag("--port", "Target connection port"),
       stringFlag("--project", "Target project directory"),
     ],
   }),
@@ -772,14 +898,6 @@ export const COMMAND_SPECS: ReadonlyArray<CommandSpec> = [
     positional: [positional("uri", "Resource uri")],
     flags: [numberFlag("--interval", "Polling interval in seconds")],
     long_running: true,
-  }),
-  define({
-    group: "resource",
-    subcommand: "prompts",
-    description: "List or render prompt templates",
-    tools: ["os_file_text"],
-    positional: [positional("name", "Prompt name", false)],
-    flags: [stringFlag("--args", "Prompt arguments as JSON")],
   }),
   define({
     group: "resource",
@@ -1145,86 +1263,6 @@ export const COMMAND_SPECS: ReadonlyArray<CommandSpec> = [
     flags: [stringFlag("--image", "Attach a PNG evidence image"), ...targetFlags()],
   }),
 
-  define({
-    group: "setup",
-    subcommand: "init",
-    description: "Initialize GDA in a project",
-    tools: ["setup_init"],
-    positional: [positional("dir", "Project directory", false)],
-    flags: [boolFlag("--with-csharp-runtime", "Add the C# runtime autoload")],
-    risk: "low",
-  }),
-  define({
-    group: "setup",
-    subcommand: "install",
-    description: "Install skills or the Godot plugin",
-    tools: ["setup_install"],
-    flags: [
-      stringFlag("--artifact", "Artifact to install: cli, plugin, or skills"),
-      stringFlag("--path", "Install target directory"),
-      boolFlag("--prune", "Remove retired skill directories"),
-      boolFlag("--with-csharp-runtime", "Add the C# runtime autoload"),
-    ],
-    risk: "high",
-  }),
-  define({ group: "setup", subcommand: "status", description: "Show setup state", tools: ["setup_status"] }),
-
-  define({
-    group: "skill",
-    subcommand: "list",
-    description: "List bundled skill books",
-    tools: ["skill_list"],
-    flags: [boolFlag("--offline", "Never use the network")],
-  }),
-  define({
-    group: "skill",
-    subcommand: "show",
-    description: "Print one skill book",
-    tools: ["skill_show"],
-    positional: [positional("name", "Skill book name")],
-    flags: [stringFlag("--skill-file", "Auxiliary file path")],
-  }),
-  define({
-    group: "skill",
-    subcommand: "install",
-    description: "Install skill books",
-    tools: ["skill_install"],
-    flags: [stringFlag("--path", "Install target directory"), boolFlag("--prune", "Remove retired books")],
-    risk: "high",
-  }),
-  define({
-    group: "skill",
-    subcommand: "sync",
-    description: "Preview or apply managed skill-tree upgrades",
-    tools: ["skill_sync"],
-    flags: [
-      stringFlag("--path", "Install target directory"),
-      boolFlag("--dry-run", "Preview changes without writing"),
-      boolFlag("--force-install", "Force a managed repair"),
-      boolFlag("--prune", "Remove retired books"),
-    ],
-    risk: "high",
-  }),
-
-  define({ group: "plugin", subcommand: "list", description: "List installed plugins", tools: ["plugin_list"] }),
-  define({
-    group: "plugin",
-    subcommand: "install",
-    description: "Install the Godot addon",
-    tools: ["plugin_install"],
-    positional: [positional("dir", "Project directory", false)],
-    flags: [boolFlag("--with-csharp-runtime", "Add the C# runtime autoload")],
-    risk: "high",
-  }),
-  define({
-    group: "plugin",
-    subcommand: "enable",
-    description: "Enable a plugin",
-    tools: ["plugin_enable"],
-    positional: [positional("name", "Plugin name")],
-    risk: "low",
-  }),
-
   define({ group: "cache", subcommand: "list", description: "List cache manifests", tools: ["cache_list"] }),
   define({ group: "cache", subcommand: "info", description: "Show cache root, count, and size", tools: ["cache_info"] }),
   define({
@@ -1268,23 +1306,6 @@ export const COMMAND_SPECS: ReadonlyArray<CommandSpec> = [
     flags: [boolFlag("--ci", "Stable machine-readable checks with codes and remediation"), ...targetFlags()],
   }),
 
-  define({ group: "config", subcommand: "list", description: "List CLI configuration", tools: ["config_list"] }),
-  define({
-    group: "config",
-    subcommand: "get",
-    description: "Read one configuration key",
-    tools: ["config_get"],
-    positional: [positional("key", "Configuration key")],
-  }),
-  define({
-    group: "config",
-    subcommand: "set",
-    description: "Write one configuration key",
-    tools: ["config_set"],
-    positional: [positional("key", "Configuration key"), positional("value", "New value")],
-    risk: "low",
-  }),
-
   define({
     group: "shell",
     subcommand: "run",
@@ -1296,9 +1317,39 @@ export const COMMAND_SPECS: ReadonlyArray<CommandSpec> = [
     long_running: true,
   }),
 
-  define({ group: "completion", subcommand: "bash", description: "Print bash completion from the command spec", tools: ["completion_bash"] }),
-  define({ group: "completion", subcommand: "zsh", description: "Print zsh completion from the command spec", tools: ["completion_zsh"] }),
-  define({ group: "completion", subcommand: "fish", description: "Print fish completion from the command spec", tools: ["completion_fish"] }),
+  define({
+    group: "skills",
+    subcommand: "list",
+    description: "List bundled skill books",
+    tools: ["skill_list"],
+    flags: [boolFlag("--offline", "Never use the network")],
+  }),
+  define({
+    group: "skills",
+    subcommand: "show",
+    description: "Print one skill book",
+    tools: ["skill_show"],
+    positional: [positional("name", "Skill book name")],
+    flags: [stringFlag("--skill-file", "Auxiliary file path")],
+  }),
+  define({
+    group: "install",
+    subcommand: "skills",
+    description: "Install skill books",
+    tools: ["skill_install"],
+    flags: [stringFlag("--path", "Install target directory"), boolFlag("--prune", "Remove retired books")],
+    risk: "high",
+  }),
+  define({
+    group: "install",
+    subcommand: "plugin",
+    description: "Install the Godot addon",
+    tools: ["plugin_install"],
+    positional: [positional("dir", "Project directory", false)],
+    flags: [boolFlag("--with-csharp-runtime", "Add the C# runtime autoload")],
+    risk: "high",
+  }),
+
 ];
 
 export const LEGACY_ALIASES: ReadonlyArray<readonly [string, string]> = [
@@ -1309,44 +1360,28 @@ export const LEGACY_ALIASES: ReadonlyArray<readonly [string, string]> = [
   ["search", "tool.search"],
   ["describe", "tool.describe"],
   ["call", "tool.call"],
-  ["batch", "tool.batch"],
   ["list", "editor.list"],
   ["start", "editor.start"],
   ["stop", "editor.stop"],
   ["restart", "editor.restart"],
   ["logs", "logs.show"],
   ["docs", "docs.status"],
-  ["skills", "skill.list"],
-  ["skills list", "skill.list"],
-  ["skills show", "skill.show"],
+  ["skills", "skills.list"],
+  ["skills list", "skills.list"],
+  ["skills show", "skills.show"],
   ["tools", "tool.list"],
   ["projects", "project.list"],
   ["cache", "cache.list"],
-  ["install", "setup.install"],
-  ["install skills", "skill.install"],
-  ["install plugin", "plugin.install"],
+  ["install", "install.skills"],
+  ["install skills", "install.skills"],
+  ["install plugin", "install.plugin"],
   ["update", "update.run"],
   ["trace", "trace.list"],
   ["monitor", "monitor.status"],
 ];
 
-export interface FlagMigration {
-  from: string;
-  to: string;
-  reason: string;
-}
-
-export const FLAG_MIGRATIONS: ReadonlyArray<FlagMigration> = [
-  { from: "--direct", to: "gda tool call", reason: "one generic call surface" },
-  { from: "--input", to: "--confirm", reason: "business confirmation replaces interactive input responses" },
-  { from: "--async", to: "gda job", reason: "jobs are a first-class command group" },
-  { from: "--json", to: "--format json", reason: "one output format flag with a compatibility alias" },
-  { from: "--force", to: "--force-stop / --force-clear / --force-install", reason: "one meaning per command" },
-  { from: "--all", to: "--all-projects / --all-buckets", reason: "one meaning per command" },
-  { from: "--file", to: "--report-file / --skill-file / --input-file", reason: "one meaning per command" },
-  { from: "--probe", to: "--probe-level / --probe-port", reason: "one meaning per command" },
-  { from: "--format (trace export)", to: "--export-format", reason: "output format and export format separated" },
-];
+export type { FlagMigration } from "./args";
+export { FLAG_MIGRATIONS } from "./args";
 
 export const EXIT_CODE_HELP: ReadonlyArray<readonly [number, string]> = [
   [0, "success"],
@@ -1354,7 +1389,6 @@ export const EXIT_CODE_HELP: ReadonlyArray<readonly [number, string]> = [
   [2, "transport or environment failure"],
   [3, "usage error"],
   [4, "confirmation required"],
-  [5, "user declined confirmation"],
   [130, "interrupted"],
 ];
 
@@ -1369,10 +1403,80 @@ export function isGroup(name: string | undefined): boolean {
   return name !== undefined && GROUP_NAMES.has(name);
 }
 
-export function toolRisk(tool: string): RiskLevel {
-  for (const spec of COMMAND_SPECS) {
-    if (spec.tools.includes(tool)) return spec.risk;
+const HIGH_RISK_TOOLS: ReadonlySet<string> = new Set([
+  "code_execute",
+  "delete_scene_node",
+  "execute_script",
+  "game_scene_control",
+  "game_stop",
+  "os_process",
+  "shell_run",
+]);
+
+const LOW_RISK_TOOLS: ReadonlySet<string> = new Set([
+  "get_debugger_scene_tree",
+  "get_editor_state",
+  "get_game_state",
+  "get_tool_detail",
+  "list_categories",
+  "ping",
+  "physics_query",
+  "search_tools",
+  "system_status",
+]);
+
+const GDA_TOOL_PREFIXES: ReadonlyArray<string> = [
+  "audio_",
+  "cache_",
+  "debug_",
+  "editor_",
+  "game_",
+  "install_",
+  "job_",
+  "monitor_",
+  "os_",
+  "project_",
+  "resource_",
+  "scene_",
+  "script_",
+  "tilemap_",
+  "trace_",
+  "update_",
+];
+
+let toolSideEffects: ReadonlyMap<string, string> | null = null;
+
+export function setToolSideEffects(entries: ReadonlyMap<string, string> | null): void {
+  toolSideEffects = entries === null ? null : new Map(entries);
+}
+
+export function noteToolSideEffect(name: string, sideEffect: string): void {
+  const next = new Map(toolSideEffects ?? new Map<string, string>());
+  next.set(name, sideEffect);
+  toolSideEffects = next;
+}
+
+export function sideEffectRisk(sideEffect: string | undefined): RiskLevel {
+  if (sideEffect === undefined) return "high";
+  const normalized = sideEffect.toLowerCase();
+  if (normalized === "destructive" || normalized === "process" ||
+      normalized === "code_execute" || normalized === "game_runtime") {
+    return "high";
   }
+  if (normalized === "writes_file" || normalized === "writes_config" ||
+      normalized === "writes_scene" || normalized === "shows_alert" ||
+      normalized === "modifies_window") {
+    return "low";
+  }
+  return normalized === "none" ? "none" : "high";
+}
+
+export function toolRisk(tool: string): RiskLevel {
+  const fromServer = toolSideEffects?.get(tool);
+  if (fromServer !== undefined) return sideEffectRisk(fromServer);
+  if (HIGH_RISK_TOOLS.has(tool)) return "high";
+  if (LOW_RISK_TOOLS.has(tool)) return "none";
+  if (GDA_TOOL_PREFIXES.some((prefix) => tool.startsWith(prefix))) return "high";
   return "none";
 }
 
@@ -1416,7 +1520,7 @@ export function extractCommandTokens(argv: string[]): CommandTokens {
     if (token === "--") break;
     if (token.startsWith("-")) {
       const name = token.split("=", 1)[0];
-      const takesValue = GLOBAL_STRING_FLAGS[name] !== undefined && !token.includes("=");
+      const takesValue = GLOBAL_FLAG_TYPES[name] === "string" && !token.includes("=");
       i += takesValue ? 2 : 1;
       continue;
     }
@@ -1429,18 +1533,14 @@ export function extractCommandTokens(argv: string[]): CommandTokens {
 }
 
 function globalFlagTypes(): Map<string, FlagType> {
-  const types = new Map<string, FlagType>();
-  for (const name of GLOBAL_SCOPE_FLAGS) {
-    if (GLOBAL_STRING_FLAGS[name] !== undefined) types.set(name, "string");
-    else if (GLOBAL_BOOLEAN_FLAGS[name] !== undefined) types.set(name, "boolean");
-  }
-  return types;
+  return new Map<string, FlagType>(Object.entries(GLOBAL_FLAG_TYPES));
 }
 
 export function globalFlags(): CommandFlag[] {
   const types = globalFlagTypes();
   for (const name of Object.keys(VALUE_ALIASES)) types.set(name, "boolean");
   return [...types.entries()]
+    .filter(([name]) => !RETIRED_FLAGS.has(name))
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([name, type]) => ({
       name,
@@ -1459,12 +1559,10 @@ export function parseCommandArgs(spec: CommandSpec, argv: string[]): ParsedComma
   const allowed = globalFlagTypes();
   const repeatable = new Set<string>();
   for (const flag of spec.flags) {
-    if (flag.scope === "command") {
-      allowed.set(flag.name, flag.type);
-      if (flag.repeatable === true || repeatableFlag(flag.name)) repeatable.add(flag.name);
-    }
+    allowed.set(flag.name, flag.type);
+    if (flag.repeatable === true || repeatableFlag(flag.name)) repeatable.add(flag.name);
   }
-  for (const name of GLOBAL_SCOPE_FLAGS) {
+  for (const name of Object.keys(GLOBAL_FLAG_TYPES)) {
     if (repeatableFlag(name)) repeatable.add(name);
   }
   const options: Record<string, string | number | boolean | string[]> = {};
@@ -1491,9 +1589,15 @@ export function parseCommandArgs(spec: CommandSpec, argv: string[]): ParsedComma
     }
     const eq = token.indexOf("=");
     const name = eq === -1 ? token : token.slice(0, eq);
+    if (RETIRED_FLAGS.has(name)) {
+      throw usageError(spec, flagMigrationMessage(name) ?? `unknown option ${name}`);
+    }
     const alias = VALUE_ALIASES[name];
     const type = allowed.get(name);
-    if (alias === undefined && type === undefined) throw usageError(spec, `unknown option ${name}`);
+    if (alias === undefined && type === undefined) {
+      const migration = flagMigrationMessage(name);
+      throw usageError(spec, migration ?? `unknown option ${name}`);
+    }
     if (!repeatable.has(name) && seen.has(name)) {
       throw usageError(spec, `option ${name} specified more than once`);
     }
@@ -1526,6 +1630,10 @@ export function parseCommandArgs(spec: CommandSpec, argv: string[]): ParsedComma
         options[name] = value;
       }
     }
+    if (alias === undefined) {
+      const key = FLAG_OPTION_KEYS[name];
+      if (key !== undefined) (options as Record<string, unknown>)[key] = options[name];
+    }
     if (flag?.conflictsWith !== undefined) {
       for (const other of flag.conflictsWith) {
         if (options[other] !== undefined) throw usageError(spec, `option ${name} conflicts with ${other}`);
@@ -1549,6 +1657,60 @@ export function parseCommandArgs(spec: CommandSpec, argv: string[]): ParsedComma
     }
   }
   return { spec, options, positionals };
+}
+
+
+const ALL_KNOWN_FLAGS: CommandFlag[] = (() => {
+  const flags = new Map<string, CommandFlag>();
+  for (const flag of [...globalFlags(), ...COMMAND_SPECS.flatMap((entry) => entry.flags)]) {
+    if (!flags.has(flag.name)) flags.set(flag.name, { ...flag, conflictsWith: undefined });
+  }
+  for (const [name, type] of Object.entries(LEGACY_GLOBAL_FLAG_TYPES)) {
+    if (!flags.has(name)) {
+      flags.set(name, { name, type, scope: "global", description: "Global option", repeatable: repeatableFlag(name) });
+    }
+  }
+  return [...flags.values()];
+})();
+
+const GLOBAL_FALLBACK_SPEC: CommandSpec = define({
+  group: "gda",
+  subcommand: "options",
+  description: "Global options",
+  flags: ALL_KNOWN_FLAGS,
+  positional: [{ name: "args", type: "string", required: false, description: "Command arguments", repeatable: true }],
+});
+
+export function parseGlobalOptions(argv: string[]): ParsedCommandArgs {
+  return parseCommandArgs(GLOBAL_FALLBACK_SPEC, argv);
+}
+
+export const TOP_LEVEL_COMMANDS: ReadonlyArray<{ name: string; description: string }> = [
+  ...LEGACY_ALIASES.filter(([from]) => !from.includes(" ") && from !== "diagnose")
+    .map(([from, to]) => ({ name: from, description: findSpec(to)?.description ?? "" })),
+  { name: "batch", description: "Run multiple tool calls over one native IPC session" },
+].sort((a, b) => a.name.localeCompare(b.name));
+
+export function rootHelpText(): string {
+  return [
+    `gda ${CLI_VERSION} — Godot Autopilot CLI`,
+    "",
+    "Usage:",
+    "  gda [global options] <command> [args...]",
+    "",
+    "Commands:",
+    ...TOP_LEVEL_COMMANDS.map((entry) => `  ${entry.name.padEnd(12)} ${entry.description}`),
+    "",
+    "Global options:",
+    "  --format <json>  Machine output format; --json is the compatibility alias",
+    ...ALL_KNOWN_FLAGS.filter((flag) => flag.name !== "--format").sort((a, b) => a.name.localeCompare(b.name)).map(flagLine),
+    "",
+    "Domains:",
+    ...COMMAND_GROUPS.map((group) => `  ${group.name.padEnd(12)} ${group.description}`),
+    "",
+    "Exit codes:",
+    ...EXIT_CODE_HELP.map(([code, label]) => `  ${code}  ${label}`),
+  ].join("\n");
 }
 
 function flagLine(flag: CommandFlag): string {
@@ -1723,7 +1885,7 @@ export function buildManifest(): CommandManifest {
         invoke: `gda ${spec.path.replace(".", " ")}`,
       })),
     aliases: [...COMMAND_ALIASES.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([from, to]) => ({ from, to })),
-    flag_migrations: FLAG_MIGRATIONS,
+    flag_migrations: FLAG_MIGRATIONS.filter((migration) => migration.from !== "--port"),
     exit_codes: EXIT_CODE_HELP.map(([code, meaning]) => ({ code, meaning })),
   };
 }

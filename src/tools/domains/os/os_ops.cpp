@@ -1,4 +1,6 @@
 #include "tools/domains/os/os_ops.hpp"
+#include "tools/base/job_wait.hpp"
+#include "tools/base/tool_args.hpp"
 #include "tools/domains/os/os_process_timeout.hpp"
 #include "core/config.hpp"
 #include "core/observability/log_system.hpp"
@@ -222,12 +224,10 @@ JV handle_os_alert(const JV &args) {
   LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                             "show_os_alert called");
 
-  auto *text_p = args.Find("text");
-  if (!text_p || !text_p->IsString()) {
-    JV e(JV::object_tag);
-    e["error"] = JV("missing required parameter: text");
-    return e;
-  }
+  const JV *text_p = args.Find("text");
+  const std::string text_value = text_p != nullptr && text_p->IsString()
+                                     ? text_p->GetString()
+                                     : std::string();
 
   bool modal = false;
   if (auto *modal_p = args.Find("modal")) {
@@ -243,7 +243,7 @@ JV handle_os_alert(const JV &args) {
     return e;
   }
 
-  std::string text = text_p->GetString();
+  std::string text = text_value;
   std::string title = "Alert!";
   auto *title_p = args.Find("title");
   if (title_p && title_p->IsString()) {
@@ -286,16 +286,14 @@ JV handle_os_create_process(const JV &args) {
     return util::error_json("unknown or invalid parameter for create_os_process");
   auto *path_p = args.Find("path");
   if (!path_p || !path_p->IsString()) {
-    JV e(JV::object_tag);
-    e["error"] = JV("missing required parameter: path");
-    return e;
+    return util::arg_error_json(util::ErrorCode::missing_parameter,
+                              "missing required parameter: path");
   }
 
   auto *args_p = args.Find("arguments");
   if (!args_p || !args_p->IsArray()) {
-    JV e(JV::object_tag);
-    e["error"] = JV("missing required parameter: arguments (array)");
-    return e;
+    return util::arg_error_json(util::ErrorCode::missing_parameter,
+                              "missing required parameter: arguments (array)");
   }
 
   auto *os = godot::OS::get_singleton();
@@ -334,14 +332,16 @@ JV handle_os_execute(const JV &args) {
   auto *path_p = args.Find("path");
   if (!path_p || !path_p->IsString()) {
     JV e(JV::object_tag);
-    e["error"] = JV("missing required parameter: path");
+    return util::arg_error_json(util::ErrorCode::missing_parameter,
+                              "missing required parameter: path");
     return e;
   }
 
   auto *args_p = args.Find("arguments");
   if (!args_p || !args_p->IsArray()) {
     JV e(JV::object_tag);
-    e["error"] = JV("missing required parameter: arguments (array)");
+    return util::arg_error_json(util::ErrorCode::missing_parameter,
+                              "missing required parameter: arguments (array)");
     return e;
   }
 
@@ -407,8 +407,9 @@ JV handle_os_execute(const JV &args) {
   wait["kind"] = JV("os_process");
   wait["id"] = JV(op_id);
   wait["timeout_ms"] = JV(timeout_ms);
-  JV marker(JV::object_tag);
-  marker["__gda_wait"] = std::move(wait);
+  const std::string task_id =
+      job_wait::start("os_process", 0, timeout_ms, wait.Dump());
+  JV marker = job_wait::mark(task_id, 0, timeout_ms);
   LogSystem::instance().log_detailed(
       LogLevel::Info, LogCategory::Tools,
       "execute_os_process started a non-blocking external process",
@@ -459,9 +460,9 @@ JV wait_os_process(int64_t op_id, int64_t timeout_ms) {
     const int64_t remaining_ms = deadline_ms - steady_now_ms();
     if (remaining_ms <= 0)
       break;
-    const JV slice = dispatch::run_main_thread_slice(
-        queue, "execute_os_process",
-        [op_id]() { return advance_os_process(op_id); }, remaining_ms);
+    const JV slice = dispatch::submit_with_budget(
+        queue, dispatch::make_submit_request("execute_os_process", remaining_ms),
+        [op_id]() { return advance_os_process(op_id); }).result;
     if (slice.Find("error") != nullptr)
       return slice;
     const auto *done_p = slice.Find("done");
@@ -480,9 +481,9 @@ JV wait_os_process(int64_t op_id, int64_t timeout_ms) {
       pid = state->pid;
   }
   bool termination_confirmed = false;
-  const JV kill_result = dispatch::run_main_thread_slice(
-      queue, "execute_os_process kill",
-      [op_id]() { return kill_os_process(op_id); }, kProcessKillBudgetMs);
+  const JV kill_result = dispatch::submit_with_budget(
+      queue, dispatch::make_submit_request("execute_os_process kill", kProcessKillBudgetMs),
+      [op_id]() { return kill_os_process(op_id); }).result;
   const JV *killed_p = kill_result.Find("killed");
   if (killed_p != nullptr && killed_p->IsBool()) {
     termination_confirmed = killed_p->GetBool();
@@ -699,10 +700,12 @@ JV handle_os_kill(const JV &args) {
   int32_t pid = static_cast<int32_t>(pid_p->GetInt());
   if (pid_p->GetInt() <= 0 || pid_p->GetInt() > INT32_MAX)
     return util::error_json("pid must be a positive 32-bit integer");
-  godot::Error err = os->kill(pid);
+  const godot::Error err = os->kill(pid);
+  if (err != godot::Error::OK)
+    return util::engine_error_json(static_cast<int64_t>(err), "kill_os_process");
 
   JV r(JV::object_tag);
-  r["result"] = JV(static_cast<int64_t>(err));
+  r["result"] = JV("ok");
   LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                             "kill_os_process completed");
   return r;
@@ -838,7 +841,8 @@ JV handle_os_move_to_trash(const JV &args) {
   auto *path_p = args.Find("path");
   if (!path_p || !path_p->IsString()) {
     JV e(JV::object_tag);
-    e["error"] = JV("missing required parameter: path");
+    return util::arg_error_json(util::ErrorCode::missing_parameter,
+                              "missing required parameter: path");
     return e;
   }
 
@@ -860,10 +864,13 @@ JV handle_os_move_to_trash(const JV &args) {
   if (auto *ps = godot::ProjectSettings::get_singleton()) {
     os_path = ps->globalize_path(os_path);
   }
-  godot::Error err = os->move_to_trash(os_path);
+  const godot::Error err = os->move_to_trash(os_path);
+  if (err != godot::Error::OK)
+    return util::engine_error_json(static_cast<int64_t>(err),
+                                     "move_os_file_to_trash");
 
   JV r(JV::object_tag);
-  r["result"] = JV(static_cast<int64_t>(err));
+  r["result"] = JV("ok");
   LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                             "move_os_file_to_trash completed");
   return r;
@@ -910,12 +917,10 @@ JV handle_os_shell_open(const JV &args) {
   LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                             "open_os_path called");
 
-  auto *uri_p = args.Find("uri");
-  if (!uri_p || !uri_p->IsString()) {
-    JV e(JV::object_tag);
-    e["error"] = JV("missing required parameter: uri");
-    return e;
-  }
+  const JV *uri_p = args.Find("uri");
+  const std::string uri_value = uri_p != nullptr && uri_p->IsString()
+                                    ? uri_p->GetString()
+                                    : std::string();
 
   auto *os = godot::OS::get_singleton();
   if (!os) {
@@ -924,11 +929,13 @@ JV handle_os_shell_open(const JV &args) {
     return e;
   }
 
-  std::string uri = uri_p->GetString();
-  godot::Error err = os->shell_open(godot::String(uri.c_str()));
+  std::string uri = uri_value;
+  const godot::Error err = os->shell_open(godot::String(uri.c_str()));
+  if (err != godot::Error::OK)
+    return util::engine_error_json(static_cast<int64_t>(err), "open_os_path");
 
   JV r(JV::object_tag);
-  r["result"] = JV(static_cast<int64_t>(err));
+  r["result"] = JV("ok");
   LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                             "open_os_path completed");
   return r;

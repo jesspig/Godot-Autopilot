@@ -1,0 +1,99 @@
+bun test v1.4.5 (a7733435c)
+
+cli\tests\args.test.ts:
+(pass) 全局选项 > --quiet 不再被识别，报用法错误 [0.42ms]
+(pass) 全局选项 > --force-any 被识别且 --force 仍给出迁移提示 [0.10ms]
+(pass) 全局选项 > 帮助文本不含 --quiet [0.04ms]
+(pass) 全局选项 > --pretty 与 --raw 仍被识别 [0.02ms]
+(pass) 全局选项 > --offline 被识别
+(pass) 全局选项 > 寻址三选项 --id/--port/--project 仍被识别 [0.03ms]
+
+cli\tests\help-snapshots.test.ts:
+(pass) 帮助输出快照 > editor.stop 子命令帮助由 spec 字段稳定生成 [1.20ms]
+(pass) 帮助输出快照 > 每个 spec 有独立子命令帮助且首行与路径一致 [4.14ms]
+(pass) 帮助输出快照 > 领域帮助列出全部二级动作，不把 search/filter/categories 当一级 [0.63ms]
+(pass) 帮助输出快照 > gda commands --help 列出所有一级领域 [0.10ms]
+
+cli\tests\lifecycle.test.ts:
+(pass) list > 空登记输出 [] 且 exit 0 [199.65ms]
+(pass) list > 只输出存活实例并标注 live [2472.27ms]
+(pass) list > --pretty 输出缩进多行 [1524.07ms]
+(skip) start > headless 启动写入登记并探测就绪
+(skip) start > ping 直达探测 1s 内就绪
+(skip) start > 同工程已有活跃实例时拒绝启动并给出端口、进程号与可操作提示
+(skip) start > 未知多实例取值拒绝第二实例
+(skip) start > 带空白大写 TRUE 允许第二实例
+(skip) start > 无活跃实例时正常启动且不给出冲突提示
+(skip) start > 显式指定端口时按用户意图启动并给出冲突提示
+(skip) start > 显式指定端口与既有实例同端口时提示端口已被占用
+(skip) start > 默认执行 import 预步，--no-import 跳过
+(skip) start > --play 就绪后调用 play_editor_current_scene
+(skip) start > 端口被占用时自动跳过选择下一个
+(skip) start > 显式 --port 直接使用
+(skip) start > 非 headless 不注入无头环境
+(skip) start > 就绪超时返回 exit 2、终止编辑器、清 pending 日志且不登记
+(skip) start > 编辑器进程立即退出时不登记、清 pending 日志且不留残留
+(skip) start > 就绪探测失败时终止进程、清理 pending 日志且不登记
+(pass) stop > 未命中提示 gda list 且 exit 2 [179.86ms]
+(pass) stop > 缺少 id 与 project 报用法错误 [176.97ms]
+(pass) stop > 优雅停止失败不静默升级，提示 --force-stop 且保留登记 [3458.40ms]
+(pass) stop > --force-stop 终止进程并清理登记 [2035.54ms]
+(pass) stop > 陈旧登记复用 pid 时拒绝停止且保留登记与进程 [2199.65ms]
+(pass) stop > 陈旧登记即使端点存活也拒绝停止 [2265.13ms]
+(pass) stop > 统一时间源登记的正常实例可停止 [2565.84ms]
+(pass) stop > 无法验证身份时必须 force-any 才发送信号 [3549.83ms]
+(pass) stop > 进程已死时直接清理登记 [1550.93ms]
+(pass) stop > --project 按工程路径定位实例 [2360.35ms]
+(pass) stop > --id 终止登记实例并清理登记 [1909.29ms]
+(pass) stop > --port 终止该端口上的登记实例 [2171.55ms]
+(pass) stop > --port 无登记实例时报传输错误且不输出 ok:true [183.35ms]
+(pass) stop > --id 与 --port 互斥报用法错误 [182.70ms]
+(pass) stop > 位置 id 与 --id 互斥报用法错误 [182.91ms]
+(pass) stop > 含 .. 的相对 --project 在寻址链与 stop 下解析到同一实例 [2763.98ms]
+(pass) logs > 默认输出全部行，--tail 截取末 N 行 [872.56ms]
+(pass) logs > 实例未登记与日志文件缺失均报传输错误 [876.76ms]
+(pass) logs > 缺少 id 报用法错误 [181.83ms]
+(pass) CLI 端到端 > gda list 空登记输出 [] 且 exit 0 [233.46ms]
+(pass) CLI 端到端 > gda stop nope 未命中 exit 2 [235.76ms]
+(pass) T-08 命令树与 alias > gda editor list 空登记输出 [] [236.08ms]
+(pass) T-08 命令树与 alias > gda editor status 无实例输出原生状态错误且无传输专属字段 [241.90ms]
+(pass) T-08 命令树与 alias > gda editor stop 未命中 exit 2 [234.99ms]
+(pass) T-08 命令树与 alias > projects 旧顶层 alias 仍可用 [227.43ms]
+(pass) T-08 命令树与 alias > ping 旧顶层 alias 帮助指向 editor ping [231.90ms]
+(pass) T-08 命令树与 alias > gda tool categories --offline 无缓存报传输错误 [227.60ms]
+(pass) T-08 命令树与 alias > gda shell 缺少 --protocol ndjson 报用法错误 [237.86ms]
+(pass) T-08 命令树与 alias > gda doctor --ci 输出稳定字段 [242.24ms]
+
+cli\tests\stop_method.test.ts:
+(pass) 停止方法选择 > 显式强制时强制 [0.02ms]
+(pass) 停止方法选择 > 无窗口实例强制，因为没有窗口可响应优雅关闭请求 [0.01ms]
+(pass) 停止方法选择 > 有窗口且未强制时优雅关闭
+(pass) 停止身份证据门禁 > 同源登记与观测时间一致时允许停止 [0.63ms]
+(pass) 停止身份证据门禁 > 登记时间陈旧或不可解析时拒绝，端点存活或 force-any 才放行 [0.08ms]
+(pass) 停止身份证据门禁 > 仅读到创建时间不构成证据 [0.02ms]
+(pass) 进程创建时间读取 > Windows 时间字符串解析为有限毫秒值 [0.04ms]
+(pass) 进程创建时间读取 > 非数字或非安全整数 pid 不进入探测命令 [0.05ms]
+
+16 tests skipped:
+(skip) start > headless 启动写入登记并探测就绪
+(skip) start > ping 直达探测 1s 内就绪
+(skip) start > 同工程已有活跃实例时拒绝启动并给出端口、进程号与可操作提示
+(skip) start > 未知多实例取值拒绝第二实例
+(skip) start > 带空白大写 TRUE 允许第二实例
+(skip) start > 无活跃实例时正常启动且不给出冲突提示
+(skip) start > 显式指定端口时按用户意图启动并给出冲突提示
+(skip) start > 显式指定端口与既有实例同端口时提示端口已被占用
+(skip) start > 默认执行 import 预步，--no-import 跳过
+(skip) start > --play 就绪后调用 play_editor_current_scene
+(skip) start > 端口被占用时自动跳过选择下一个
+(skip) start > 显式 --port 直接使用
+(skip) start > 非 headless 不注入无头环境
+(skip) start > 就绪超时返回 exit 2、终止编辑器、清 pending 日志且不登记
+(skip) start > 编辑器进程立即退出时不登记、清 pending 日志且不留残留
+(skip) start > 就绪探测失败时终止进程、清理 pending 日志且不登记
+
+ 50 pass
+ 16 skip
+ 0 fail
+ 888 expect() calls
+Ran 66 tests across 4 files. [37.62s]

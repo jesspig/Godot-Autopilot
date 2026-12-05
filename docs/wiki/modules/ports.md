@@ -1,15 +1,14 @@
 ---
 type: 模块文档
 title: 端口与实例登记
-description: 单一监听端口承载 MCP 端点、端口解析优先级与随机候选序列、首次持久化与冲突重随机、实例登记结构与全局索引、CLI 侧五级发现链与回溯、本机 IPC 通道、异常退出后的端口与登记自愈、传输层工作线程的退出契约
+description: GCP 原生 IPC 端点、per-instance 登记结构、CLI 侧寻址链与两套注册表、环回绑定、鉴权帧与传输线程退出契约
 tags:
   - 模块
   - 端口
   - 实例登记
   - 发现链
-timestamp: "2026-11-23T17:28:29+08:00"
+timestamp: "2026-12-05T14:39:16+08:00"
 resource:
-  - src/core/transport/port_resolver.cpp
   - src/core/transport/port_recovery.hpp
   - src/core/server_context.cpp
   - src/core/storage/instance_registry.cpp
@@ -22,214 +21,127 @@ resource:
 
 # 端口与实例登记
 
-> **0.3.2**：REST `/api`、API token 与 `endpoints.api` 已移除；端口仍由插件持有并写入实例登记，CLI `--port` 仅作连接覆写。`McpConfigDock` 状态区已删除，端口/错误改由 `gda status` 与日志面板承担。
+> 审计日期：2026-12-03（本轮增量同步：GCP 原生 IPC 帧/鉴权契约、per-instance 登记、退役端口选择器的拒绝口径；数值以 [测试体系](../tests.md)「数值核算总表」为准）
 
-> 审计日期：2026-11-23（本轮增量同步：IPC 帧长/令牌契约与不回退重发、存储原子写入、端口常量收敛；端口随机化语义见正文）
+## 端点模型：原生 IPC 而非端口覆盖
 
-## 端口模型：一个端口，MCP 端点
+插件的控制面只有 GCP 原生 IPC：4 字节大端长度前缀 + UTF-8 JSON 帧，单帧上限 4 MiB，帧体见 `src/core/protocol/gcp_envelope.hpp`，实现见 `src/core/transport/ipc_transport.cpp`、`src/core/transport/ipc_framing.cpp`、`src/core/transport/ipc_endpoint.cpp`。
 
-插件**只监听一个 TCP 端口**，该端口承载本机 HTTP 路由（`GDA_MCP_PATH`，Streamable HTTP / JSON-RPC / SSE）。0.3.2 起 REST `/api` 与 API token 已移除，端口只承载 CLI 连接与插件本机 IPC 通道。
+- Windows 走 loopback TCP：绑定 `127.0.0.1:0`，实际端口由 OS 分配；POSIX 走 AF_UNIX socket。端点只从 `ipc_transport` 与 per-instance 登记读取，不是可配置端口。
+- `ServerContext` 的 `host_` 固定为 `127.0.0.1`，`port_ = GDA_DEFAULT_PORT`（9527）；非环回绑定在 `start()` 被拒绝。
+- `GODOT_AUTOPILOT_PORT` / `GODOT_AUTOPILOT_HOST` 只被检测并拒绝：`legacy_transport_env_refusal()` 返回 `transport_env_refused`，CLI 侧 `rejectLegacyTransportEnv` 给出用法错误。它们不再覆盖端口、不再触发随机分配；`--port` 也已被 `RETIRED_FLAGS` 与 `rejectPortSelector` 拒绝。
+- 监听、可信客户端与帧大小边界见 [T0 安全边界与并发契约](../security_contract.md) §2。
 
-- 端点路径是常量，不可配置；端口是唯一可配项。
-- 所有 HTTP 请求经同一个自建 HTTP 传输层（[`src/core/transport/http_transport.cpp`](../../../src/core/transport/http_transport.cpp)）与同一把 `CommandQueue`。
-- 监听地址仍**只允许环回**（`127.0.0.1` / `::1`），非环回地址在 `ServerContext::start()` 被拒绝；见 [T0 安全边界与并发契约](../security_contract.md) §2。
+## 原生帧与鉴权
 
-## 端口解析优先级
-
-| 优先级 | 来源 | `PortSource` | 说明 |
-|---|---|---|---|
-| 1 | 环境变量 `GODOT_AUTOPILOT_PORT` | `kEnvExplicit` | 测试与 CI 场景的显式指定；`resolve_explicit_port()` 读取后经 `atoi` 转换 |
-| 2 | 工程级配置偏好（`config.json` 的 `port` 键） | `kConfigExplicit` | 首次随机绑定后由插件写回；`PluginConfig::load_port()` 读取，需 > 0 |
-| 3 | 随机分配 | `kFirstRandom` | 前两级都没有时，在 20000–29999 随机选起点并顺延 |
-| 4 | 冲突重随机 | `kAutoReassigned` | 持久化端口绑定失败时自动重随机并覆盖配置；显式环境变量不触发 |
-
-0.3.2 起控制面板 Apply 已移除，不再有运行期改端口的 UI 通道；需要改端口时设 `GODOT_AUTOPILOT_PORT`（只作本次启动的连接覆盖，不写回配置）。
-
-**环境变量优先于配置**，保证 CI/测试场景不受持久化值影响；环境变量不写回配置。
-
-## 自动分配的随机候选序列
-
-`PortResolver::candidate_sequence(pid)` 生成的是 `[20000, 29999]` 共 10000 个候选的**随机排列**：
-
-1. 不再优先尝试 9527；
-2. 候选区间 `[GDA_PORT_CANDIDATE_BASE, GDA_PORT_CANDIDATE_LIMIT]` = `[20000, 29999]`；
-3. 以 `random_device` + 进程号作为种子打乱，首次绑定取序列头部。
-
-- 候选区间上界为 29999；`GDA_PORT_PROBE_LIMIT` 由 `static_assert` 约束在候选总数之内（`src/core/config.hpp`）。
-- 实际探测时**最多探 256 个候选**（`GDA_PORT_PROBE_LIMIT`）；探完仍未绑定成功即启动失败，错误信息带实际探测次数与最后一次失败原因（`no free port candidate bound after N probes: <原因>`）。
-- 随机排列保证多实例不会总是挤在候选序列头部；同一进程两次启动也会得到不同的起点。
-
-## 显式与自动的失败差异
-
-这是本模型最要紧的一条：**显式指定的端口绑定失败时不自动更换**。
-
-| 场景 | 行为 |
-|---|---|
-| 显式环境变量 | 只尝试该**一个**端口；绑定失败即启动失败，错误信息形如 `the requested port N is unavailable: <原因>`。**不顺延、不换端口**——用户手动改，避免「配置了某个端口却连到了别处」这种难以察觉的错位 |
-| 首次随机 | 按随机候选序列顺延到第一个可用端口，绑定成功后写回工程级配置，`port_source=first_random` |
-| 持久化端口冲突 | 先尝试持久化端口；失败则记 Warning、自动重随机、覆盖配置，`port_source=auto_reassigned` |
-
-端口冲突因此有三种可观测表现：显式冲突表现为**启动失败并报端口不可用**；首次随机表现为**写入新端口**；持久化冲突表现为**静默换端口 + `auto_reassigned` 标记**——所以「客户端连不上」时，先确认实例登记里的 `port` 与 `port_source`，不要假定端口固定。
+- 首帧为 `{v:1,kind:"auth",id,params:{gda_token}}`，插件回 `auth_response`；后续请求为 `{v:1,kind:"request",id,instance_id,method,params:[{key,value,typed_value?}],trace,deadline_ms}`。
+- 现役方法：`hello`、`capabilities.get`、`catalog.list`、`catalog.search`、`catalog.describe`、`call.start`、`call.get`、`events.subscribe`、`events.resume`。工具调用由 `call.start` 提交、`call.get` 取回任务结果。
+- 令牌经 `api_token::generate_token()` 生成 32 字节随机值的十六进制，只写入 per-instance 记录的 `endpoints.ipc.token`，不写日志、不写 trace、不签发令牌文件。
+- 显式 `--socket` 时 CLI 从该 socket 直连；连接失败仅在请求尚未写出时回退到登记的其它端点，**请求一旦写出即不重发**。
 
 ## 实例登记
 
-插件每次成功绑定端口后写一条实例登记，供 CLI 发现链使用。
+插件每次成功启动 IPC 传输后写一条 per-instance 登记，供 CLI 发现链使用。目录布局见 [核心模块](core.md)。
 
 ### 存储位置
 
-实例登记采用「工程级隔离 + 全局汇总」两段式（目录布局见 [核心模块](core.md)）：
+实例登记只有工程级文件，没有全局汇总索引：
 
 | 内容 | 路径 |
 |---|---|
-| 单实例记录 | `<集中根>/projects/<项目名>-<路径哈希前 8 位>/instances/<实例 ID>.json` |
-| 全局索引 | `<集中根>/instances.json` |
+| 单实例记录 | `<gda_home>/projects/<项目名>-<路径哈希前 8 位>/instances/<实例 ID>.json` |
 
-- `<项目名>` 取工程路径的目录名（经非法字符替换并截断到 40 字符）；`<路径哈希前 8 位>` 是归一化工程路径的 FNV-1a 十六进制摘要前 8 位——**同名工程靠哈希区分**，两处同名工程不会互相覆盖。
+- `<项目名>` 取工程路径目录名（非法字符替换、截断 40 字符），`<路径哈希前 8 位>` 为归一化工程路径 FNV-1a 十六进制摘要前 8 位——同名工程靠哈希区分。
 - 实例 ID 形如 `gda-<哈希 8 位>-<进程号>-<启动毫秒时间戳>`，同一工程多次启动互不覆盖。
-- 写单实例记录后**自动重建全局索引**（`update_global_index()` 遍历全部工程目录下的实例文件汇总）；删除实例同样会刷新索引。
-- 条目读取失败或格式非法时**跳过该条并记 Warning**，不阻断其余条目。
+- 读取失败或格式非法的条目跳过并记 Warning，不阻断其余条目。
 
 ### 单实例记录结构
 
 ```json
 {
   "instance_id": "gda-1a2b3c4d-12345-1760000000000",
-  "port": 21437,
+  "port": 9527,
   "pid": 12345,
   "project_path": "C:/path/to/project",
   "endpoints": {
-    "legacyEndpoint": {"host": "127.0.0.1", "port": 21437, "status": "removed"},
-    "ipc": {"present": true, "kind": "unix", "path": "/tmp/gda.sock", "token": "<IPC 令牌>", "protocol": "gcp-native", "framing": "length-prefixed-json", "auth": "token", "version": 1}
+    "ipc": {
+      "kind": "unix",
+      "path": "<集中根>/run/<工程名>-<哈希>.sock",
+      "token": "<IPC 令牌>",
+      "protocol": "gcp-native",
+      "framing": "length-prefixed-json",
+      "auth": "token",
+      "version": 1,
+      "dev": 0,
+      "ino": 0,
+      "pid": 12345,
+      "created_at": 1760000000000
+    }
   },
   "gda_home": "C:/Users/<user>",
   "started_at": 1760000000000,
-  "version": "0.3.2",
-  "port_source": "persisted"
+  "version": "0.3.7"
 }
 ```
 
 关键字段语义：
 
-- `port` 与 `endpoints.mcp.port` 是**同一个端口**。
-- `endpoints.mcp.auth` 为 `"none"`（MCP 面沿用可信客户端模型）；`endpoints.ipc` 存在时，IPC 首帧 `initialize` 需在 `params._meta.gda_token` 带令牌。
-- 0.3.2 起不再有 `api_token` 与 `endpoints.api`（REST 面已移除）。
-- `port_source` 取 `env`、`persisted`、`first_random`、`auto_reassigned`，用于说明本次端口来自哪一级；旧记录缺该字段时按空串处理。
-- `gda_home` 记录本次实例解析出的集中根，便于排查「多用户 / 多 HOME」造成的分叉。
-
-### 全局索引结构
-
-```json
-{"instances": [ { ...单实例记录... } ]}
-```
-
-索引是**全量快照**（每次写/删实例后重建），CLI 侧按「端口匹配」或「工程路径匹配」检索；同一工程有多条记录时优先取**进程存活**的那条，仍有多条则取 `started_at` 最大者（最新启动的那个）。
+- `endpoints.ipc` 含 `kind` 与 `path`（AF_UNIX）或 `host`+`port`（loopback TCP），以及令牌、`protocol="gcp-native"`、`framing="length-prefixed-json"`、`auth="token"`、`version=1` 与 `dev`/`ino`/`pid`/`created_at` 身份字段。
+- `gda_home` 记录本次实例解析出的集中根，便于排查多用户 / 多 HOME 分叉。
+- 写入经 `write_file_atomically()`（唯一临时路径 + rename，失败保留旧目标，POSIX 下 chmod 0600）；目录不可写或磁盘满时该实例对 CLI 不可见，但 IPC 传输本身照常运行。
 
 ## 同一工程的多实例：默认拒绝
 
-插件启动早期（**绑定端口之前**）会检查「同一工程是否已有存活实例」。判据是实例登记里存在 `project_path` 与当前工程相同、且同时满足两个条件的记录：
-
-| 校验 | 手段 | 判定 |
-|---|---|---|
-| 进程存活 | Windows 走 `OpenProcess` + `GetExitCodeProcess`（退出码为 `STILL_ACTIVE` 视为存活；因权限不足查不到时**保守判存活**）；POSIX 走 `kill(pid, 0)`（返回 `EPERM` 视为存活） | 该进程号仍被系统持有 |
-| 端口占用 | 用一个临时套接字去 `bind` 该记录声明的端口（**不设** `SO_REUSEADDR`，否则会与已有监听者共享端口） | 返回 `EADDRINUSE` / `WSAEADDRINUSE` 即端口仍被占用 |
-
-两条**同时成立**才算「确有实例在跑」。这样「上次运行残留的旧记录」（进程已退出、端口已释放）不会被误判成冲突；进程号被系统复用的情况则被端口占用这一条挡住。
-
-命中冲突时插件**拒绝启动**：不监听端口、不写实例登记，并在 `last_error_` 与日志里给出明确提示——已有实例的端口与进程号、关闭另一个编辑器的建议、以及豁免开关。提示出现在日志（`LogSystem`，Error 级）与 `last_error_`（`gda status` 可读）中；提示里不含令牌等敏感信息。提示原文形如 `another Godot Autopilot instance is already running for this project on port 21437 (pid 12345); a second instance on the same project is refused because Godot loads the plugin through a shared temporary copy and the editor can die without any message; close the other editor for this project, or set GODOT_AUTOPILOT_ALLOW_MULTI_INSTANCE=1 to start it anyway on another port (GODOT_AUTOPILOT_PORT=<port>); the editor may still crash while the other instance is running`（生成点为 `src/core/storage/instance_guard.cpp` 的 `conflict_message`）。
-
-检查发生在**写自己的实例登记之前**，且跳过与自身进程号相同的记录，因此不会把自己刚写的记录算成冲突。端口在启动时确定，运行期不再改绑。
-
-### 豁免：允许同工程多实例
-
-调试等场景需要在同一工程开第二个实例时，用环境变量 `GODOT_AUTOPILOT_ALLOW_MULTI_INSTANCE=1` 显式豁免（**默认关闭**；`0` / `false` / `off` 视为关闭，空值同样视为关闭）。豁免后照常启动，端口仍按既有规则解析（显式指定优先，否则自动分配到候选序列里的下一个可用端口）。
-
-豁免只跳过插件侧的拒绝，**不消除 Godot 侧的加载机制**：编辑器加载 GDExtension 时会先把扩展库复制成同目录下的临时副本，第二个编辑器进程可能因此崩溃，而插件代码在扩展加载之后才运行，无法在复制发生前介入。插件侧检查的价值是把「同工程重复开编辑器」从静默崩溃变成一条明确提示，并避免第二个实例悄悄占走另一个端口。
+插件启动早期（绑定 IPC 之前）检查同一工程是否已有存活实例：进程存活（Windows `OpenProcess` + `GetExitCodeProcess`；POSIX `kill(pid, 0)`）与端点占用两条同时成立才算冲突；陈旧登记不误判。命中即拒绝启动、不写登记，并给出含 pid 与端点、不含令牌的提示（`src/core/storage/instance_guard.cpp` 的 `conflict_message`）。`GODOT_AUTOPILOT_ALLOW_MULTI_INSTANCE=1` 可显式豁免；豁免不能消除 Godot 侧 GDExtension 临时副本加载机制的风险。
 
 ## CLI 侧的发现链
 
-CLI 的目标解析是一条**五级优先链**，每一级都记录来源（`source`）与链位（`chain`），便于回溯「我为什么连到了这个端口」：
+目标解析（`cli/src/target.ts`）按以下优先级，每一级记录 `source` 与 `chain`：
 
-| 优先级 | 来源 | `chain` | `source` | 行为 |
-|---|---|---|---|---|
-| 1 | `--port` | `port` | `cli` | 直接端口（1–65535，非法报用法错误） |
-| 2 | `--id` | `id` | `id` | CLI 本地注册表按实例 ID 查找，**须进程存活**，否则报 `unknown instance` |
-| 3 | 环境变量 `GODOT_AUTOPILOT_PORT` | `env` | `env` | 环境变量端口 |
-| 4 | 插件全局实例索引 | `plugin-index` | `project` / `cwd` | 读 `<集中根>/instances.json`，按工程路径匹配（不要求进程存活） |
-| 5 | CLI 本地注册表 | `cli-registry` | `project` / `cwd` | 按工程路径（`--project` 或当前工作目录）找**存活**实例 |
+| 优先级 | 来源 | `chain` | 行为 |
+|---|---|---|---|
+| 1 | `--id` | `id` | CLI 本地注册表按实例 ID 查找，须进程存活 |
+| 2 | `--socket` | `socket` | 显式 IPC socket 路径，直连插件端点 |
+| 3 | `--project` / cwd + plugin-index | `plugin-index` | `readPluginInstanceIndex` 遍历 `<gda_home>/projects/*/instances/*.json`，按 `project_path` 匹配 |
+| 4 | `--project` / cwd + cli-registry | `cli-registry` | CLI 本地 `cli-instances.json` 按工程路径找存活实例 |
 
-**回溯能力**：连接失败时错误信息携带命中的端口、`source` 与 `chain`，便于判断是哪一级解析出的目标。
+`--port` 与 `GODOT_AUTOPILOT_PORT` 已退役：出现即报用法错误。连接失败时错误信息携带命中的来源与链位，便于回溯。
 
 ### 存活校验的两级
 
-| 级别 | 手段 | 判定 |
-|---|---|---|
-| 轻量（默认，`--probe light`） | TCP 连接探测（默认 800ms 超时） | 端口能连上即视为存活 |
-| 严格（`--probe strict`） | 轻量 + 对端点 URL 发一次 HTTP GET | 端口能连上**且**该地址上确实有 HTTP 服务应答才视为存活 |
-
-严格级别能识别「端口被非 HTTP 服务占用」这类假阳性（TCP 通但 HTTP 不通）；代价是多一次 HTTP 往返。注意它只确认「那儿有个 HTTP 服务」，不校验对方是不是 GDA。
+轻量（默认）只做端点可达探测；严格级再加一次身份确认，可识别「端点被其它服务占用」的假阳性。它只确认对方在应答，不校验协议内容；协议身份由 IPC 鉴权帧确认。
 
 ### 两套注册表的分工
 
 | 注册表 | 位置 | 记录者 | 用途 |
 |---|---|---|---|
-| CLI 本地注册表 | `<集中根>/cli/instances.json`（state dir 可由 `GODOT_AUTOPILOT_CLI_HOME` 覆写；同目录下还有 `instances.lock` 与 `logs/`） | `gda start` | CLI 自己拉起的编辑器实例 |
-| 插件全局实例索引 | `<集中根>/instances.json` | 插件（编辑器进程内） | 所有在跑的插件实例，含端口、进程号与 IPC 端点 |
+| CLI 本地注册表 | `<集中根>/cli/cli-instances.json`（state dir 可由 `GODOT_AUTOPILOT_CLI_HOME` 覆写） | `gda start` | CLI 自己拉起的编辑器实例；`CLI_REGISTRY_FILE` 定义于 `cli/src/registry.ts` |
+| 插件 per-instance 文件 | `<gda_home>/projects/*/instances/*.json` | 插件 `InstanceRegistry::write` | 所有在跑的插件实例，含 IPC 端点与令牌 |
 
-两者在发现链上**分处第 4 级与第 5 级**：CLI 先看插件写的全局索引，再退到自己拉起的实例。0.3.2 起不再有 REST 令牌；插件实例的 IPC 端点自带 `gda_token`。CLI 本地注册表的读-改-写纳入单锁 `withRegistryLock()`（`cli/src/registry.ts`，`gda stop` 的移除走该入口），避免并发丢更新；`gda stop` 还先按端点存活二次确认实例身份，身份不符时回退按 pid 停止并告警。
+CLI 读插件侧登记的实现是 `readPluginInstanceIndex`（`cli/src/instances.ts`），只遍历 `projects/*/instances/*.json`，不读全局汇总文件。CLI 本地注册表的读-改-写纳入 `withRegistryLock()`；`gda stop` 还先做端点存活二次确认，身份不符时回退按 pid 停止并告警。
 
-## 控制面端口（已移除）
+## 与 CLI 控制面的关系
 
-0.3.2 起 `gda serve` 控制面已删除（`cli/src/commands/serve.ts` 与 `src/serve/` 不再存在），不再有 CLI 侧本地代理端口；`src/core/config.hpp` 当前也不再定义控制面端口常量与对应静态断言。
-
-## 本机 IPC 通道（2026-11-13 T-03）
-
-插件在 HTTP 端口之外额外监听一条本机 IPC 通道；令牌生成失败（记 Error）或监听失败（记 Warning）时降级为「仅 HTTP」，不影响端口通道。实现见 [`src/core/transport/ipc_transport.cpp`](../../../src/core/transport/ipc_transport.cpp)、[`ipc_framing.cpp`](../../../src/core/transport/ipc_framing.cpp)、[`ipc_endpoint.cpp`](../../../src/core/transport/ipc_endpoint.cpp)。
-
-- **后端**：Windows 使用 loopback TCP（`127.0.0.1` + 随机端口，`kind=tcp`）；POSIX 使用 AF_UNIX（`<集中根>/run/<工程名清洗>-<路径哈希 8 位>.sock`，`kind=unix`）。命名管道作为后续可选后端，当前未进入生产路径。
-- **实例登记**：`endpoints.ipc = {kind, path|name|host+port, token, protocol:"gcp-native", framing:"length-prefixed-json", auth:"token", version:1}`，仅在监听成功时写入；旧记录缺该字段按「无 IPC」处理。
-- **帧语义**：4 字节大端长度 + UTF-8 JSON，单帧上限 `kMaxFrameBytes = 4 MiB`；连接读缓冲上限 `max_wire_buffer_bytes() = kMaxFrameBytes + kLengthPrefixBytes`（4 MiB + 4 字节，`src/core/transport/ipc_framing.hpp`），可容纳满额载荷帧，超限关闭连接；`pump()` 每帧有 accept/read/写回预算。
-- **令牌**：每个实例启动时经 `api_token::generate_token()` 生成 32 字节随机值的十六进制令牌，只写实例索引 `endpoints.ipc.token`；空令牌时 `listen_unix()`/`listen_tcp()` 拒绝监听（消息 `IPC token is empty; refusing to listen`）。首帧必须是 `initialize` 且 `params._meta.gda_token` 经 `constant_time_equals()` 恒定时间比较匹配，否则返回 `-32001 IPC token rejected` 并关闭；令牌不可用时返回 `-32003 IPC token unavailable`。令牌不写日志、不写 trace。
-- **边界**：最大连接 8、在途请求 16、请求超时 60 秒、空闲 10 分钟关闭；超限返回 `-32003 too many in-flight IPC requests`。
-- **回退**：仅当请求**尚未发出**时，IPC 连接不可达才回退 HTTP，`--no-fallback` 可禁止回退；请求已写入 socket 后超时或断连不回退重发（结果未知）；`-32001`/`-32002` 认证失败在 auto 模式下也拒绝降级到无认证 HTTP（见 [T0 安全边界与并发契约](../security_contract.md) §3.4）。
-- **HTTP 写回上限**：每连接 outbox 上限 `max_outbox_bytes_per_connection = 1 MiB`（`src/core/transport/http_transport_ext.hpp`）；追加后超限则置 `close_after_write`/`dead` 并停止后续入列，避免响应无界堆积。
+CLI 不提供本地代理端口；历史控制面命令与插件 REST 面的口径只保留在 [changelog](../changelog/2026-10-23-log.md)。当前 CLI 只通过 GCP 原生 IPC 连接插件，工具发现与调用见 [CLI 载体](cli.md) 与 [工具注册表](tools_registry.md)。
 
 ## 已知限制
 
-- **端口是全局资源，多实例必然分散**：多个编辑器同时开着时，每个实例从 20000–29999 随机取端口，客户端必须先读实例登记再连接，不能假定端口固定。
-- **全局索引是快照**：实例登记改走 `write_file_atomically()`（唯一临时路径 + rename，失败保留旧目标，POSIX 下再 chmod 0600）；目录不可写或磁盘满时写入失败会让该实例对 CLI 不可见，但**不影响 MCP 端点本身**——插件照常监听，CLI 只是找不到它。
-- **IPC 令牌随实例登记分发**：插件不写令牌文件、不写日志/trace、不写工程文件；`endpoints.ipc.token` 是 CLI 的取用点，显式 `--socket` 时 CLI 另可从 `GODOT_AUTOPILOT_IPC_TOKEN` 读取。丢了实例登记需重启插件实例重新签发。
-- **CLI 的集中根解析比插件简单**：CLI 侧为「`GODOT_AUTOPILOT_HOME` 覆写 → `os.homedir()`」两级，不做插件侧的存在性校验；两者在正常环境下指向同一目录，但覆写或异常 HOME 环境下可能分叉。**这不是校验缺失而是分工不同**——CLI 没有「自行推断家目录」的派生层，插件侧那条存在性校验在 CLI 侧没有适用对象；判定与依据见 [核心模块](core.md)「集中根解析」的校验口径。
+- **端点不是固定端口**：loopback TCP 端口由 OS 分配，POSIX 用 AF_UNIX；客户端必须先读实例登记或 `--id` / `--socket`，不能假定端口。
+- **登记是单点文件**：per-instance 文件写入失败会让该实例对 CLI 不可见，但 IPC 传输照常运行；丢失登记需重启实例重新签发令牌。
+- **CLI 集中根解析比插件简单**：CLI 为两级、插件为四级（见 [核心模块](core.md)「集中根解析」），覆写或异常 HOME 环境下两者可能分叉；这是分工不同而非校验缺失。
 
-### 异常退出后的端口与登记残留
+### 异常退出后的登记残留
 
-编辑器崩溃、被强杀或插件未走完退出流程时，**监听端口与实例登记都可能残留**：登记文件仍在（CLI 发现链会指向一个已经不存在的实例），端口在编辑器进程仍存活时也可能被占住。
-
-**下一次启动会自愈并提示**（实现见 [`src/core/transport/port_recovery.hpp`](../../../src/core/transport/port_recovery.hpp)）：
-
-| 步骤 | 行为 |
-|---|---|
-| 启动首次绑定端口 | 扫描全局实例索引，挑出**同一工程**（路径按分隔符归一后比较）的登记，并按进程号判活 |
-| 进程已死的登记 | 视为**残留**，直接删除登记文件并重建全局索引，日志记 `removed the stale instance registration <实例 ID> (pid …, port …)` |
-| 进程仍存活的登记 | 保留，并在**绑定失败**时随错误信息一起给出可操作提示：点名实例 ID、进程号与端口，并说明登记文件在集中根的 `instances` 目录下、可手工删除 |
-| 提示内容 | 只含实例 ID / 进程号 / 端口 / 文件位置，**不含 IPC 令牌** |
-
-因此「崩溃过一次后再启动」不会一直被占：残留登记在下一次启动时自动清理，端口被占用时错误信息会直接指出是哪个实例占着。
-
-**残余窗口**：进程仍存活时端口不会被系统释放（此时自愈只清理登记、不夺端口），需要先结束该进程或改用其它端口；这与「显式端口不自动顺延」的既有约定一致。
+编辑器崩溃或被强杀时 per-instance 文件可能残留。下一次启动由 `src/core/transport/port_recovery.hpp` 甄别：同工程路径归一后比较，按 pid 判活；进程已死的登记文件直接清理并记日志，进程仍存活的保留并在绑定失败时给出含实例 ID / pid / 端点、不含令牌的提示。提示不夺端口，需要先结束该进程。
 
 ### 传输层工作线程的退出契约
 
-自建 HTTP 传输层为每个连接开一个工作线程（见 [`src/core/transport/http_transport.cpp`](../../../src/core/transport/http_transport.cpp)）。线程退出契约由 [`src/core/transport/transport_lifecycle.hpp`](../../../src/core/transport/transport_lifecycle.hpp) 的纯逻辑判定：
-
-- **停止标志**：连接通道的 `closed` 置位后，工作线程不再取新任务，取到任务也直接丢弃退出。
-- **等待预算**：正常停止按 `GDA_RESPONSE_GRACE_MS`（2 秒）有界等待；超时未结束的任务线程被**挂起**（移入堆上容器暂不 join）。
-- **收割时机**：插件退出流程在停服之后做一次短预算收割（同样用 `GDA_RESPONSE_GRACE_MS`），把挂起容器清空——挂起线程在**卸载前**一定已 join，DLL 卸载时不会有本模块的线程在跑。
-- **上界与退出时长**：收割在预算内未结束时改为**阻塞 join**，等待上界为路由处理器剩余时长，本机通道分发超时 **30 秒**（`src/core/transport/mcp_http_shim.cpp` 的 `kDispatchTimeout`）；此时退出最坏拖到约 30 秒，表现为进程迟迟不退、CPU 与内存已归零（线程在等超时）。正常退出因「关队列 → 关本机传输 → 停传输」会先唤醒在途处理器，实测在百毫秒量级。
+线程退出契约由 `src/core/transport/transport_lifecycle.hpp` 的纯逻辑判定：关闭标志置位后不再取新任务；正常停止按 `GDA_RESPONSE_GRACE_MS`（2 秒）有界等待，超时任务挂起；退出流程在停服后做一次短预算收割，把挂起线程在卸载前 join；超时上限按路由处理器的剩余预算控制。正常退出因「关队列 → 关本机传输 → 停传输」先唤醒在途处理器，通常在百毫秒量级。
 
 ## 相关页面
 
-- [核心模块](core.md) —— 集中根与工程级存储布局、根目录解析
-- [CLI 载体](cli.md) —— 命令参考、五级寻址链与 IPC 通道
-- [工具注册表](tools_registry.md) —— 注册管线、meta/full 工具面与 dispatch 预算
-- [T0 安全边界与并发契约](../security_contract.md) —— 环回绑定与端口解析
+- [核心模块](core.md) —— 集中根与工程级存储布局
+- [CLI 载体](cli.md) —— 命令参考、寻址链与 IPC 通道
+- [工具注册表](tools_registry.md) —— 工具面与 dispatch 预算
+- [T0 安全边界与并发契约](../security_contract.md) —— 环回绑定与鉴权
 - [测试体系](../tests.md) —— 数值核算总表

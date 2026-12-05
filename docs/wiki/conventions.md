@@ -19,7 +19,7 @@ resource: src/
 - **命名空间**：`godot_autopilot`（工具子命名空间 `<模块>_ops`，如 `godot_autopilot::scene_ops`）
 - **前缀**：核心常量 `GDA_*`（如 `GDA_DEFAULT_PORT`）；运行时协议 `gda:*`；导出宏 `GDA_EXPORT`
 - **产物与目录**：CMake 目标 `godot-autopilot`，部署到目标 Godot 工程的 `addons/godot-autopilot/`（`--project` 指定，口径见 [构建与部署](build.md)）
-- **工具命名**：约定 `<动词>_<类别>_<维度>_<对象>_<修饰>`（snake_case，**以动词置首为主导**，如 `create_scene_node`、`intersect_physics_2d_ray`、`set_input_map_action_deadzone`）；246 个工具名段数随粒度自然变化（2-8 段，如 `read_file` / `add_physics_3d_body_collision_exception`），`signal_connect`/`property_set` 等少量短名为规范内保留的名词前置形态
+- **工具命名**：约定 `<动词>_<类别>_<维度>_<对象>_<修饰>`（snake_case，**以动词置首为主导**，如 `create_scene_node`、`intersect_physics_2d_ray`、`set_input_map_action_deadzone`）；247 个域工具名段数随粒度自然变化（2-8 段，如 `read_file` / `add_physics_3d_body_collision_exception`），`signal_connect`/`property_set` 等少量短名为规范内保留的名词前置形态
 - **头文件 include guard**：`GODOT_AUTOPILOT_<MODULE>_HPP`
 
 ## 日志
@@ -28,23 +28,23 @@ resource: src/
 - 级别：`Debug`、`Info`、`Warning`、`Error`（`LogLevel` 枚举）
 - `LogSystem` 单例：环形缓冲上限 10000 条，缓冲本体仅内存（`GdaLogDock` 轮询消费）；磁盘落盘经 `LogPersist` 增量拉取到工程级目录（`<集中根>/projects/<项目名>-<路径哈希前 8 位>/logs/gda-<stamp>.log`（人类可读，含 `log_detailed` 的 detail）与 `traces/trace-<stamp>.jsonl`（结构化事件），两目录各保留最近 20 文件 / 50MB
 - `log_detailed(level, category, summary, detail, trace_id = {}, span_id = {})` 用于带诊断上下文的日志（detail 上限 8192 字符，超出截断）；09-21 起扩展为 6 参重载（`trace_id`/`span_id` 关联字段，旧 4 参委托），`LogEntry` 追加 `trace_id`/`span_id`；`query` 的 `filter_text` 同时匹配 message、detail、`trace_id` 与 `span_id`
-- 日志/轨迹分离与关联（09-21 起）：人类日志（`logs/gda-*.log`）与结构化事件（`traces/trace-*.jsonl`）分离落盘，统一经 `src/core/monitor.{hpp,cpp}` 门面写入（`tool_call`/`lifecycle`/`data_flow`/`perf`/`persist_health`/`security` 等便捷函数）；trace 事件以 `kind`（`enum class TraceKind`）区分类型，并用 `request_id`/`correlation_id`/`parent_span` 串起「协议请求 → call_tool → 域工具」链路，`RequestRegistry` 维护 `request_id → trace/span` 关联（上限 4096、FIFO 淘汰）；jsonl 为追加式 schema v2（原键序后追加 `kind`/`request_id` 等新键，旧键保留）
+- 日志/轨迹分离与关联（09-21 起）：人类日志（`logs/gda-*.log`）与结构化事件（`traces/trace-*.jsonl`）分离落盘，统一经 `src/core/monitor.{hpp,cpp}` 门面写入（`tool_call`/`lifecycle`/`data_flow`/`perf`/`persist_health`/`security` 等便捷函数）；trace 事件以 `kind`（`enum class TraceKind`）区分类型，并用 `request_id`/`correlation_id`/`parent_span` 串起「IPC 请求 → call.start → 域工具」链路，`RequestRegistry` 维护 `request_id → trace/span` 关联（上限 4096、FIFO 淘汰）；jsonl 为追加式 schema v2（原键序后追加 `kind`/`request_id` 等新键，旧键保留）
 - 禁止记录密钥与 PII；参数/trace 数据默认经 `sanitize_policy` 脱敏（`GODOT_AUTOPILOT_DESENSITIZE` > 配置 `desensitize` > 默认 true），关闭后原始参数与截图会落盘 `user://`；脱敏键为大小写不敏感的通用集合（`token`/`secret`/`password`/`key`/`api_key`/`authorization`/`cookie`/`session_token` 及 `*_token`/`_key`/`_secret`/`_password` 后缀等）
 
 ## 错误模式
 
-- 领域工具失败返回 `{"error": "消息"}` JSON（构造经 `util::error_json`，成功结果经 `util::ok_result` 包 `result`，见 `src/util/error_util.hpp`；个别执行类响应另带 `error_details`/`structured_error` 诊断字段），`call_tool` 元工具检查 `error` 字段并设 `is_error = true`
+- 领域工具失败返回 `{"error": "消息"}` JSON（构造经 `util::error_json`，成功结果经 `util::ok_result` 包 `result`，见 `src/util/error_util.hpp`；个别执行类响应另带 `error_details`/`structured_error` 诊断字段）；CLI 以 `call.start(tool, params, confirm)` 发起、`call.get(task_id)` 取结果，并据载荷中的 `error` 判定业务失败
 - 11-18 可靠性增强新增/收紧的结构化错误码：`startup_in_progress`（编辑器启动窗——无编辑场景根且插件启动 5000ms 内——替代 create/play 失败的误归因文本，`retryable=true`、`retry_after_ms=1000`，`src/core/editor_readiness.*`）；`no_scene_open` / `viewport_degenerate`（编辑器截图 2D 与 3D 视口均退化——渲染图像任一边 ≤8px 或可见矩形为零——且前者对应无场景打开，附 `captured_viewport`/`size` 诊断；**有意收紧**：旧行为静默 ok + 占位图，迁移说明见 `capture_tools.hpp` 描述）；`game_ready_timeout`（排队的游戏调用始终未就绪，`retryable=true`）；`eval_timeout` 编辑器侧回执增 `timeout_cause`（`script_error`/`channel_lost`/`unknown`）。游戏侧 `eval_timeout`/`eval_cancelled` 语义不变。
 - 根因修复新增结构化码与字段：`script_class_not_found` / `base_type_not_node` / `abstract_script`（脚本能力判定）；`invalid_input_response`（确认响应形状非法）；`missing_csharp_runtime` / `csharp_script_not_compiled`（C# 桥缺失或文件未入程序集）；`game_ready_timeout` 增 `ready_diagnosis`（`extension_not_loaded` / `scene_not_ready` / `ready_lost` / `ready`）、`hello_attempts`、`next_action`；`get_game_state(session)` 增 `csharp_bridge`；场景工具增 `disk_persisted`，play 增 `autosaved` / `disk_changed` / `autosave_setting`。
 - 命名契约：`get/fetch/load` 目标必存在否则抛异常；`find/search/query` 允许为空；`validate/check` 失败即抛；`apply/compute` 为纯函数
-- **C++ 抛动态消息（`std::string` 拼接结果或局部量）一律用 `godot_autopilot::RuntimeError` / `InvalidArgument`**（`src/util/owned_exception.hpp`：以成员 `std::string` 自持消息并覆写 `what()`，仍派生自 `std::runtime_error`／`std::invalid_argument`，既有 catch 与 `EXPECT_THROW(..., std::runtime_error)` 断言无需改动）。原因：MSVC STL 的 `runtime_error(const std::string&)` 只保存 `c_str()` 指针、不拷贝，消息临时量或局部量销毁后 `what()` 悬空；libstdc++/libc++ 会拷贝，故仅 Windows 复现。10-19 CI `VariantJsonStrictTest.Rect2MissingSizeMessage` 实测复现，根因为长期潜伏的 UB，SDK 0.3.7 升级只改变堆布局使其显性化。纯字面量消息为静态存储期，可继续用 `std::` 原类型（如 `src/core/command_queue.hpp`）。
+- **C++ 抛动态消息（`std::string` 拼接结果或局部量）一律用 `godot_autopilot::RuntimeError` / `InvalidArgument`**（`src/util/owned_exception.hpp`：以成员 `std::string` 自持消息并覆写 `what()`，仍派生自 `std::runtime_error`／`std::invalid_argument`，既有 catch 与 `EXPECT_THROW(..., std::runtime_error)` 断言无需改动）。原因：MSVC STL 的 `runtime_error(const std::string&)` 只保存 `c_str()` 指针、不拷贝，消息临时量或局部量销毁后 `what()` 悬空；libstdc++/libc++ 会拷贝，故仅 Windows 复现。10-19 CI `VariantJsonStrictTest.Rect2MissingSizeMessage` 实测复现，根因为长期潜伏的 UB。纯字面量消息为静态存储期，可继续用 `std::` 原类型（如 `src/core/command_queue.hpp`）。
 
 ## 线程纪律
 
-- **所有 Godot API 调用必须通过 `CommandQueue` 在主线程执行**（HTTP 线程直接调用会崩溃）；`CommandQueue::execute_sync()` **已无调用点**且是无界等待，**不得新增调用**——跨线程进主线程一律走 `submit()` 或带预算的等待入口（`dispatch::run_on_main_thread_with_budget` / `dispatch::run_bounded_on_main_thread`）。例外：`debugger_prompts` 为纯静态模板文本、不触碰 Godot API 亦不经队列；`debugger_resources` 与 `resource_handlers` 读取捕获缓冲经 `dispatch::run_bounded_on_main_thread`（默认预算 `GDA_DISPATCH_WAIT_DEFAULT_MS`）提交到主线程执行；`call_tool` 元工具编排回调在 MCP 线程执行但自身不触碰 Godot API（领域工具经 dispatch 路由回主线程，2026-09-13 起）
+- **所有 Godot API 调用必须通过 `CommandQueue` 在主线程执行**（IPC transport 线程直接调用会崩溃）；跨线程进主线程一律走 `submit()` 或带预算的等待入口（`dispatch::run_on_main_thread_with_budget` / `dispatch::run_bounded_on_main_thread`）。`call.start` 调用的领域工具经 dispatch 路由回主线程，transport 线程只写纯 std 内存缓冲、不触碰 Godot API
 - **主线程契约由静态守卫强制**：`tests/guard/main_thread_guard.ts` 扫描 `src/` 下全部 `*.cpp/*.hpp`，把每个源文件按「线程上下文分类」归入 `main`（主线程）/ `managed`（受管，游戏进程侧经 SceneTreeTimer 与 awaiter 排到游戏主线程）/ `foreign`（外线程）三类；`foreign` 类文件里的 Godot API 直接调用默认违规，只有落在该文件显式登记的主线程作用域（`FOREIGN_MAIN_THREAD_SCOPES`）里才放行。词法层面先剥离字符串字面量（含 raw string）与注释再匹配标识符，避免把字面量/注释里的 API 名误判为真实调用。判定在 ctest 阶段（`ctest --preset debug -R main_thread_guard`），无违规打印 `main-thread-guard OK` 退出 0，有违规退出 1，文件读/解码失败退出 2。
 - `CommandQueue`：header-only，`submit()` 返回 `std::future`（异常经 `set_exception` 传播），主线程 `_process()` 每帧 `drain()`
-- 导出期间（`ExportGuard` **实例级**导出标志——每个实例各持一份 `ExportState`，`is_exporting()` 遍历实例注册表、任一实例在导出期即返回 true）`dispatch` 拒绝工具调用；`AutopilotTools::call_tool()`（`src/tools/base/autopilot_tools.cpp`）2026-11-23 起入口同查 `is_exporting()`，命中返回 `dispatch::export_blocked_error_text()`
+- 导出期间（`ExportGuard` **实例级**导出标志——每个实例各持一份 `ExportState`，`is_exporting()` 遍历实例注册表、任一实例在导出期即返回 true）`dispatch` 拒绝工具调用；`call.start` 的工具调用入口同查 `is_exporting()`，命中返回 `dispatch::export_blocked_error_text()`
 
 ## 添加工具流程
 
@@ -83,7 +83,7 @@ resource: src/
 | `install_docs_guard` | `tests/guard/install_docs_guard.ts` | 安装文档与两个安装脚本的关键要素齐全 |
 | `zip_layout_guard` | `tests/guard/zip_layout_guard.ts` | `writeZip` 产物的 EOCD/中央目录布局可校验 |
 | `skills_guard` | `tests/guard/skills_guard.ts` | 技能书内容与 CLI 命令面一致 |
-| `cli_contract` | `cli/tests/contract.test.ts` | CLI 载体与 MCP 服务端的调用契约一致 |
+| `cli_contract` | `cli/tests/contract.test.ts` | CLI 载体与插件原生 IPC 的调用契约一致 |
 | `cli_unit` | `tests/CMakeLists.txt`（直接执行 `bun test cli/tests`） | CLI 单测 |
 
 **新增守卫的命名与登记约定**：
@@ -117,5 +117,5 @@ gda 聚焦「编辑器内的引擎操作」，以下能力**明确不做**，避
 
 ## 其他
 
-- CI/Release 工作流见 [build.md](./build.md)「CI 与 Release」；CI 跑 ctest 默认门（程序化四层全量），引擎内行为验收由 Agent e2e 承担（历史 L2 引擎用例已随引擎轨删除）
-- 依赖版本固定：godot-cpp `10.0.0-stable`（commit `507ed9d`）与 googletest `v1.15.2`（commit `b514bdc`）均为 `third_party/` 下的 git submodule（旧协议 SDK 已移除），版本由 gitlink 锁定的 commit 唯一确定，检出方式为 `git clone --recurse-submodules` 或 `git submodule update --init --recursive`（另以 `GODOTCPP_API_VERSION "4.7"` FORCE 锁定目标 API，OpenSSL 集成由 `MCP_WITH_OPENSSL "OFF"` 显式关闭，见 [build.md](./build.md)）
+- CI/Release 工作流见 [build.md](./build.md)「CI 与 Release」；CI 跑 ctest 默认门（程序化四层全量）,引擎内行为验收由 Agent e2e 承担
+- 依赖版本固定：godot-cpp `10.0.0-stable`（commit `507ed9d`）与 googletest `v1.15.2`（commit `b514bdc`）均为 `third_party/` 下的 git submodule，版本由 gitlink 锁定的 commit 唯一确定，检出方式为 `git clone --recurse-submodules` 或 `git submodule update --init --recursive`（另以 `GODOTCPP_API_VERSION "4.7"` FORCE 锁定目标 API，见 [build.md](./build.md)）

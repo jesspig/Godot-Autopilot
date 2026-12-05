@@ -9,7 +9,7 @@ import {
   type NativeTraceContext,
 } from "../discovery";
 import { CliError, ExitCode } from "../errors";
-import { promptConfirmation, type ConfirmationSummary } from "../output";
+import { requireConfirmation, type ConfirmationSummary } from "../output";
 import { findById, findLiveByProject } from "../registry";
 import { resolveNativeTarget } from "../target";
 import { readTraceRecords, summarize, type TraceRecord } from "../trace";
@@ -278,7 +278,7 @@ async function runRepro(target: NativeBinding, opts: GlobalOptions): Promise<num
     risk: "high",
     args: { ...args, path: path ?? "", target: captureTarget },
   };
-  await promptConfirmation(summary, opts);
+  requireConfirmation(summary, opts);
   const steps: Step[] = [];
   const record = async (name: string, tool: string, callArgs: Record<string, unknown>): Promise<void> => {
     const step = await invokeStep(target, name, tool, callArgs, opts);

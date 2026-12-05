@@ -1,25 +1,25 @@
 ---
 type: 模块文档
 title: 工具实现模块（B 组）
-description: B 组 20 个域、113 个 canonical 工具（调试/显示/OS/运行时/音频/渲染/文本/瓦片/动画/主题/图像/网格等）的 action 表与别名归属
+description: B 组 21 个域、114 个 canonical 工具（调试/显示/OS/运行时/音频/渲染/文本/瓦片/动画/主题/图像/网格/监视器等）的 action 表与别名归属
 tags:
   - 模块
   - 领域工具
   - B组
   - action
-timestamp: "2026-11-23T17:28:29+08:00"
+timestamp: "2026-12-05T16:22:00+08:00"
 resource: src/tools/domains/
 ---
 
-# 工具实现模块 B（20 域 113 工具）
+# 工具实现模块 B（21 域 114 工具）
 
-> 审计日期：2026-11-23（增量同步）。数值与 A 组同源：catalog 252 = 246 域 + 5 元 + `system_status` 1（35 个域文件），生产别名 325、schema 235/17、能力矩阵 561 行缺失 0，见 [tool_surface_report.md](../tool_surface_report.md)。本轮工具名、域数与 action 表未变；`run_gdscript_tests` 副作用由 None 改为 CodeExecute（catalog None 151→150、CodeExecute 5→6，高风险档 26→27）。本页覆盖 20 个域、113 个 canonical 工具；A 组见 [tools_ops_a.md](tools_ops_a.md)（133 个），133 + 113 = 246。
+> 审计日期：2026-12-05（与 A 组同批复算，按当前源码与 `tests/data/tool_catalog_baseline.json`）。本页覆盖 21 个域、114 个 canonical 工具；A 组见 [tools_ops_a.md](tools_ops_a.md)（15 个域、133 个工具），两组互补覆盖全部域文件与域工具。catalog 总数、生产别名、schema 与能力矩阵等全局数值以 [测试体系](../tests.md)「数值核算总表」为唯一口径；副作用列按源码 `side_effect` 声明复算（0.3.7 起 `kMutating`/`kUndoable` 由 `ToolSpec::Builder` 派生，风险门禁只读 `side_effect`）。
 
 ## 口径与别名窗口
 
-- 第一列是 canonical 工具名；旧名只出现在“旧名（别名）”列，不占 catalog、不进 `search_tools`，仅经 `call_tool` / `batch_execute` 解析。
+- 第一列是 canonical 工具名；旧名只出现在“旧名（别名）”列，不占 catalog、不进 `search_tools`，由 `ToolRegistry` 别名解析后经 GCP `call.start` 调用。
 - 别名统一 `deprecated_since="0.4.0"`、`removal_version="0.6.0"`；命中时结果顶层附 `deprecated_alias`、`canonical_name`、`alias_removal_version`、`deprecated_since`，契约见 [tool_surface_conventions.md](../tool_surface_conventions.md)。
-- 审计的 325 条别名定义含 8 条与实名工具重名（`create_render_decal`、`create_render_material`、`create_render_reflection_probe`、`create_render_shader`、`create_render_sky`、`get_particles_state`、`restart_particles`、`set_particles_params`），按冲突策略实名工具优先、别名被遮蔽；这些名字是本页 Render 的 canonical 工具，不再列入别名列，故表内别名条目数少于 325。
+- 审计的 325 条别名定义含 8 条与实名工具重名（`create_render_decal`、`create_render_material`、`create_render_reflection_probe`、`create_render_shader`、`create_render_sky`、`get_particles_state`、`restart_particles`、`set_particles_params`），按冲突策略实名工具优先、别名被遮蔽，可解析别名为 317 条；这些名字是本页 Render 的 canonical 工具，不再列入别名列，故表内别名条目数少于定义数。
 - action 工具的动作枚举由 schema 给出，action 专用参数为可选、由 handler 按动作校验；每个工具至少一条示例在 `ToolSpec.examples`，经 `get_tool_detail` 读取。
 - `game_*` / `game_scene_tree` / `game_tween` 等运行时工具需游戏由编辑器启动且加载 godot-autopilot 扩展，并受 `game_runtime` 高风险档 `confirm=true` 约束；Renderer 工具全程使用 RID 整数句柄；Image/Mesh 产物默认留在内存并可注册为 `memory://<name>`。
 
@@ -64,8 +64,8 @@ resource: src/tools/domains/
 | `os_environment` | get / set / has | 读/写/检查编辑器进程环境变量（set 仅会话内） | Process | `get_os_environment`、`set_os_environment` |
 | `os_time` | datetime / unix_time | 系统日期时间与 Unix 时间戳 | None | `get_os_datetime`、`get_os_unix_time` |
 | `os_system_info` | info / locale / fonts / memory_info / static_memory / video_adapter / cmdline_args | 宿主系统、语言、字体、内存、显卡与命令行信息 | None | `get_os_system_info`、`get_os_locale`、`get_os_system_fonts` |
-| `get_os_unique_id` | — | 读机器唯一标识 | Process | — |
-| `get_os_user_data_dir` | — | 读用户数据目录 | Process | — |
+| `get_os_unique_id` | — | 读机器唯一标识 | None | — |
+| `get_os_user_data_dir` | — | 读用户数据目录 | None | — |
 | `os_file_text` | read / find | 纯文件 I/O 读文本与递归搜索（>2 MiB 报 `file_too_large`） | None | `read_file`、`find_in_files` |
 | `os_file_write` | write / copy / ensure / trash | 写/追加文本、字节复制、幂等建目录、移入回收站；脚本写入附诊断；trash 需 `confirm=true`，否则回 `confirmation_required` | WritesFile | `write_file`、`copy_file`、`ensure_directory`、`move_os_file_to_trash` |
 | `os_file_manager` | list / info | 只读目录列举与文件元信息（大小、mtime、sha256/md5） | None | `list_directory`、`get_file_info` |
@@ -154,7 +154,7 @@ resource: src/tools/domains/
 | 工具 | 说明 | 副作用 | 旧名（别名） |
 |---|---|---|---|
 | `create_gridmap` | 建 GridMap 节点（可选 cell_size） | WritesScene | — |
-| `create_meshlibrary_item` | 向 `memory://` MeshLibrary 加条目 | None | — |
+| `create_meshlibrary_item` | 向 `memory://` MeshLibrary 加条目 | WritesFile | — |
 | `set_gridmap_cells` | 单格/轴对齐盒填充/批量写格子 | WritesScene | `set_gridmap_cell`、`fill_gridmap_box` |
 | `get_gridmap_used_cells` | 列出已用格子 | None | — |
 
@@ -200,6 +200,12 @@ resource: src/tools/domains/
 | 工具 | 说明 | 副作用 | 旧名（别名） |
 |---|---|---|---|
 | `get_game_log_entries` | 读 `user://logs/godot.log` 尾部（可按 `filter` 扩大扫描窗） | None | — |
+
+## Monitor（1）
+
+| 工具 | action | 说明 | 副作用 | 旧名（别名） |
+|---|---|---|---|---|
+| `game_monitor` | status / sessions / report / export | 读编辑器启动的游戏逐帧性能记录（59 项内置监视器 + 游戏注册的自定义监视器自动发现，JSONL 落盘）；report 给出帧时间分布与逐项统计，export 复制会话 JSONL 到 GDA home | WritesFile | — |
 
 ## Image（4，新增域）
 

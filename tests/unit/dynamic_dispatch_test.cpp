@@ -20,7 +20,7 @@ namespace {
 
 using godot_autopilot::ToolCatalog;
 using godot_autopilot::ToolSpec;
-using godot_autopilot::ToolSurface;
+using godot_autopilot::ToolSurfaceMode;
 
 std::string code_of(const godot_autopilot::util::JsonValue &value) {
   const godot_autopilot::util::JsonValue *code = value.Find("code");
@@ -32,8 +32,9 @@ class DynamicDispatchFixture : public ::testing::Test {
 protected:
   void SetUp() override {
     queue_.drain();
-    godot_autopilot::install_tool_handlers(queue_, catalog_, index_, 9540,
-                                           ToolSurface::Meta);
+    const auto registry = godot_autopilot::install_tool_handlers(
+        queue_, 9540, ToolSurfaceMode::Meta);
+    godot_autopilot::refresh_derived(registry, catalog_, index_);
     godot_autopilot::runtime_ops::set_editor_queue(&queue_);
     godot_autopilot::dynamic_specs::enabled().store(true);
   }
@@ -45,6 +46,7 @@ protected:
     }
     godot_autopilot::dynamic_specs::enabled().store(true);
     godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), catalog_, index_);
     godot_autopilot::clear_active_registry();
     godot_autopilot::dispatch::clear_handlers();
     godot_autopilot::runtime_ops::set_editor_queue(nullptr);
@@ -68,42 +70,6 @@ protected:
 
 } // namespace
 
-TEST_F(DynamicDispatchFixture, CallToolRecursionUsesUnifiedDispatchDepth) {
-  godot_autopilot::util::JsonValue args(godot_autopilot::util::JsonValue::object_tag);
-  for (int i = 0; i < 10; ++i) {
-    godot_autopilot::util::JsonValue wrapper(godot_autopilot::util::JsonValue::object_tag);
-    wrapper["name"] = godot_autopilot::util::JsonValue("call_tool");
-    wrapper["arguments"] = std::move(args);
-    args = std::move(wrapper);
-  }
-
-  const godot_autopilot::util::JsonValue result = godot_autopilot::dispatch::call_handler(
-      "call_tool", args, godot_autopilot::dispatch::capture_depth_context());
-  EXPECT_EQ(code_of(result), "depth_exceeded");
-  EXPECT_EQ(godot_autopilot::tools::invoke_depth(), 0);
-}
-
-TEST_F(DynamicDispatchFixture, BatchRecursionUsesUnifiedDispatchDepth) {
-  godot_autopilot::util::JsonValue args = godot_autopilot::util::JsonValue::Parse(
-      R"({"operations":[],"confirm":true})");
-  for (int i = 0; i < 10; ++i) {
-    godot_autopilot::util::JsonValue operation(godot_autopilot::util::JsonValue::object_tag);
-    operation["tool"] = godot_autopilot::util::JsonValue("batch_execute");
-    operation["args"] = std::move(args);
-    godot_autopilot::util::JsonValue wrapper(godot_autopilot::util::JsonValue::object_tag);
-    godot_autopilot::util::JsonValue operations(godot_autopilot::util::JsonValue::array_tag);
-    operations.PushBack(std::move(operation));
-    wrapper["operations"] = std::move(operations);
-    wrapper["confirm"] = godot_autopilot::util::JsonValue(true);
-    args = std::move(wrapper);
-  }
-
-  const godot_autopilot::util::JsonValue result = godot_autopilot::dispatch::call_handler(
-      "batch_execute", args,
-      godot_autopilot::dispatch::capture_depth_context());
-  EXPECT_NE(result.Dump().find("tool invoke depth exceeded"), std::string::npos);
-  EXPECT_EQ(godot_autopilot::tools::invoke_depth(), 0);
-}
 
 TEST_F(DynamicDispatchFixture, DynamicHandlerRecursionUsesUnifiedDispatchDepth) {
   add_dynamic("dynamic_recursive", [](const godot_autopilot::util::JsonValue &args) {
@@ -112,6 +78,7 @@ TEST_F(DynamicDispatchFixture, DynamicHandlerRecursionUsesUnifiedDispatchDepth) 
         godot_autopilot::dispatch::capture_depth_context());
   });
   godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), catalog_, index_);
 
   const godot_autopilot::util::JsonValue result = godot_autopilot::dispatch::call_handler(
       "dynamic_recursive", godot_autopilot::util::JsonValue::Parse("{}"),
@@ -126,6 +93,7 @@ TEST_F(DynamicDispatchFixture, DisabledToolsDisappearAndCallsAreRejected) {
     return godot_autopilot::util::JsonValue::Parse(R"({"result":"ok"})");
   });
   godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), catalog_, index_);
 
   ASSERT_TRUE(catalog_.get_tool("toggle_tool").has_value());
   ASSERT_NE(godot_autopilot::get_active_registry()->find("toggle_tool"),
@@ -137,6 +105,7 @@ TEST_F(DynamicDispatchFixture, DisabledToolsDisappearAndCallsAreRejected) {
 
   godot_autopilot::dynamic_specs::enabled().store(false);
   godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), catalog_, index_);
 
   EXPECT_FALSE(catalog_.get_tool("toggle_tool").has_value());
   EXPECT_EQ(godot_autopilot::get_active_registry()->find("toggle_tool"),
@@ -148,6 +117,7 @@ TEST_F(DynamicDispatchFixture, DisabledToolsDisappearAndCallsAreRejected) {
 
   godot_autopilot::dynamic_specs::enabled().store(true);
   godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), catalog_, index_);
   EXPECT_TRUE(catalog_.get_tool("toggle_tool").has_value());
   EXPECT_EQ(code_of(godot_autopilot::dispatch::call_handler(
                 "toggle_tool", godot_autopilot::util::JsonValue::Parse("{}"))),
@@ -160,10 +130,11 @@ TEST_F(DynamicDispatchFixture, ZeroParamDynamicToolRejectsNonObjectArguments) {
     return godot_autopilot::util::JsonValue::Parse(R"({"result":"ok"})");
   });
   godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), catalog_, index_);
 
   const godot_autopilot::util::JsonValue result = godot_autopilot::dispatch::call_handler(
       "zero_param", godot_autopilot::util::JsonValue::Parse("[]"));
-  EXPECT_EQ(code_of(result), "invalid_arguments");
+  EXPECT_EQ(code_of(result), "invalid_type");
 }
 
 TEST_F(DynamicDispatchFixture, InvalidDynamicDefinitionsFailClosedAtRuntime) {
@@ -188,6 +159,7 @@ TEST_F(DynamicDispatchFixture, InvalidDynamicDefinitionsFailClosedAtRuntime) {
     godot_autopilot::dynamic_specs::store().push_back(std::move(unsupported));
   }
   godot_autopilot::refresh_dynamic_tools();
+  godot_autopilot::refresh_derived(godot_autopilot::get_active_registry(), catalog_, index_);
 
   EXPECT_EQ(code_of(godot_autopilot::dispatch::call_handler(
                 "duplicate_params", godot_autopilot::util::JsonValue::Parse("{}"))),

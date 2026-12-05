@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "core/control/catalog_service.hpp"
-#include "core/control/confirmation_service.hpp"
+#include "core/control/request_ledger.hpp"
 #include "core/control/control_types.hpp"
 #include "core/control/job_service.hpp"
 #include "core/protocol/gcp_envelope.hpp"
@@ -18,6 +18,8 @@ class ExportGuard;
 
 namespace gda {
 namespace control {
+
+constexpr const char *kDeferredTaskOwner = "wait";
 
 class Clock {
 public:
@@ -94,6 +96,7 @@ struct InvocationRequest {
   std::string traceparent;
   std::int64_t deadline_ms = 30000;
   bool deferred = false;
+  std::uint64_t connection_id = 0;
 };
 
 struct InvocationResult {
@@ -103,7 +106,6 @@ struct InvocationResult {
   std::string payload;
   Artifact artifact;
   std::string task_id;
-  gcp::Challenge confirmation;
 };
 
 class InvocationSink {
@@ -112,24 +114,15 @@ public:
   virtual InvocationResult dispatch(const InvocationRequest &request) = 0;
 };
 
-class DeferredWaiter {
-public:
-  virtual ~DeferredWaiter() = default;
-  virtual bool wait(const std::string &task_id, std::int64_t deadline_ms,
-                    InvocationResult &out) = 0;
-};
-
 struct InvocationDeps {
   Clock *clock = nullptr;
   ExportProbe *export_probe = nullptr;
   RiskProbe *risk_probe = nullptr;
   InvocationSink *sink = nullptr;
-  DeferredWaiter *waiter = nullptr;
-  ConfirmationService *confirmation = nullptr;
   CatalogService *catalog = nullptr;
   JobService *jobs = nullptr;
   bool desensitize = true;
-  std::int64_t confirmation_ttl_ms = 60000;
+  RequestLedger *ledger = nullptr;
 };
 
 class InvocationService {
@@ -137,9 +130,6 @@ public:
   explicit InvocationService(InvocationDeps deps = InvocationDeps());
 
   InvocationResult invoke(const InvocationRequest &request);
-  InvocationResult confirm(const std::string &request_id,
-                           const InvocationRequest &original,
-                           const gcp::Params &params);
   InvocationResult cancel(const std::string &instance_id,
                           std::int64_t generation, const std::string &task_id);
 
@@ -147,12 +137,14 @@ public:
   void set_export_probe(ExportProbe *probe);
   void set_risk_probe(RiskProbe *probe);
   void set_sink(InvocationSink *sink);
-  void set_waiter(DeferredWaiter *waiter);
   void set_desensitize(bool enabled);
 
   std::int64_t record_error(const std::string &request_id);
   std::int64_t consume_new_errors(const std::string &request_id);
   void clear_errors();
+
+  void set_ledger(RequestLedger *ledger);
+  RequestLedger &ledger();
 
 private:
   std::int64_t now_ms() const;
@@ -163,7 +155,8 @@ private:
   void finalize(InvocationResult &result, const std::string &request_id);
 
   InvocationDeps deps_;
-  std::map<std::string, std::int64_t> errors_;
+  RequestLedger *ledger_ = nullptr;
+  RequestLedger owned_ledger_;
 };
 
 } // namespace control

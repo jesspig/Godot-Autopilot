@@ -16,11 +16,15 @@ flags and exit codes. Use it before writing any command you have not seen.
 gda tool call <tool> --args '<json>'
 gda tool call <tool> --args-file <path>
 gda tool call <tool> --args-file -
-gda shell run '<command>' --timeout <sec>
+gda shell --protocol ndjson --confirm --timeout <sec>
 ```
 
+`gda shell` reads NDJSON requests from stdin. Each `run` request carries an
+`argv` array; there is no shell string form. Metacharacters `;`, `|`, `&` and
+empty argv are rejected, and every request needs `--confirm`.
+
 Global options may appear before the command: target flags such as `--id`,
-`--project`, `--port` and `--socket`; output flags `--format json`, `--json`,
+`--project` and `--socket`; output flags `--format json`, `--json`,
 `--pretty` and `--raw`; and `--timeout`. Short JSON goes in `--args`, while long
 or shell-quoted JSON goes in `--args-file`. A single `-` reads arguments from
 stdin. The two argument flags are mutually exclusive.
@@ -52,12 +56,10 @@ gda test run --detach
 gda job wait <id>
 gda job status <id>
 gda job cancel <id> --confirm
-gda completion bash
 ```
 
 Long-running commands return a job id and stream progress to stderr; poll the
-job commands rather than re-launching the work. Shell completion is generated
-from the command spec.
+job commands rather than re-launching the work.
 
 ## 观察
 

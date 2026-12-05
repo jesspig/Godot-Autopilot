@@ -1,4 +1,5 @@
 #include "core/storage/instance_registry.hpp"
+#include "core/storage/project_store.hpp"
 #include "support/test_temp.hpp"
 
 #include <gtest/gtest.h>
@@ -10,6 +11,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -42,14 +44,8 @@ void unset_registry_env(const char *name) {
 InstanceRecord sample_record() {
   InstanceRecord record;
   record.instance_id = "instance-0001";
-  record.port = 9527;
   record.pid = 4242;
   record.project_path = "C:/projects/Demo";
-  record.endpoints.mcp.host = "127.0.0.1";
-  record.endpoints.mcp.port = 9527;
-  record.endpoints.mcp.path = "/mcp";
-  record.endpoints.mcp.protocol = "mcp";
-  record.endpoints.mcp.auth = "none";
   record.endpoints.ipc.present = true;
   record.endpoints.ipc.kind = "tcp";
   record.endpoints.ipc.host = "127.0.0.1";
@@ -58,15 +54,9 @@ InstanceRecord sample_record() {
   record.endpoints.ipc.framing = "length-prefixed-json";
   record.endpoints.ipc.auth = "token";
   record.endpoints.ipc.version = 1;
-  record.endpoints.api.host = "127.0.0.1";
-  record.endpoints.api.port = 9527;
-  record.endpoints.api.path = "/api";
-  record.endpoints.api.protocol = "http";
-  record.endpoints.api.auth = "bearer";
   record.gda_home = "C:/gda/home/.godot-autopilot";
   record.started_at = 1700000000;
   record.version = "0.1.0";
-  record.port_source = "first_random";
   return record;
 }
 
@@ -79,23 +69,59 @@ TEST(InstanceRegistryTest, RecordRoundTripsThroughJson) {
   InstanceRecord parsed;
   ASSERT_TRUE(godot_autopilot::record_from_json(doc, parsed));
   EXPECT_EQ(parsed.instance_id, original.instance_id);
-  EXPECT_EQ(parsed.port, original.port);
+  EXPECT_EQ(parsed.port, 0);
   EXPECT_EQ(parsed.pid, original.pid);
   EXPECT_EQ(parsed.project_path, original.project_path);
   EXPECT_EQ(parsed.gda_home, original.gda_home);
   EXPECT_EQ(parsed.started_at, original.started_at);
   EXPECT_EQ(parsed.version, original.version);
-  EXPECT_EQ(parsed.port_source, original.port_source);
-  EXPECT_EQ(parsed.endpoints.mcp.host, original.endpoints.mcp.host);
-  EXPECT_EQ(parsed.endpoints.mcp.port, original.endpoints.mcp.port);
-  EXPECT_EQ(parsed.endpoints.mcp.path, original.endpoints.mcp.path);
-  EXPECT_EQ(parsed.endpoints.mcp.protocol, original.endpoints.mcp.protocol);
-  EXPECT_EQ(parsed.endpoints.mcp.auth, original.endpoints.mcp.auth);
-  EXPECT_EQ(parsed.endpoints.api.host, original.endpoints.api.host);
-  EXPECT_EQ(parsed.endpoints.api.port, original.endpoints.api.port);
-  EXPECT_EQ(parsed.endpoints.api.path, original.endpoints.api.path);
-  EXPECT_EQ(parsed.endpoints.api.protocol, original.endpoints.api.protocol);
-  EXPECT_EQ(parsed.endpoints.api.auth, original.endpoints.api.auth);
+}
+
+TEST(InstanceRegistryTest, SerializedRecordHasNoTopLevelPortFields) {
+  const godot_autopilot::util::JsonValue doc =
+      godot_autopilot::record_to_json(sample_record());
+  EXPECT_EQ(doc.Find("port"), nullptr);
+  EXPECT_EQ(doc.Find("port_source"), nullptr);
+  const godot_autopilot::util::JsonValue *endpoints = doc.Find("endpoints");
+  ASSERT_NE(endpoints, nullptr);
+  EXPECT_EQ(endpoints->Find("mcp"), nullptr);
+  EXPECT_EQ(endpoints->Find("api"), nullptr);
+  const godot_autopilot::util::JsonValue *ipc = endpoints->Find("ipc");
+  ASSERT_NE(ipc, nullptr);
+  EXPECT_NE(ipc->Find("host"), nullptr);
+  EXPECT_NE(ipc->Find("port"), nullptr);
+}
+
+TEST(InstanceRegistryTest, LegacyRecordWithPortAndMcpFieldsIsReadable) {
+  constexpr const char *legacy_text = R"json({
+    "instance_id": "legacy-0001",
+    "port": 9527,
+    "port_source": "persisted",
+    "pid": 4242,
+    "project_path": "C:/projects/Demo",
+    "endpoints": {
+      "mcp": {"host": "127.0.0.1", "port": 9527, "path": "/mcp", "protocol": "mcp", "auth": "none"},
+      "api": {"host": "127.0.0.1", "port": 9527, "path": "/api", "protocol": "http", "auth": "bearer"},
+      "ipc": {"kind": "unix", "path": "C:/gda/run/legacy.sock", "protocol": "gcp-native"}
+    },
+    "gda_home": "C:/gda/home/.godot-autopilot",
+    "started_at": 1700000000,
+    "version": "0.1.0"
+  })json";
+  InstanceRecord parsed;
+  ASSERT_TRUE(godot_autopilot::record_from_json_text(legacy_text, parsed));
+  EXPECT_EQ(parsed.port, 9527);
+  EXPECT_EQ(parsed.pid, 4242);
+  EXPECT_TRUE(parsed.endpoints.ipc.present);
+  EXPECT_EQ(parsed.endpoints.ipc.path, "C:/gda/run/legacy.sock");
+
+  const godot_autopilot::util::JsonValue rewritten = godot_autopilot::record_to_json(parsed);
+  EXPECT_EQ(rewritten.Find("port"), nullptr);
+  EXPECT_EQ(rewritten.Find("port_source"), nullptr);
+  const godot_autopilot::util::JsonValue *endpoints = rewritten.Find("endpoints");
+  ASSERT_NE(endpoints, nullptr);
+  EXPECT_EQ(endpoints->Find("mcp"), nullptr);
+  EXPECT_EQ(endpoints->Find("api"), nullptr);
 }
 
 TEST(InstanceRegistryTest, RecordRoundTripsThroughJsonText) {
@@ -105,7 +131,7 @@ TEST(InstanceRegistryTest, RecordRoundTripsThroughJsonText) {
   InstanceRecord parsed;
   ASSERT_TRUE(godot_autopilot::record_from_json_text(text, parsed));
   EXPECT_EQ(parsed.instance_id, original.instance_id);
-  EXPECT_EQ(parsed.endpoints.api.path, original.endpoints.api.path);
+  EXPECT_EQ(parsed.pid, original.pid);
 }
 
 TEST(InstanceRegistryTest, MalformedJsonTextFailsWithoutThrowing) {
@@ -173,7 +199,6 @@ TEST(InstanceRegistryTest, MissingIpcEndpointIsRejected) {
   godot_autopilot::util::JsonValue doc =
       godot_autopilot::record_to_json(sample_record());
   godot_autopilot::util::JsonValue::Object endpoints;
-  endpoints["mcp"] = doc["endpoints"]["mcp"];
   doc["endpoints"] = godot_autopilot::util::JsonValue(std::move(endpoints));
   InstanceRecord parsed;
   EXPECT_FALSE(godot_autopilot::record_from_json(doc, parsed));
@@ -206,7 +231,7 @@ TEST(InstanceRegistryTest, WriteListRemoveRoundTrip) {
   const std::vector<InstanceRecord> listed = InstanceRegistry::list_all();
   ASSERT_EQ(listed.size(), 1u);
   EXPECT_EQ(listed[0].instance_id, record.instance_id);
-  EXPECT_EQ(listed[0].endpoints.api.path, record.endpoints.api.path);
+  EXPECT_EQ(listed[0].endpoints.ipc.port, record.endpoints.ipc.port);
 
   EXPECT_TRUE(InstanceRegistry::remove(record.instance_id));
   EXPECT_TRUE(InstanceRegistry::list_all().empty());
@@ -265,7 +290,7 @@ TEST(InstanceRegistryTest, AtomicWriteLeavesNoTempFiles) {
 
   const std::filesystem::path index =
       base / ".godot-autopilot" / "instances.json";
-  EXPECT_TRUE(std::filesystem::exists(index));
+  EXPECT_FALSE(std::filesystem::exists(index));
 
   int temp_count = 0;
   for (const std::filesystem::directory_entry &entry :
@@ -280,7 +305,7 @@ TEST(InstanceRegistryTest, AtomicWriteLeavesNoTempFiles) {
   std::filesystem::remove_all(base, ec);
 }
 
-TEST(InstanceRegistryTest, IndexAlwaysReflectsCompleteRecords) {
+TEST(InstanceRegistryTest, InstanceFilesAreTheOnlyTruth) {
   const std::filesystem::path base =
       gda_test::test_temp_root() / "gda_instance_registry_index_test";
   std::error_code ec;
@@ -301,22 +326,14 @@ TEST(InstanceRegistryTest, IndexAlwaysReflectsCompleteRecords) {
 
   const std::filesystem::path index =
       base / ".godot-autopilot" / "instances.json";
-  std::ifstream in(index, std::ios::binary);
-  ASSERT_TRUE(in.good());
-  const std::string text((std::istreambuf_iterator<char>(in)),
-                         std::istreambuf_iterator<char>());
-  godot_autopilot::util::JsonValue index_doc;
-  ASSERT_NO_THROW(index_doc = godot_autopilot::util::JsonValue::Parse(text));
-  const godot_autopilot::util::JsonValue *instances = index_doc.Find("instances");
-  ASSERT_NE(instances, nullptr);
-  ASSERT_TRUE(instances->IsArray());
-  EXPECT_EQ(instances->GetArray().size(), 2u);
+  EXPECT_FALSE(std::filesystem::exists(index));
+  EXPECT_EQ(godot_autopilot::ProjectStore::instance_file_paths().size(), 2u);
 
   unset_registry_env("GODOT_AUTOPILOT_HOME");
   std::filesystem::remove_all(base, ec);
 }
 
-TEST(InstanceRegistryTest, RemoveUpdatesIndexAtomically) {
+TEST(InstanceRegistryTest, RemoveDeletesInstanceFileOnly) {
   const std::filesystem::path base =
       gda_test::test_temp_root() / "gda_instance_registry_remove_test";
   std::error_code ec;
@@ -332,16 +349,44 @@ TEST(InstanceRegistryTest, RemoveUpdatesIndexAtomically) {
 
   const std::filesystem::path index =
       base / ".godot-autopilot" / "instances.json";
-  std::ifstream in(index, std::ios::binary);
-  ASSERT_TRUE(in.good());
-  const std::string text((std::istreambuf_iterator<char>(in)),
-                         std::istreambuf_iterator<char>());
-  godot_autopilot::util::JsonValue index_doc = godot_autopilot::util::JsonValue::Parse(text);
-  const godot_autopilot::util::JsonValue *instances = index_doc.Find("instances");
-  ASSERT_NE(instances, nullptr);
-  ASSERT_TRUE(instances->IsArray());
-  EXPECT_TRUE(instances->GetArray().empty());
+  EXPECT_FALSE(std::filesystem::exists(index));
+  EXPECT_TRUE(InstanceRegistry::list_all().empty());
   EXPECT_FALSE(std::filesystem::exists(index.string() + ".tmp"));
+
+  unset_registry_env("GODOT_AUTOPILOT_HOME");
+  std::filesystem::remove_all(base, ec);
+}
+
+TEST(InstanceRegistryTest, ConcurrentWritesKeepEveryInstanceFile) {
+  const std::filesystem::path base =
+      gda_test::test_temp_root() / "gda_instance_registry_concurrent_test";
+  std::error_code ec;
+  std::filesystem::remove_all(base, ec);
+  ASSERT_TRUE(std::filesystem::create_directories(base, ec));
+  ASSERT_FALSE(ec);
+  set_registry_env("GODOT_AUTOPILOT_HOME", base.u8string().c_str());
+
+  constexpr int kWriters = 8;
+  std::vector<bool> results(kWriters, false);
+  std::vector<std::thread> writers;
+  for (int index = 0; index < kWriters; ++index) {
+    writers.emplace_back([index, &results]() {
+      InstanceRecord record = sample_record();
+      record.instance_id = "concurrent-" + std::to_string(index);
+      results[static_cast<std::size_t>(index)] = InstanceRegistry::write(record);
+    });
+  }
+  for (std::thread &writer : writers) {
+    writer.join();
+  }
+  for (bool result : results) {
+    EXPECT_TRUE(result);
+  }
+
+  EXPECT_EQ(InstanceRegistry::list_all().size(), static_cast<std::size_t>(kWriters));
+  EXPECT_FALSE(std::filesystem::exists(base / ".godot-autopilot" / "instances.json"));
+  EXPECT_EQ(godot_autopilot::ProjectStore::instance_file_paths().size(),
+            static_cast<std::size_t>(kWriters));
 
   unset_registry_env("GODOT_AUTOPILOT_HOME");
   std::filesystem::remove_all(base, ec);

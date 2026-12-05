@@ -9,10 +9,10 @@ export const TASK_STORE_POISON_SIGNATURE = "task store: failed to persist";
 const LOG_TAIL_BYTES = 65536;
 const POISONING_DIAGNOSIS =
   "the task store looks poisoned (a persist failure now repeats on every call); this matches the SDK FileTaskStore compaction bug on Windows, not a transient disk error";
-const FORCE_RISK = "retry with --force (this discards unsaved scene edits)";
-const BASE_GRACEFUL_STOP_HINT = "the process is still running; retry with --force";
+const FORCE_RISK = "retry with --force-stop (this discards unsaved scene edits)";
+const BASE_GRACEFUL_STOP_HINT = "the process is still running; retry with --force-stop";
 const BASE_RESTART_SUGGESTION =
-  "retry with --force, or stop it manually before running gda restart again";
+  "retry with --force-stop, or stop it manually before running gda restart again";
 const FORCE_STOP_HINT = "the process survived a force stop";
 
 export function detectTaskStorePoisoning(text: string): boolean {

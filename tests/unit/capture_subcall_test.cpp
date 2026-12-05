@@ -23,7 +23,7 @@ TEST(CaptureSubcallTest, DetectsPendingShapeWithTimeout) {
   int64_t request_id = 0;
   int64_t timeout_ms = 0;
   ASSERT_TRUE(is_pending_subcall_response(
-      parse(R"({"__gda_pending":7,"timeout_ms":8020})"), &request_id, &timeout_ms));
+      parse(R"({"__gda_job_task":"task-7","request_id":7,"timeout_ms":8020})"), &request_id, &timeout_ms));
   EXPECT_EQ(request_id, 7);
   EXPECT_EQ(timeout_ms, 8020);
 }
@@ -33,13 +33,13 @@ TEST(CaptureSubcallTest, PendingShapeRequiresAnIntegerId) {
   int64_t timeout_ms = 0;
   EXPECT_FALSE(is_pending_subcall_response(parse(R"("text")"), &request_id, &timeout_ms));
   EXPECT_FALSE(is_pending_subcall_response(
-      parse(R"({"__gda_pending":"7"})"), &request_id, &timeout_ms));
+      parse(R"({"__gda_job_task":7})"), &request_id, &timeout_ms));
   EXPECT_FALSE(is_pending_subcall_response(parse(R"({"result":{}})"), &request_id, &timeout_ms));
 }
 
 TEST(CaptureSubcallTest, PendingTimeoutDefaultsWhenMissing) {
   int64_t timeout_ms = 0;
-  ASSERT_TRUE(is_pending_subcall_response(parse(R"({"__gda_pending":9})"), nullptr, &timeout_ms));
+  ASSERT_TRUE(is_pending_subcall_response(parse(R"({"__gda_job_task":"task-9"})"), nullptr, &timeout_ms));
   EXPECT_GT(timeout_ms, 0);
 }
 
@@ -60,7 +60,7 @@ TEST(CaptureSubcallTest, UnwrapKeepsExistingResultAndErrorShapes) {
 
 TEST(CaptureSubcallTest, PendingWithoutAwaitStaysDiagnosticInsteadOfSilentlyDropped) {
   const JsonValue section = unwrap_subcall_section(
-      parse(R"({"__gda_pending":7,"timeout_ms":8020})"), false);
+      parse(R"({"__gda_job_task":"task-7","request_id":7,"timeout_ms":8020})"), false);
   ASSERT_TRUE(section.IsObject());
   const JsonValue *error = section.Find("error");
   ASSERT_NE(error, nullptr);
@@ -69,7 +69,7 @@ TEST(CaptureSubcallTest, PendingWithoutAwaitStaysDiagnosticInsteadOfSilentlyDrop
 
 TEST(CaptureSubcallTest, AwaitPendingStopsReportingShapeMismatch) {
   const JsonValue section = unwrap_subcall_section(
-      parse(R"({"__gda_pending":999999,"timeout_ms":5})"), true);
+      parse(R"({"__gda_job_task":"task-999999","request_id":999999,"timeout_ms":5})"), true);
   ASSERT_TRUE(section.IsObject());
   EXPECT_NE(section.Find("error"), nullptr);
   EXPECT_EQ(section.Dump().find("unexpected sub-call response shape"), std::string::npos);

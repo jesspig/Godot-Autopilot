@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "core/control/request_ledger.hpp"
 #include "core/protocol/gcp_envelope.hpp"
 
 namespace gda {
@@ -22,19 +23,15 @@ struct EventRecord {
   std::optional<std::string> request_id;
 };
 
-struct Subscription {
-  std::string id;
-  std::string instance_id;
-  std::string event_type;
-  std::uint64_t cursor = 0;
-  std::size_t delivered = 0;
-  bool active = true;
-};
+using Subscription = LedgerSubscription;
 
 class EventService {
 public:
+  static constexpr std::size_t kRingCapacity = 4096;
+
   explicit EventService(std::size_t soft_limit = 100,
                         std::size_t hard_limit = 1000);
+  void set_limits(std::size_t soft_limit, std::size_t hard_limit);
 
   EventRecord publish(const std::string &instance_id,
                       const std::string &event_type,
@@ -45,8 +42,13 @@ public:
                           std::nullopt);
 
   std::string subscribe(const std::string &instance_id,
-                        const std::string &event_type, std::uint64_t cursor);
+                        const std::string &event_type, std::uint64_t cursor,
+                        const LedgerOwner &owner = LedgerOwner());
   bool unsubscribe(const std::string &id);
+
+  void set_ledger(RequestLedger *ledger);
+  RequestLedger &ledger();
+  const RequestLedger &ledger() const;
 
   std::vector<EventRecord> poll(const std::string &id, std::size_t limit,
                                 gcp::Backpressure *pressure = nullptr);
@@ -59,6 +61,7 @@ public:
   std::uint64_t next_seq() const;
   std::uint64_t highest_seq(const std::string &instance_id) const;
   void set_floor(const std::string &instance_id, std::uint64_t floor);
+  std::uint64_t floor_for(const std::string &instance_id) const;
 
   std::vector<EventRecord> since(const std::string &instance_id,
                                  std::uint64_t cursor,
@@ -76,7 +79,8 @@ private:
   std::size_t hard_limit_ = 1000;
   std::uint64_t next_seq_ = 1;
   std::size_t subscription_counter_ = 0;
-  std::map<std::string, Subscription> subscriptions_;
+  RequestLedger *ledger_ = nullptr;
+  RequestLedger owned_ledger_;
   std::map<std::string, std::uint64_t> highest_;
   std::map<std::string, std::uint64_t> floors_;
   std::vector<EventRecord> events_;

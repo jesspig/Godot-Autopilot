@@ -29,6 +29,12 @@ class JsonError : public RuntimeError {
 
 enum class DuplicateKeyPolicy { compat, strict };
 
+struct ParseLimits {
+  std::size_t max_nodes = 1000000;
+  std::size_t max_bytes = 4 * 1024 * 1024;
+  std::size_t max_depth = 1000;
+};
+
 class JsonValue {
  public:
   using Object = std::map<std::string, JsonValue, std::less<>>;
@@ -64,6 +70,8 @@ class JsonValue {
 
   static JsonValue Parse(std::string_view json,
                          DuplicateKeyPolicy policy = DuplicateKeyPolicy::compat);
+  static JsonValue Parse(std::string_view json, DuplicateKeyPolicy policy,
+                         const ParseLimits &limits);
   static std::string SanitizeUtf8(std::string_view text);
 
   std::string Dump(int indent = -1) const;

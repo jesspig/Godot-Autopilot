@@ -28,6 +28,7 @@ const LOCK_RETRY_INTERVAL_MS = 50;
 const LOCK_RETRY_TOTAL_MS = 2000;
 const LOCK_STALE_MS = 10000;
 const CLI_STATE_DIR_NAME = "cli";
+const CLI_REGISTRY_FILE = "cli-instances.json";
 
 export function stateDir(): string {
   const override = process.env.GODOT_AUTOPILOT_CLI_HOME;
@@ -40,7 +41,7 @@ export function stateDir(): string {
 }
 
 function registryPath(): string {
-  return joinPath(stateDir(), "instances.json");
+  return joinPath(stateDir(), CLI_REGISTRY_FILE);
 }
 
 function lockPath(): string {
@@ -106,10 +107,10 @@ export function loadRegistry(): RegistryData {
     try {
       parsed = JSON.parse(raw);
     } catch {
-      throw new CliError(ExitCode.Transport, `cannot parse instances.json at ${p}`);
+      throw new CliError(ExitCode.Transport, `cannot parse cli-instances.json at ${p}`);
     }
     if (typeof parsed !== "object" || parsed === null || !Array.isArray((parsed as { instances?: unknown }).instances)) {
-      throw new CliError(ExitCode.Transport, `cannot parse instances.json at ${p}`);
+      throw new CliError(ExitCode.Transport, `cannot parse cli-instances.json at ${p}`);
     }
     const data = parsed as RegistryData;
     data.instances = data.instances.map(normalizeEntry);
@@ -153,10 +154,10 @@ function loadRegistryDataUnlocked(): RegistryData {
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new CliError(ExitCode.Transport, `cannot parse instances.json at ${p}`);
+    throw new CliError(ExitCode.Transport, `cannot parse cli-instances.json at ${p}`);
   }
   if (typeof parsed !== "object" || parsed === null || !Array.isArray((parsed as { instances?: unknown }).instances)) {
-    throw new CliError(ExitCode.Transport, `cannot parse instances.json at ${p}`);
+    throw new CliError(ExitCode.Transport, `cannot parse cli-instances.json at ${p}`);
   }
   const data = parsed as RegistryData;
   data.instances = data.instances.map(normalizeEntry);
@@ -184,7 +185,7 @@ function writeRegistryAtomic(data: RegistryData): void {
   fs.renameSync(tmp, p);
 }
 
-const ORPHAN_TMP_PATTERN = /^instances\.json\.(\d+)\.tmp$/;
+const ORPHAN_TMP_PATTERN = /^cli-instances\.json\.(\d+)\.tmp$/;
 
 function removeOrphanTmpFiles(): void {
   const dir = stateDir();

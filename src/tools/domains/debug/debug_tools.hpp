@@ -8,6 +8,7 @@
 
 #include "tools/domains/debug/debug_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace debug_tools {
@@ -114,70 +115,93 @@ inline godot_autopilot::util::JsonValue visual_args(const godot_autopilot::util:
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(6);
-  v.push_back(make_spec_tool(ToolSpec{
-      "print_debug_log",
-      "Log a debug message through the autopilot log system at Info level. Use it to trace tool flow or mark milestones in an automation run; the message appears in the plugin log, not the game log. Requires 'message' (string); returns result 'ok' on success.",
-      "Debug", {"debug", "print", "log"}, SideEffect::None, tool_flags::kNone,
-      kPrintDebugLogParams, debug_ops::handle_print}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "get_debug_stack",
-      "Capture script backtraces for all currently running scripts in the editor process. Use it when a script error occurs to see where execution was at capture time; it needs no debug session. Returns per-backtrace language and frame_count, with frames containing function, file and line; include_variables adds global_variables per backtrace plus local_variables and member_variables per frame.",
-      "Debug", {"debug", "stack", "trace"}, SideEffect::None, tool_flags::kNone,
-      kGetDebugStackParams, debug_ops::handle_print_stack}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "set_debug_physics_fps",
-      "Set the engine physics ticks per second (physics FPS) globally and immediately. Use it to slow down or speed up physics simulation for debugging; the change is not persisted, so restore 60 after debugging. Requires 'fps' (integer); returns result 'ok' on success.",
-      "Debug", {"debug", "physics", "fps", "set"}, SideEffect::ModifiesWindow, tool_flags::kMutating,
-      kSetDebugPhysicsFpsParams, debug_ops::handle_set_physics_fps}));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "set_debug_visuals",
-      "Toggle debug overlays for editor game runs in one tool. action selects the overlay: 'collision' draws collision shapes as wireframes, 'navigation' draws navigation polygons and connections, 'performance' shows the FPS/frame-time overlay. Requires action and enabled (bool); the flag is written to project metadata, so it persists in project.godot until changed back. Returns result 'ok'. Example: {\"action\": \"collision\", \"enabled\": true}.",
-      "Debug", {"debug", "collision", "navigation", "performance", "overlay", "visualize"},
-      SideEffect::WritesConfig, tool_flags::kMutating,
-      kSetDebugVisualsParams, debug_ops::handle_set_visuals,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("print_debug_log")
+      .desc("Log a debug message through the autopilot log system at Info level. Use it to trace tool flow or mark milestones in an automation run; the message appears in the plugin log, not the game log. Requires 'message' (string); returns result 'ok' on success.")
+      .category("Debug")
+      .tags({"debug", "print", "log"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kPrintDebugLogParams)
+      .handler(debug_ops::handle_print)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("get_debug_stack")
+      .desc("Capture script backtraces for all currently running scripts in the editor process. Use it when a script error occurs to see where execution was at capture time; it needs no debug session. Returns per-backtrace language and frame_count, with frames containing function, file and line; include_variables adds global_variables per backtrace plus local_variables and member_variables per frame.")
+      .category("Debug")
+      .tags({"debug", "stack", "trace"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kGetDebugStackParams)
+      .handler(debug_ops::handle_print_stack)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("set_debug_physics_fps")
+      .desc("Set the engine physics ticks per second (physics FPS) globally and immediately. Use it to slow down or speed up physics simulation for debugging; the change is not persisted, so restore 60 after debugging. Requires 'fps' (integer); returns result 'ok' on success.")
+      .category("Debug")
+      .tags({"debug", "physics", "fps", "set"})
+      .side_effect(SideEffect::ModifiesWindow)
+      .flags(tool_flags::kNone)
+      .params(kSetDebugPhysicsFpsParams)
+      .handler(debug_ops::handle_set_physics_fps)
+      .build()));
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("set_debug_visuals")
+      .desc("Toggle debug overlays for editor game runs in one tool. action selects the overlay: 'collision' draws collision shapes as wireframes, 'navigation' draws navigation polygons and connections, 'performance' shows the FPS/frame-time overlay. Requires action and enabled (bool); the flag is written to project metadata, so it persists in project.godot until changed back. Returns result 'ok'. Example: {\"action\": \"collision\", \"enabled\": true}.")
+      .category("Debug")
+      .tags({"debug", "collision", "navigation", "performance", "overlay", "visualize"})
+      .side_effect(SideEffect::WritesConfig)
+      .flags(tool_flags::kNone)
+      .params(kSetDebugVisualsParams)
+      .handler(debug_ops::handle_set_visuals)
+      .raw_schema(schema::build_action_schema(
           kSetDebugVisualsActions, kSetDebugVisualsParams,
-          "collision: collision shape wireframes; navigation: navigation geometry overlays; performance: FPS and frame-time overlay"),
-      {},
-      {"set_debug_visuals action=collision enabled=true",
-       "set_debug_visuals action=performance enabled=false"}},
+          "collision: collision shape wireframes; navigation: navigation geometry overlays; performance: FPS and frame-time overlay"))
+      .aliases({})
+      .examples({"set_debug_visuals action=collision enabled=true",
+       "set_debug_visuals action=performance enabled=false"})
+      .build(),
       {
           ToolAlias{
               "set_debug_collision_visual", "set_debug_visuals",
               [](const godot_autopilot::util::JsonValue &args) {
                 return visual_args(args, "collision");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "set_debug_navigation_visual", "set_debug_visuals",
               [](const godot_autopilot::util::JsonValue &args) {
                 return visual_args(args, "navigation");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "set_debug_performance_visual", "set_debug_visuals",
               [](const godot_autopilot::util::JsonValue &args) {
                 return visual_args(args, "performance");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "get_debug_info",
-      "Read performance monitor data in one tool. action selects the view: 'monitors' returns the built-in monitor values as {name, type, value} entries for all monitors, or only the given integer ids as {id, name, type, value}; optional include_custom=true returns {monitors, custom_names} with the built-in values plus registered custom monitor names. 'catalog' returns the monitor id table {id, name, type} without values. 'custom' reads one custom monitor by string id and returns its value serialized as JSON Variant; without id it returns the same {monitors, custom_names} view. 'object' returns the object count, 'node' the node count and 'memory' the static memory value, each as a single number. Values are captured at call time. Example: {\"action\": \"object\"} or {\"action\": \"custom\", \"id\": \"enemies_alive\"}.",
-      "Debug", {"debug", "performance", "monitor", "object", "node", "memory", "custom"},
-      SideEffect::None, tool_flags::kNone,
-      kGetDebugInfoParams, debug_ops::handle_get_info,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("get_debug_info")
+      .desc("Read performance monitor data in one tool. action selects the view: 'monitors' returns the built-in monitor values as {name, type, value} entries for all monitors, or only the given integer ids as {id, name, type, value}; optional include_custom=true returns {monitors, custom_names} with the built-in values plus registered custom monitor names. 'catalog' returns the monitor id table {id, name, type} without values. 'custom' reads one custom monitor by string id and returns its value serialized as JSON Variant; without id it returns the same {monitors, custom_names} view. 'object' returns the object count, 'node' the node count and 'memory' the static memory value, each as a single number. Values are captured at call time. Example: {\"action\": \"object\"} or {\"action\": \"custom\", \"id\": \"enemies_alive\"}.")
+      .category("Debug")
+      .tags({"debug", "performance", "monitor", "object", "node", "memory", "custom"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kGetDebugInfoParams)
+      .handler(debug_ops::handle_get_info)
+      .raw_schema(schema::build_action_schema(
           kGetDebugInfoActions, kGetDebugInfoParams,
-          "monitors: built-in monitor values (optionally narrowed by ids or include_custom); catalog: monitor id table; custom: one named custom monitor value (names when id is omitted); object: object count; node: node count; memory: static memory"),
-      {},
-      {"get_debug_info action=monitors",
+          "monitors: built-in monitor values (optionally narrowed by ids or include_custom); catalog: monitor id table; custom: one named custom monitor value (names when id is omitted); object: object count; node: node count; memory: static memory"))
+      .aliases({})
+      .examples({"get_debug_info action=monitors",
        "get_debug_info action=memory",
-       "get_debug_info action=custom id=enemies_alive"}},
+       "get_debug_info action=custom id=enemies_alive"})
+      .build(),
       {
           ToolAlias{
               "get_debug_monitors", "get_debug_info",
-              debug_monitors_args, {}, "0.4.0", "0.6.0"},
+              debug_monitors_args, {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "get_debug_monitor", "get_debug_info",
               [](const godot_autopilot::util::JsonValue &args) {
@@ -191,7 +215,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
                 out["ids"] = std::move(ids);
                 return out;
               },
-              project_monitor_value, "0.4.0", "0.6.0",
+              project_monitor_value, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion,
               [](const godot_autopilot::util::JsonValue &args) {
                 const godot_autopilot::util::JsonValue *monitor = args.Find("monitor");
                 if (monitor == nullptr || !monitor->IsNumber()) {
@@ -209,7 +233,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
                 out["action"] = godot_autopilot::util::JsonValue("catalog");
                 return out;
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "get_debug_object_count", "get_debug_info",
               [](const godot_autopilot::util::JsonValue &) {
@@ -217,7 +241,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
                 out["action"] = godot_autopilot::util::JsonValue("object");
                 return out;
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "get_debug_memory_usage", "get_debug_info",
               [](const godot_autopilot::util::JsonValue &) {
@@ -225,7 +249,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
                 out["action"] = godot_autopilot::util::JsonValue("memory");
                 return out;
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "get_debug_node_count", "get_debug_info",
               [](const godot_autopilot::util::JsonValue &) {
@@ -233,7 +257,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
                 out["action"] = godot_autopilot::util::JsonValue("node");
                 return out;
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "get_debug_custom_monitor_names", "get_debug_info",
               [](const godot_autopilot::util::JsonValue &) {
@@ -241,7 +265,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
                 out["action"] = godot_autopilot::util::JsonValue("custom");
                 return out;
               },
-              project_custom_monitor_names, "0.4.0", "0.6.0"},
+              project_custom_monitor_names, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "get_debug_custom_monitor", "get_debug_info",
               [](const godot_autopilot::util::JsonValue &args) {
@@ -253,7 +277,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
                 }
                 return out;
               },
-              {}, "0.4.0", "0.6.0",
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion,
               [](const godot_autopilot::util::JsonValue &args) {
                 const godot_autopilot::util::JsonValue *id = args.Find("id");
                 if (id == nullptr || !id->IsString()) {
@@ -265,14 +289,19 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
                 return godot_autopilot::util::JsonValue();
               }},
       })));
-  v.push_back(make_spec_tool(ToolSpec{
-      "remove_debug_custom_monitor",
-      "Remove a custom performance monitor registered via add_custom_monitor by its string id. Use it to clean up monitors no longer needed so they stop consuming per-frame overhead during game runs. Requires 'id' (string) matching the registered name; returns result 'ok' on success. This tool is classified as a destructive side effect because it unregisters and destroys the monitor object that already exists inside the host, and no undo path is provided; confirm=true is required. Example: {\"id\": \"enemies_alive\", \"confirm\": true}.",
-      "Debug", {"debug", "performance", "monitor", "remove", "custom"},
-      SideEffect::Destructive, tool_flags::kMutating,
-      kRemoveDebugCustomMonitorParams,
-      debug_ops::handle_remove_custom_monitor,
-      {}, {}, {"{\"id\": \"enemies_alive\", \"confirm\": true}"}}));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("remove_debug_custom_monitor")
+      .desc("Remove a custom performance monitor registered via add_custom_monitor by its string id. Use it to clean up monitors no longer needed so they stop consuming per-frame overhead during game runs. Requires 'id' (string) matching the registered name; returns result 'ok' on success. This tool is classified as a destructive side effect because it unregisters and destroys the monitor object that already exists inside the host, and no undo path is provided; confirm=true is required. Example: {\"id\": \"enemies_alive\", \"confirm\": true}.")
+      .category("Debug")
+      .tags({"debug", "performance", "monitor", "remove", "custom"})
+      .side_effect(SideEffect::Destructive)
+      .flags(tool_flags::kNone)
+      .params(kRemoveDebugCustomMonitorParams)
+      .handler(debug_ops::handle_remove_custom_monitor)
+      .raw_schema({})
+      .aliases({})
+      .examples({"{\"id\": \"enemies_alive\", \"confirm\": true}"})
+      .build()));
   return v;
 }
 

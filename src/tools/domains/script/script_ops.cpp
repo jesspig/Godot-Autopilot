@@ -218,7 +218,7 @@ godot_autopilot::util::JsonValue handle_execute_gdscript(const godot_autopilot::
     if (!gdscript_wrap::defines_function_named(cleaned, "_run")) {
       godot_autopilot::util::JsonValue e(godot_autopilot::util::JsonValue::object_tag);
       e["error"] = godot_autopilot::util::JsonValue("multi-function mode requires a func _run() "
-                                  "entry point（或将函数改为 lambda 变量）");
+                                  "entry point (or convert the function to a lambda variable)");
       return e;
     }
     wrapped = "@tool\nextends Node\n\nvar SceneRoot := "

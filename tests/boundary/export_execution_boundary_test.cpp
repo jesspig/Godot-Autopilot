@@ -21,7 +21,8 @@ class ExportExecutionBoundaryTest : public ::testing::Test {
 protected:
   void SetUp() override {
     godot_autopilot::runtime_ops::set_editor_queue(&queue);
-    godot_autopilot::install_tool_handlers(queue, catalog, index, 9527);
+    const auto registry = godot_autopilot::install_tool_handlers(queue, 9527);
+    godot_autopilot::refresh_derived(registry, catalog, index);
     queue.drain();
   }
 

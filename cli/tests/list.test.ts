@@ -1,3 +1,4 @@
+import { writePluginInstances } from "./support/plugin-instances";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -6,7 +7,8 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { parseArgv, parseProbePort, type GlobalOptions } from "../src/args";
+import { parseProbePort, type GlobalOptions } from "../src/args";
+import { parseGlobalOptions } from "../src/command-spec";
 import { run as runList } from "../src/commands/list";
 import { CliError, ExitCode } from "../src/errors";
 import { isAlive, stopForce } from "../src/process";
@@ -59,8 +61,8 @@ function pluginIndexFile(): string {
 }
 
 function writePluginIndex(items: unknown[]): void {
-  fs.mkdirSync(path.dirname(pluginIndexFile()), { recursive: true });
-  fs.writeFileSync(pluginIndexFile(), JSON.stringify({ instances: items }));
+  writePluginInstances(tmpHome, items);
+  expect(fs.existsSync(pluginIndexFile())).toBe(false);
 }
 
 function pluginRecord(port: number, overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -69,9 +71,8 @@ function pluginRecord(port: number, overrides: Record<string, unknown> = {}): Re
     port,
     pid: INVALID_PID,
     project_path: path.join(tmpHome, "plugin-project"),
-    api_token: "plugin-token",
     endpoints: {
-      api: { host: "127.0.0.1", port, path: "/api", protocol: "http", auth: "bearer" },
+      ipc: { kind: "tcp", host: "127.0.0.1", port, token: "plugin-token", protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
     },
     gda_home: tmpHome,
     started_at: 1700000000000,
@@ -375,8 +376,8 @@ describe("list 兼容性", () => {
   });
 
   test("parseArgv 识别 list 的 --probe-port 端口值", () => {
-    const { opts, positionals } = parseArgv(["--probe-port", "9527", "list"]);
-    expect(opts.probe).toBe("9527");
+    const { options, positionals } = parseGlobalOptions(["--probe-port", "9527", "list"]);
+    expect(options.probe).toBe("9527");
     expect(positionals).toEqual(["list"]);
   });
 });

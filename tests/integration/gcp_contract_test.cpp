@@ -31,25 +31,16 @@ TEST(GcpContractTest, RequestResponseCorrelationAndStatusContract) {
   EXPECT_TRUE(validate_envelope(pending).empty());
 }
 
-TEST(GcpContractTest, ConfirmationRoundTripUsesChallengeDigest) {
+TEST(GcpContractTest, ConfirmTravelsAsAnOrdinaryCallArgument) {
   GcpEnvelope request = fixture::make_request("call.start", "req-2", "inst-2");
-  GcpEnvelope challenge =
-      fixture::make_response(request, Status::needs_confirmation, "resp-3");
-  ASSERT_TRUE(validate_envelope(challenge).empty());
-  EXPECT_EQ(challenge.status, Status::needs_confirmation);
-  EXPECT_GT(challenge.confirmation.ttl_ms, 0);
-  EXPECT_EQ(challenge.confirmation.param_digest, param_digest(request.params));
-  EXPECT_TRUE(challenge_matches(challenge.confirmation, request.params));
-  EXPECT_TRUE(challenge_fresh(
-      challenge.confirmation, challenge.confirmation.issued_at_ms + 1));
-  GcpEnvelope confirm = fixture::make_request("call.confirm", "req-3", "inst-2");
-  ASSERT_TRUE(is_known_method(confirm.method));
-  ASSERT_TRUE(validate_envelope(confirm).empty());
-  GcpEnvelope confirmed = fixture::make_response(confirm, Status::ok, "resp-4");
-  EXPECT_TRUE(validate_envelope(confirmed).empty());
+  request.params.push_back(Param{"confirm", "true"});
+  ASSERT_TRUE(validate_envelope(request).empty());
+  GcpEnvelope response = fixture::make_response(request, Status::ok, "resp-3");
+  ASSERT_TRUE(validate_envelope(response).empty());
+  EXPECT_EQ(response.status, Status::ok);
+  EXPECT_FALSE(is_known_method("call.confirm"));
   EXPECT_EQ(error_numeric(ErrorCode::confirmation_required), 13);
 }
-
 TEST(GcpContractTest, TaskLifecycleAndCancellationStagesAreMachineAssertable) {
   const std::vector<TaskState> visited = fixture::drive_task_lifecycle();
   ASSERT_FALSE(visited.empty());

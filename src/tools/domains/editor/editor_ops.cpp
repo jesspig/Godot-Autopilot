@@ -1,4 +1,6 @@
+#include "tools/base/tool_args.hpp"
 #include "tools/domains/editor/editor_ops.hpp"
+#include "tools/base/job_wait.hpp"
 #include "tools/domains/editor/editor_safety.hpp"
 #include "tools/domains/editor/editor_ui_ops.hpp"
 #include "tools/domains/editor/save_write_receipt.hpp"
@@ -871,9 +873,8 @@ godot_autopilot::util::JsonValue handle_undo_redo_start(const godot_autopilot::u
                             "create_editor_undo_redo_action called");
   auto *an = args.Find("name");
   if (!an || !an->IsString()) {
-    godot_autopilot::util::JsonValue e(godot_autopilot::util::JsonValue::object_tag);
-    e["error"] = godot_autopilot::util::JsonValue("missing required parameter: name");
-    return e;
+    return util::arg_error_json(util::ErrorCode::missing_parameter,
+                                "missing required parameter: name");
   }
   std::string action_name = an->GetString();
   auto *editor = godot::EditorInterface::get_singleton();
@@ -1432,8 +1433,11 @@ godot_autopilot::util::JsonValue handle_new_scene(const godot_autopilot::util::J
   wait_obj["kind"] = godot_autopilot::util::JsonValue("editor_scene_switch");
   wait_obj["id"] = godot_autopilot::util::JsonValue(watch_id);
   wait_obj["timeout_ms"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(timeout_ms));
-  godot_autopilot::util::JsonValue marker(godot_autopilot::util::JsonValue::object_tag);
-  marker["__gda_wait"] = std::move(wait_obj);
+  const std::string task_id = job_wait::start(
+      "editor_scene_switch", 0, static_cast<int64_t>(timeout_ms),
+      wait_obj.Dump());
+  godot_autopilot::util::JsonValue marker =
+      job_wait::mark(task_id, 0, static_cast<int64_t>(timeout_ms));
   LogSystem::instance().log_detailed(
       LogLevel::Info, LogCategory::Tools,
       "create_editor_scene handed the scene switch to the transport thread",
@@ -1527,10 +1531,9 @@ godot_autopilot::util::JsonValue wait_scene_switch(int64_t watch_id, int64_t tim
     const int64_t remaining_ms = deadline_ms - steady_now_ms();
     if (remaining_ms <= 0)
       break;
-    const godot_autopilot::util::JsonValue slice = dispatch::run_main_thread_slice(
-        queue, "create_editor_scene",
-        [watch_id]() { return advance_scene_switch(watch_id); },
-        remaining_ms);
+    const godot_autopilot::util::JsonValue slice = dispatch::submit_with_budget(
+        queue, dispatch::make_submit_request("create_editor_scene", remaining_ms),
+        [watch_id]() { return advance_scene_switch(watch_id); }).result;
     if (slice.Find("error") != nullptr)
       return slice;
     const auto *done_p = slice.Find("done");
@@ -1542,9 +1545,9 @@ godot_autopilot::util::JsonValue wait_scene_switch(int64_t watch_id, int64_t tim
           "the scene switch finished without a readable result");
     }
   }
-  const godot_autopilot::util::JsonValue final_slice = dispatch::run_main_thread_slice(
-      queue, "create_editor_scene finalize",
-      [watch_id]() { return advance_scene_switch(watch_id); }, 2000);
+  const godot_autopilot::util::JsonValue final_slice = dispatch::submit_with_budget(
+      queue, dispatch::make_submit_request("create_editor_scene finalize", 2000),
+      [watch_id]() { return advance_scene_switch(watch_id); }).result;
   if (final_slice.Find("error") == nullptr) {
     const auto *done_p = final_slice.Find("done");
     if (done_p && done_p->IsBool() && done_p->GetBool()) {
@@ -1694,7 +1697,8 @@ godot_autopilot::util::JsonValue handle_save_scene_as(const godot_autopilot::uti
                             "save_editor_scene_as called");
   auto *pp = args.Find("path");
   if (!pp || !pp->IsString()) {
-    return util::error_json("missing required parameter: path");
+    return util::arg_error_json(util::ErrorCode::missing_parameter,
+                                "missing required parameter: path");
   }
   std::string path = pp->GetString();
   const util::ProjectPath checked =

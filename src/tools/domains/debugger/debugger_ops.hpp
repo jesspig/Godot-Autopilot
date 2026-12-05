@@ -58,9 +58,6 @@ public:
   bool _capture(const godot::String &p_message, const godot::Array &p_data,
                 int32_t p_session_id) override;
   void _setup_session(int32_t p_session_id) override;
-  godot::Ref<godot::EditorDebuggerSession> get_session_ref() const {
-    return session_;
-  }
   static DebugCapturePlugin *get_instance() {
     return s_instance.load(std::memory_order_relaxed);
   }

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { encodeNativeFrame, nativeAuthResponse, registerNativeServer } from "./support/native-ipc";
+import { writePluginInstances } from "./support/plugin-instances";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -36,6 +38,10 @@ async function serveNative(result: unknown): Promise<FakeNative> {
         const text = buffer.subarray(4, 4 + size).toString("utf8");
         buffer = buffer.subarray(4 + size);
         const request = JSON.parse(text) as Record<string, unknown>;
+        if (request.kind === "auth") {
+          socket.write(encodeNativeFrame(nativeAuthResponse()));
+          continue;
+        }
         requests.push(request);
         const body = Buffer.from(JSON.stringify({
           v: 1,
@@ -55,8 +61,10 @@ async function serveNative(result: unknown): Promise<FakeNative> {
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const boundPort = (server.address() as net.AddressInfo).port;
+  registerNativeServer(boundPort);
   return {
-    port: (server.address() as net.AddressInfo).port,
+    port: boundPort,
     requests,
     close: async () => {
       for (const socket of sockets) socket.destroy();
@@ -66,22 +74,17 @@ async function serveNative(result: unknown): Promise<FakeNative> {
 }
 
 function writePluginIndex(tmp: string, port: number): void {
-  const dir = path.join(tmp, ".godot-autopilot");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
-    instances: [{
-      instance_id: "t10-report",
-      port,
-      pid: process.pid,
-      project_path: path.join(tmp, "proj"),
-      endpoints: {
-        ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
-      },
-      started_at: Date.now(),
-      version: "0.3.6",
-      port_source: "persisted",
-    }],
-  }));
+  writePluginInstances(tmp, [{
+    instance_id: "t10-report",
+    port,
+    pid: process.pid,
+    project_path: path.join(tmp, "proj"),
+    endpoints: {
+      ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
+    },
+    started_at: Date.now(),
+    version: "0.3.6",
+  }]);
 }
 
 function captureStdout(): { stdout(): string; restore(): void } {
@@ -165,7 +168,7 @@ describe("T-10 JUnit 报告输出", () => {
     let code: number;
     try {
       code = await runTest(["run"], {
-        portText: String(native.port),
+        id: "gda-test-native-" + String(native.port),
         "--junit": junit,
         "--label": "smoke",
         "--coverage": true,
@@ -190,7 +193,7 @@ describe("T-10 JUnit 报告输出", () => {
     writePluginIndex(tmp, native.port);
     let error: unknown;
     try {
-      await runTest(["scenario"], { portText: String(native.port) } as unknown as GlobalOptions);
+      await runTest(["scenario"], { id: "gda-test-native-" + String(native.port) } as unknown as GlobalOptions);
     } catch (caught) {
       error = caught;
     }

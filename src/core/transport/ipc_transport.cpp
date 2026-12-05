@@ -3,12 +3,16 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <system_error>
 
 #include "util/json_value.hpp"
 
+#include "core/observability/log_system.hpp"
+#include "core/protocol/gcp_envelope.hpp"
 #include "core/transport/api_token.hpp"
 #include "core/transport/ipc_framing.hpp"
 
@@ -22,6 +26,7 @@
 #else
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -135,22 +140,204 @@ bool fill_tcp_address(const std::string &host, int port, sockaddr_in &address,
   return false;
 }
 
-std::string error_frame(const std::string &id_text, int code,
-                        const std::string &message) {
-  return "{\"jsonrpc\":\"2.0\",\"id\":" + id_text +
-         ",\"error\":{\"code\":" + std::to_string(code) +
-         ",\"message\":\"" + message + "\"}}";
+std::string json_escape(const std::string &text) {
+  std::string out;
+  for (char c : text) {
+    if (c == '"' || c == '\\') {
+      out.push_back('\\');
+      out.push_back(c);
+    } else if (c == '\n') {
+      out += "\\n";
+    } else if (c == '\r') {
+      out += "\\r";
+    } else if (c == '\t') {
+      out += "\\t";
+    } else {
+      out.push_back(c);
+    }
+  }
+  return out;
 }
 
-std::string request_id_text(const godot_autopilot::util::JsonValue &doc) {
-  const godot_autopilot::util::JsonValue *id = doc.Find("id");
-  if (id != nullptr && id->IsInt()) {
-    return std::to_string(id->GetInt());
+std::string auth_response_frame(const std::string &id, bool ok,
+                               int code, const std::string &message) {
+  std::string out = "{\"v\":1,\"kind\":\"auth_response\",\"id\":\"";
+  out += json_escape(id);
+  out += "\",\"request_id\":\"";
+  out += json_escape(id);
+  out += "\",\"status\":\"";
+  out += ok ? "ok" : "error";
+  out += "\",\"error\":";
+  out += std::to_string(code);
+  out += ",\"error_message\":\"";
+  out += json_escape(message);
+  out += "\"}";
+  return out;
+}
+
+bool extract_token_value(const std::string &frame, std::string &out) {
+  constexpr const char *key = "gda_token";
+  constexpr std::size_t key_length = 9;
+  std::size_t position = frame.find(key);
+  while (position != std::string::npos) {
+    const bool preceded_by_quote =
+        position > 0 && frame[position - 1] == '"';
+    const std::size_t after = position + key_length;
+    const bool followed_by_quote = after < frame.size() && frame[after] == '"';
+    if (preceded_by_quote && followed_by_quote) {
+      const std::size_t colon = frame.find(':', after);
+      if (colon != std::string::npos && colon - after <= 4) {
+        bool only_space = true;
+        for (std::size_t i = after + 1; i < colon; ++i) {
+          if (frame[i] != ' ' && frame[i] != '\t') {
+            only_space = false;
+            break;
+          }
+        }
+        if (only_space && colon + 1 < frame.size() &&
+            frame[colon + 1] == '"') {
+          std::size_t value_end = colon + 2;
+          bool escaped = false;
+          while (value_end < frame.size()) {
+            if (!escaped && frame[value_end] == '"') {
+              break;
+            }
+            escaped = !escaped && frame[value_end] == '\\';
+            if (frame[value_end] != '\\') {
+              escaped = false;
+            }
+            ++value_end;
+          }
+          if (value_end < frame.size()) {
+            out = frame.substr(colon + 2, value_end - colon - 2);
+            return true;
+          }
+        }
+      }
+    }
+    position = frame.find(key, position + 1);
   }
-  return "null";
+  return false;
+}
+
+bool parse_unsigned_limit(const char *name, std::size_t fallback,
+                          std::size_t min_value, std::size_t max_value,
+                          std::size_t &out, std::string &error) {
+  const char *raw = std::getenv(name);
+  if (raw == nullptr || *raw == '\0') {
+    out = fallback;
+    return true;
+  }
+  std::size_t value = 0;
+  for (const char *p = raw; *p != '\0'; ++p) {
+    if (*p < '0' || *p > '9') {
+      error = std::string(name) + " must be a decimal count";
+      return false;
+    }
+    const std::size_t digit = static_cast<std::size_t>(*p - '0');
+    if (value > (std::numeric_limits<std::size_t>::max() - digit) / 10) {
+      error = std::string(name) + " is out of range";
+      return false;
+    }
+    value = value * 10 + digit;
+  }
+  if (value < min_value || value > max_value) {
+    error = std::string(name) + " must be between " +
+            std::to_string(min_value) + " and " + std::to_string(max_value);
+    return false;
+  }
+  out = value;
+  return true;
+}
+
+std::size_t g_unauthenticated_connections = kMaxUnauthenticatedConnections;
+std::chrono::milliseconds g_handshake_timeout = kIpcHandshakeTimeout;
+std::size_t g_auth_failure_attempts = kMaxAuthFailuresPerConnection;
+std::chrono::milliseconds g_auth_failure_backoff = kAuthFailureBackoff;
+
+bool is_admission_active(ConnectionState state) {
+  return state == ConnectionState::kAccepted ||
+         state == ConnectionState::kHandshaking;
+}
+
+bool is_unauthenticated_state(ConnectionState state) {
+  return state == ConnectionState::kAccepted ||
+         state == ConnectionState::kHandshaking ||
+         state == ConnectionState::kClosing;
 }
 
 } // namespace
+
+bool load_admission_limits(std::size_t unauthenticated_connections,
+                           std::chrono::milliseconds handshake_timeout,
+                           std::size_t auth_failure_attempts,
+                           std::chrono::milliseconds auth_failure_backoff,
+                           std::string &error) {
+  constexpr std::size_t kMinConnections = 1;
+  constexpr std::size_t kMaxConnections = kMaxIpcConnections;
+  constexpr long long kMinMilliseconds = 100;
+  constexpr long long kMaxMilliseconds = 60000;
+  if (unauthenticated_connections < kMinConnections ||
+      unauthenticated_connections > kMaxConnections ||
+      handshake_timeout.count() < kMinMilliseconds ||
+      handshake_timeout.count() > kMaxMilliseconds ||
+      auth_failure_attempts < kMinConnections ||
+      auth_failure_attempts > 10 ||
+      auth_failure_backoff.count() < kMinMilliseconds ||
+      auth_failure_backoff.count() > kMaxMilliseconds) {
+    error = "IPC admission limits are out of range";
+    return false;
+  }
+  std::size_t resolved_connections = unauthenticated_connections;
+  std::size_t resolved_attempts = auth_failure_attempts;
+  std::size_t resolved_handshake_ms =
+      static_cast<std::size_t>(handshake_timeout.count());
+  std::size_t resolved_backoff_ms =
+      static_cast<std::size_t>(auth_failure_backoff.count());
+  if (!parse_unsigned_limit("GDA_IPC_UNAUTH_CONNECTIONS",
+                            unauthenticated_connections, kMinConnections,
+                            kMaxConnections, resolved_connections, error)) {
+    return false;
+  }
+  if (!parse_unsigned_limit("GDA_IPC_HANDSHAKE_TIMEOUT_MS",
+                            resolved_handshake_ms,
+                            static_cast<std::size_t>(kMinMilliseconds),
+                            static_cast<std::size_t>(kMaxMilliseconds),
+                            resolved_handshake_ms, error)) {
+    return false;
+  }
+  if (!parse_unsigned_limit("GDA_IPC_AUTH_FAILURE_ATTEMPTS",
+                            auth_failure_attempts, kMinConnections, 10,
+                            resolved_attempts, error)) {
+    return false;
+  }
+  if (!parse_unsigned_limit("GDA_IPC_AUTH_FAILURE_BACKOFF_MS",
+                            resolved_backoff_ms,
+                            static_cast<std::size_t>(kMinMilliseconds),
+                            static_cast<std::size_t>(kMaxMilliseconds),
+                            resolved_backoff_ms, error)) {
+    return false;
+  }
+  g_unauthenticated_connections = resolved_connections;
+  g_handshake_timeout = std::chrono::milliseconds(
+      static_cast<std::chrono::milliseconds::rep>(resolved_handshake_ms));
+  g_auth_failure_attempts = resolved_attempts;
+  g_auth_failure_backoff = std::chrono::milliseconds(
+      static_cast<std::chrono::milliseconds::rep>(resolved_backoff_ms));
+  return true;
+}
+
+std::size_t max_unauthenticated_connections() {
+  return g_unauthenticated_connections;
+}
+
+std::chrono::milliseconds handshake_timeout() { return g_handshake_timeout; }
+
+std::size_t max_auth_failure_attempts() { return g_auth_failure_attempts; }
+
+std::chrono::milliseconds auth_failure_backoff() {
+  return g_auth_failure_backoff;
+}
 
 IpcTransport::~IpcTransport() { stop(); }
 
@@ -159,6 +346,10 @@ bool IpcTransport::is_listening() const {
 }
 
 const std::string &IpcTransport::bound_path() const { return bound_path_; }
+
+std::uint64_t IpcTransport::bound_dev() const { return bound_dev_; }
+
+std::uint64_t IpcTransport::bound_ino() const { return bound_ino_; }
 
 const std::string &IpcTransport::kind() const { return kind_; }
 
@@ -186,6 +377,10 @@ std::size_t IpcTransport::connection_count() const {
 }
 
 const IpcConnectionStats &IpcTransport::stats() const { return stats_; }
+
+void IpcTransport::note_parse_attempt() { ++stats_.parse_attempts; }
+
+IpcTransport &IpcTransport::parse_counter() { return ipc_transport_instance(); }
 
 bool IpcTransport::listen(const std::string &socket_path, std::string &error) {
   const std::string generated = api_token::generate_token();
@@ -235,6 +430,20 @@ bool IpcTransport::listen_unix(const std::string &socket_path,
     error = "listen() failed (" + std::to_string(last_socket_error()) + ")";
     return false;
   }
+#ifndef _WIN32
+  struct stat bound_stat{};
+  if (::stat(socket_path.c_str(), &bound_stat) != 0) {
+    close_socket(handle);
+    error = "stat() failed for the bound socket (" +
+            std::to_string(last_socket_error()) + ")";
+    return false;
+  }
+  bound_dev_ = static_cast<std::uint64_t>(bound_stat.st_dev);
+  bound_ino_ = static_cast<std::uint64_t>(bound_stat.st_ino);
+#else
+  bound_dev_ = 0;
+  bound_ino_ = 0;
+#endif
   listen_handle_ = handle;
   bound_path_ = socket_path;
   kind_ = "unix";
@@ -305,6 +514,8 @@ bool IpcTransport::listen_tcp(const std::string &host, int requested_port,
   }
   listen_handle_ = handle;
   bound_path_.clear();
+  bound_dev_ = 0;
+  bound_ino_ = 0;
   kind_ = "tcp";
   host_ = "127.0.0.1";
   bound_port_ = ntohs(bound.sin_port);
@@ -318,11 +529,20 @@ void IpcTransport::stop() {
     close_socket(listen_handle_);
     listen_handle_ = kInvalidSocket;
   }
-  if (!bound_path_.empty()) {
-    std::error_code ec;
-    std::filesystem::remove(bound_path_, ec);
+#ifndef _WIN32
+  if (!bound_path_.empty() && bound_dev_ != 0 && bound_ino_ != 0) {
+    struct stat current{};
+    if (::stat(bound_path_.c_str(), &current) == 0 &&
+        static_cast<std::uint64_t>(current.st_dev) == bound_dev_ &&
+        static_cast<std::uint64_t>(current.st_ino) == bound_ino_) {
+      std::error_code ec;
+      std::filesystem::remove(bound_path_, ec);
+    }
   }
+#endif
   bound_path_.clear();
+  bound_dev_ = 0;
+  bound_ino_ = 0;
   kind_.clear();
   host_.clear();
   bound_port_ = 0;
@@ -349,61 +569,116 @@ void IpcTransport::set_line_handler(LineHandler handler) {
   line_handler_ = std::move(handler);
 }
 
+void IpcTransport::set_connection_close_handler(ConnectionCloseHandler handler) {
+  close_handler_ = std::move(handler);
+}
+
 void IpcTransport::queue_line(std::uint64_t connection_id, std::string text) {
   if (text.empty()) {
     return;
   }
   std::string frame = ipc_framing::encode_length_prefixed(text);
   std::lock_guard<std::mutex> lock(outbox_mutex_);
+  std::size_t queued = 0;
+  for (const auto &entry : outbox_) {
+    queued += entry.second.size();
+  }
+  if (queued > kMaxIpcOutboxBytes ||
+      frame.size() > kMaxIpcOutboxBytes - queued) {
+    LogSystem::instance().log(
+        LogLevel::Warning, LogCategory::Transport,
+        "IPC outbox reached the " +
+            std::to_string(kMaxIpcOutboxBytes) +
+            " byte limit; dropping a " + std::to_string(frame.size()) +
+            " byte frame for connection " + std::to_string(connection_id));
+    return;
+  }
   outbox_.emplace_back(connection_id, std::move(frame));
+}
+
+bool IpcTransport::parse_auth_frame(const std::string &frame, std::string &id,
+                                    std::string &token) {
+  std::size_t cursor = frame.find("\"kind\"");
+  if (cursor == std::string::npos) {
+    return false;
+  }
+  cursor = frame.find(':', cursor);
+  if (cursor == std::string::npos) {
+    return false;
+  }
+  std::size_t begin = cursor + 1;
+  while (begin < frame.size() && (frame[begin] == ' ' || frame[begin] == '\t')) {
+    ++begin;
+  }
+  if (begin >= frame.size() || frame[begin] != '"') {
+    return false;
+  }
+  ++begin;
+  const std::size_t end = frame.find('"', begin);
+  if (end == std::string::npos ||
+      frame.substr(begin, end - begin) != "auth") {
+    return false;
+  }
+  std::size_t id_cursor = frame.find("\"id\"");
+  if (id_cursor == std::string::npos) {
+    return false;
+  }
+  id_cursor = frame.find(':', id_cursor);
+  if (id_cursor == std::string::npos) {
+    return false;
+  }
+  std::size_t id_begin = id_cursor + 1;
+  while (id_begin < frame.size() &&
+         (frame[id_begin] == ' ' || frame[id_begin] == '\t')) {
+    ++id_begin;
+  }
+  if (id_begin >= frame.size() || frame[id_begin] != '"') {
+    return false;
+  }
+  ++id_begin;
+  const std::size_t id_end = frame.find('"', id_begin);
+  if (id_end == std::string::npos) {
+    return false;
+  }
+  id = frame.substr(id_begin, id_end - id_begin);
+  if (id.empty() || id.size() > gda::gcp::kMaxIdLength) {
+    return false;
+  }
+  return extract_token_value(frame, token);
 }
 
 bool IpcTransport::authenticate(std::uint64_t connection_id,
                                 const std::string &frame) {
+  std::string id;
+  std::string presented;
+  if (frame.empty() || frame.front() != '{' || frame.back() != '}') {
+    queue_line(connection_id, auth_response_frame("", false, 7,
+                                                  "auth frame is not a JSON object"));
+    return false;
+  }
+  if (frame.size() > ipc_framing::max_frame_bytes(false)) {
+    ++stats_.unauthenticated_rejected;
+    queue_line(connection_id, auth_response_frame("", false, 7,
+                                                  "auth frame exceeds limit"));
+    return false;
+  }
+  if (!parse_auth_frame(frame, id, presented)) {
+    queue_line(connection_id, auth_response_frame("", false, 7,
+                                                  "kind=auth frame with id and gda_token is required"));
+    return false;
+  }
   if (token_.empty()) {
     queue_line(connection_id,
-               error_frame("null", -32003, "IPC token unavailable"));
+               auth_response_frame(id, false, 7, "IPC token unavailable"));
     return false;
   }
-  godot_autopilot::util::JsonValue doc;
-  try {
-    doc = godot_autopilot::util::JsonValue::Parse(frame);
-  } catch (...) {
-    return false;
-  }
-  if (!doc.IsObject()) {
-    return false;
-  }
-  const std::string id_text = request_id_text(doc);
-  const godot_autopilot::util::JsonValue *method = doc.Find("method");
-  if (method == nullptr || !method->IsString() ||
-      method->GetString() != "initialize") {
+  if (presented.empty() ||
+      !api_token::constant_time_equals(token_, presented)) {
     queue_line(connection_id,
-               error_frame(id_text, -32002, "IPC initialize required"));
+               auth_response_frame(id, false, 7, "IPC token rejected"));
     return false;
   }
-  const godot_autopilot::util::JsonValue *params = doc.Find("params");
-  std::string presented;
-  if (params != nullptr && params->IsObject()) {
-    const godot_autopilot::util::JsonValue *meta = params->Find("_meta");
-    if (meta != nullptr && meta->IsObject()) {
-      const godot_autopilot::util::JsonValue *token = meta->Find("gda_token");
-      if (token != nullptr && token->IsString()) {
-        presented = token->GetString();
-      }
-    }
-    if (presented.empty()) {
-      const godot_autopilot::util::JsonValue *token = params->Find("gda_token");
-      if (token != nullptr && token->IsString()) {
-        presented = token->GetString();
-      }
-    }
-  }
-  if (!api_token::constant_time_equals(token_, presented)) {
-    queue_line(connection_id,
-               error_frame(id_text, -32001, "IPC token rejected"));
-    return false;
-  }
+  queue_line(connection_id, auth_response_frame(id, true, 0, "authenticated"));
   return true;
 }
 
@@ -415,16 +690,37 @@ void IpcTransport::drain_outbox() {
   }
   for (auto &entry : pending) {
     for (Connection &connection : connections_) {
-      if (connection.id == entry.first) {
-        connection.write_buffer += entry.second;
+      if (connection.id != entry.first) {
+        continue;
+      }
+      if (connection.handle == kInvalidSocket) {
         break;
       }
+      if (entry.second.size() > kMaxIpcWriteBufferBytes ||
+          connection.write_buffer.size() >
+              kMaxIpcWriteBufferBytes - entry.second.size()) {
+        LogSystem::instance().log(
+            LogLevel::Warning, LogCategory::Transport,
+            "IPC connection " + std::to_string(connection.id) +
+                " reached the " + std::to_string(kMaxIpcWriteBufferBytes) +
+                " byte write buffer limit; closing the connection");
+        close_connection(connection);
+        break;
+      }
+      connection.write_buffer += entry.second;
+      break;
     }
   }
 }
 
 void IpcTransport::accept_pending() {
   std::size_t accepted = 0;
+  std::size_t unauthenticated = 0;
+  for (const Connection &connection : connections_) {
+    if (is_unauthenticated_state(connection.state)) {
+      ++unauthenticated;
+    }
+  }
   while (accepted < kMaxIpcAcceptsPerFrame &&
          connections_.size() < kMaxIpcConnections) {
     sockaddr_storage peer;
@@ -435,6 +731,12 @@ void IpcTransport::accept_pending() {
     if (handle == kInvalidSocket) {
       return;
     }
+    if (unauthenticated >= max_unauthenticated_connections()) {
+      close_socket(handle);
+      ++stats_.unauthenticated_rejected;
+      ++accepted;
+      continue;
+    }
     if (!set_nonblocking(handle)) {
       close_socket(handle);
       ++accepted;
@@ -443,9 +745,11 @@ void IpcTransport::accept_pending() {
     Connection connection;
     connection.handle = handle;
     connection.id = next_connection_id_++;
-    connection.last_activity = std::chrono::steady_clock::now();
-    connection.authenticated = token_.empty();
+    connection.state = ConnectionState::kAccepted;
+    connection.handshake_start = std::chrono::steady_clock::now();
+    connection.last_activity = connection.handshake_start;
     connections_.push_back(std::move(connection));
+    ++unauthenticated;
     stats_.accepted += 1;
     ++accepted;
   }
@@ -455,6 +759,22 @@ void IpcTransport::service_connections() {
   const auto now = std::chrono::steady_clock::now();
   for (Connection &connection : connections_) {
     if (connection.handle == kInvalidSocket) {
+      continue;
+    }
+    if (connection.state == ConnectionState::kClosing) {
+      if (connection.write_buffer.empty()) {
+        close_connection(connection);
+      }
+      continue;
+    }
+    if (is_admission_active(connection.state) &&
+        now - connection.handshake_start >= handshake_timeout()) {
+      ++stats_.unauthenticated_rejected;
+      close_connection(connection);
+      continue;
+    }
+    if (connection.state == ConnectionState::kHandshaking &&
+        now < connection.auth_retry_at) {
       continue;
     }
     if (now - connection.last_activity > kIpcIdleTimeout) {
@@ -494,23 +814,39 @@ void IpcTransport::service_connections() {
       close_connection(connection);
       continue;
     }
+    const bool authenticated =
+        connection.state == ConnectionState::kAuthenticated;
+    const std::size_t limit = ipc_framing::max_frame_bytes(authenticated);
     const ipc_framing::ExtractedFrames frames =
-        ipc_framing::extract_length_prefixed(connection.buffer,
-                                             ipc_framing::kMaxFrameBytes);
+        ipc_framing::extract_length_prefixed(connection.buffer, limit);
     connection.buffer = frames.remainder;
     if (frames.overflow) {
+      if (!authenticated) {
+        ++stats_.unauthenticated_rejected;
+      }
       close_connection(connection);
       continue;
     }
     for (const std::string &frame : frames.frames) {
-      if (!connection.authenticated) {
+      if (!authenticated) {
+        connection.state = ConnectionState::kHandshaking;
         if (!authenticate(connection.id, frame)) {
-          connection.close_after_flush = true;
+          ++connection.auth_failures;
+          ++stats_.unauthenticated_rejected;
+          if (connection.auth_failures >= max_auth_failure_attempts()) {
+            connection.state = ConnectionState::kClosing;
+            connection.close_after_flush = true;
+          } else {
+            connection.auth_retry_at =
+                now + auth_failure_backoff();
+          }
           break;
         }
-        connection.authenticated = true;
+        connection.state = ConnectionState::kAuthenticated;
+        continue;
       }
       if (line_handler_) {
+        note_parse_attempt();
         line_handler_(connection.id, frame);
       }
     }
@@ -556,8 +892,15 @@ void IpcTransport::flush_writes() {
 }
 
 void IpcTransport::close_connection(Connection &connection) {
+  const bool was_open = connection.handle != kInvalidSocket;
+  const std::uint64_t connection_id = connection.id;
   close_socket(connection.handle);
   connection.handle = kInvalidSocket;
+  connection.write_buffer.clear();
+  connection.write_buffer.shrink_to_fit();
+  if (was_open && close_handler_) {
+    close_handler_(connection_id);
+  }
 }
 
 void IpcTransport::close_all() {

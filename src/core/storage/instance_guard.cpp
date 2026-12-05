@@ -12,12 +12,14 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <afunix.h>
 #else
 #include <arpa/inet.h>
 #include <cerrno>
 #include <netinet/in.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 #endif
 
@@ -171,7 +173,67 @@ PortProbe probe_bind_v6(int port) {
   return PortProbe::kUnknown;
 }
 
+bool connect_unix_path(const std::string &path) {
+#ifndef _WIN32
+  if (path.empty() || path.size() >= sizeof(sockaddr_un::sun_path)) {
+    return false;
+  }
+  const SocketHandle handle = socket(AF_UNIX, SOCK_STREAM, 0);
+  if (handle == kInvalidSocket) {
+    return false;
+  }
+  sockaddr_un address;
+  std::memset(&address, 0, sizeof(address));
+  address.sun_family = AF_UNIX;
+  std::memcpy(address.sun_path, path.c_str(), path.size());
+  address.sun_path[path.size()] = '\0';
+  const int result =
+      ::connect(handle, reinterpret_cast<sockaddr *>(&address), sizeof(address));
+  close_socket(handle);
+  return result == 0;
+#else
+  (void)path;
+  return false;
+#endif
+}
+
+bool connect_tcp_loopback(int port) {
+  if (port <= 0 || port > 65535) {
+    return false;
+  }
+  const SocketHandle handle = socket(AF_INET, SOCK_STREAM, 0);
+  if (handle == kInvalidSocket) {
+    return false;
+  }
+  sockaddr_in address;
+  std::memset(&address, 0, sizeof(address));
+  address.sin_family = AF_INET;
+  address.sin_port = htons(static_cast<uint16_t>(port));
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  const int result =
+      ::connect(handle, reinterpret_cast<sockaddr *>(&address), sizeof(address));
+  close_socket(handle);
+  return result == 0;
+}
+
 } // namespace
+
+bool ipc_endpoint_is_reachable(const IpcEndpointEntry &endpoint) {
+  if (!endpoint.present) {
+    return false;
+  }
+  if (!start_socket_library()) {
+    return false;
+  }
+  bool reachable = false;
+  if (endpoint.kind == "unix") {
+    reachable = connect_unix_path(endpoint.path);
+  } else if (endpoint.kind == "tcp") {
+    reachable = connect_tcp_loopback(endpoint.port);
+  }
+  stop_socket_library();
+  return reachable;
+}
 
 bool process_is_alive(int pid) {
   if (pid <= 0) {
@@ -249,7 +311,7 @@ InstanceGuard::evaluate(const std::vector<InstanceCandidate> &candidates,
     if (!candidate.process_alive) {
       continue;
     }
-    if (!candidate.port_in_use) {
+    if (!candidate.ipc_reachable) {
       continue;
     }
     result.conflict = true;
@@ -274,28 +336,29 @@ InstanceConflict InstanceGuard::detect(const std::string &current_project_path,
     candidate.project_path = record.project_path;
     candidate.pid = record.pid;
     candidate.port = record.port;
-    candidate.host = record.endpoints.mcp.host;
+    candidate.host = record.endpoints.ipc.host;
     candidate.process_alive = process_is_alive(record.pid);
     candidate.port_in_use =
         candidate.process_alive &&
         port_is_in_use(record.port, candidate.host);
+    candidate.ipc_reachable =
+        candidate.process_alive &&
+        ipc_endpoint_is_reachable(record.endpoints.ipc);
     candidates.push_back(candidate);
   }
   return evaluate(candidates, current_project_path);
 }
 
 std::string InstanceGuard::conflict_message(const InstanceConflict &conflict) {
-  return "another Godot Autopilot instance is already running for this project on port " +
-         std::to_string(conflict.candidate.port) + " (pid " +
+  return "another Godot Autopilot instance is already running for this project (pid " +
          std::to_string(conflict.candidate.pid) +
-         "); a second instance on the same project is refused because Godot "
-         "loads the plugin through a shared temporary copy and the editor can "
-         "die without any message; close the other editor for this project, or "
-         "set " +
+         "); its native IPC endpoint is reachable, so a second instance on the "
+         "same project is refused because Godot loads the plugin through a "
+         "shared temporary copy and the editor can die without any message; "
+         "close the other editor for this project, or set " +
          multi_instance_env_name() +
-         "=1 to start it anyway on another port "
-         "(GODOT_AUTOPILOT_PORT=<port>); the editor may still crash while the "
-         "other instance is running";
+         "=1 to start it anyway (the editor may still crash while the other "
+         "instance is running)";
 }
 
 } // namespace godot_autopilot

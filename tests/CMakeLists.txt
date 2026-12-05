@@ -47,18 +47,13 @@ include(${CMAKE_SOURCE_DIR}/cmake/sources/gda_unit_sources.cmake)
 include(${CMAKE_SOURCE_DIR}/cmake/sources/api_unit_contract.cmake)
 include(${CMAKE_SOURCE_DIR}/cmake/sources/api_unit_storage.cmake)
 include(${CMAKE_SOURCE_DIR}/cmake/sources/api_unit_transport.cmake)
-include(${CMAKE_SOURCE_DIR}/cmake/sources/api_unit_cli.cmake)
-include(${CMAKE_SOURCE_DIR}/cmake/sources/api_unit_docs.cmake)
 include(${CMAKE_SOURCE_DIR}/cmake/sources/api_unit_instance_guard.cmake)
-include(${CMAKE_SOURCE_DIR}/cmake/sources/api_probe.cmake)
 
 set(GDA_UNIT_BUSINESS_SOURCES
     ${GDA_UNIT_BUSINESS_SOURCES}
     ${GDA_UNIT_CONTRACT_SOURCES}
     ${GDA_UNIT_STORAGE_SOURCES}
     ${GDA_UNIT_TRANSPORT_SOURCES}
-    ${GDA_UNIT_CLI_SOURCES}
-    ${GDA_UNIT_DOCS_SOURCES}
     ${GDA_UNIT_INSTANCE_GUARD_SOURCES})
 
 # ====================================================================
@@ -94,6 +89,8 @@ if(GDA_UNIT_SOURCES)
         CXX_STANDARD_REQUIRED ON
         LINK_SEARCH_START_STATIC ON
         LINK_SEARCH_END_STATIC ON)
+
+    gda_apply_job_pools(gda_unit_tests)
 
     gtest_discover_tests(gda_unit_tests PROPERTIES LABELS "unit")
 endif()
@@ -132,6 +129,8 @@ if(GDA_BOUNDARY_TEST_SOURCES)
         LINK_SEARCH_START_STATIC ON
         LINK_SEARCH_END_STATIC ON)
 
+    gda_apply_job_pools(gda_boundary_tests)
+
     gtest_discover_tests(gda_boundary_tests PROPERTIES LABELS "boundary")
 endif()
 
@@ -169,6 +168,8 @@ if(GDA_INTEGRATION_TEST_SOURCES)
         LINK_SEARCH_START_STATIC ON
         LINK_SEARCH_END_STATIC ON)
 
+    gda_apply_job_pools(gda_integration_tests)
+
     gtest_discover_tests(gda_integration_tests PROPERTIES LABELS "integration")
 endif()
 
@@ -191,6 +192,36 @@ if(GDA_GCP_CONTRACT_TEST_SOURCES)
         CXX_STANDARD_REQUIRED ON)
     gtest_discover_tests(gda_gcp_contract_tests PROPERTIES LABELS "gcp_contract")
 endif()
+
+# ====================================================================
+# gda_contract_server — 无 Godot 依赖的契约服务器 (GCP 核心 + IPC 传输)
+# ====================================================================
+set(GDA_CONTRACT_SERVER_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/contract/server.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/contract/control_shim.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/transport/ipc_transport.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/transport/ipc_framing.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/transport/api_token.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/observability/log_system.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/protocol/gcp_envelope.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/control/gcp_dispatcher.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/control/catalog_service.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/control/job_service.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/control/event_service.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/control/trace_service.cpp
+    ${CMAKE_SOURCE_DIR}/src/util/json_value.cpp)
+
+add_executable(gda_contract_server ${GDA_CONTRACT_SERVER_SOURCES})
+target_include_directories(gda_contract_server PRIVATE
+    ${CMAKE_SOURCE_DIR}/src ${CMAKE_BINARY_DIR}/generated)
+if(WIN32)
+    target_compile_definitions(gda_contract_server PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(gda_contract_server PRIVATE ws2_32)
+endif()
+target_link_libraries(gda_contract_server PRIVATE Threads::Threads)
+set_target_properties(gda_contract_server PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON)
 
 
 # ── ctest 注册: 迁移守卫（零依赖，读源码断言，无需构建产物） ──
@@ -216,9 +247,17 @@ add_test(NAME no_python_guard_self_test
 add_test(NAME main_thread_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/main_thread_guard.ts")
 
+add_test(NAME layering_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/layering_guard.ts")
+add_test(NAME layering_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/layering_guard.ts" --self-test)
+
 # ── ctest 注册: 版本号一致性守卫（零依赖，读源码断言，全部版本钉与 VERSION 同值） ──
 add_test(NAME version_sync_guard
-    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/version_sync_guard.ts")
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/version_sync_guard.ts"
+            --build-dir "${CMAKE_BINARY_DIR}")
+add_test(NAME version_sync_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/version_sync_guard.ts" --self-test)
 
 # ── ctest 注册: 测试源清单守卫（零依赖，读源码断言，无需构建产物） ──
 # 解析根 add_library 直列源与 cmake/sources/ 生产清单，断言显式登记并集 == src/ 全部 .cpp，
@@ -229,13 +268,17 @@ add_test(NAME source_manifest_guard
 add_test(NAME source_manifest_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/source_manifest_guard.ts" --self-test)
 
-# ── ctest 注册: MCP 迁移基线守卫（默认统计，T-16 再启用 --strict） ──
+# ── ctest 注册: 已移除 MCP/旧协议禁用守卫（strict 已启用，禁止回退） ──
 add_test(NAME no_mcp_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/no_mcp_guard.ts"
             --root "${CMAKE_SOURCE_DIR}" --strict)
+add_test(NAME no_mcp_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/no_mcp_guard.ts" --self-test)
 add_test(NAME no_mcp_json_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/no_mcp_json_guard.ts"
             --root "${CMAKE_SOURCE_DIR}" --strict)
+add_test(NAME no_mcp_json_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/no_mcp_json_guard.ts" --self-test)
 
 # ── ctest 注册: 工具域守卫（零依赖，读源码断言域规格与实现同名前缀） ──
 # 断言 src/tools/<X>_tools.hpp 存在同前缀 <X>_ops.cpp / <X>_*_ops.cpp，
@@ -243,11 +286,29 @@ add_test(NAME no_mcp_json_guard
 add_test(NAME tool_domain_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/tool_domain_guard.ts")
 
+add_test(NAME tool_metadata_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/tool_metadata_guard.ts")
+
 add_test(NAME install_docs_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/install_docs_guard.ts")
+add_test(NAME install_docs_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/install_docs_guard.ts" --self-test)
+add_test(NAME install_script_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/install_script_guard.ts")
+add_test(NAME install_script_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/install_script_guard.ts" --self-test)
 
 add_test(NAME zip_layout_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/zip_layout_guard.ts")
+add_test(NAME zip_layout_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/zip_layout_guard.ts" --self-test)
+
+# ── ctest 注册: 知识库漂移守卫（现行 wiki 页与技能书的路径引用 + 数值核算总表）──
+add_test(NAME wiki_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/wiki_guard.ts"
+            --root "${CMAKE_SOURCE_DIR}")
+add_test(NAME wiki_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/wiki_guard.ts" --self-test)
 
 # ── ctest 注册: CLI 契约 mock conformance（Bun 驱动 gda.ts 与进程内 mock server）──
 add_test(NAME cli_contract
@@ -256,40 +317,51 @@ set_tests_properties(cli_contract PROPERTIES
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     TIMEOUT 300)
 
+# ── ctest 注册: 契约夹具与端到端（无 Godot 依赖）──
+add_test(NAME contract_fixture_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/contract_fixture_guard.ts"
+            --root "${CMAKE_SOURCE_DIR}")
+add_test(NAME contract_fixture_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/contract_fixture_guard.ts" --self-test)
+# ── ctest 注册: 跨语言契约守卫（C++ 错误码表 / CLI 退出码 / fixture 数字映射与协议版本）──
+add_test(NAME cross_language_contract_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/cross_language_contract_guard.ts"
+            --root "${CMAKE_SOURCE_DIR}")
+add_test(NAME cross_language_contract_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/cross_language_contract_guard.ts" --self-test)
+set_tests_properties(cross_language_contract_guard cross_language_contract_guard_self_test PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    TIMEOUT 60
+    LABELS "guard")
+add_test(NAME cli_contract_e2e
+    COMMAND "${GDA_BUN_EXECUTABLE}" test cli/tests/contract-e2e.test.ts)
+set_tests_properties(contract_fixture_guard contract_fixture_guard_self_test cli_contract_e2e PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    TIMEOUT 180
+    LABELS "gcp_contract")
 # ── ctest 注册: skills 契约守卫（Bun 直跑；失败输出文件:行号）──
 # 校验技能书旧关键词、gda 命令/参数与 status 字段契约；
 # 与 cli_unit 里的 skills_contract.test.ts 共享同一实现。
-find_program(GDA_BUN_EXECUTABLE NAMES bun)
-if(GDA_BUN_EXECUTABLE)
-    add_test(NAME skills_guard
-        COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/skills_guard.ts"
-                --root "${CMAKE_SOURCE_DIR}")
-    add_test(NAME skills_guard_self_test
-        COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/skills_guard.ts"
-                --root "${CMAKE_SOURCE_DIR}" --self-test)
-    set_tests_properties(skills_guard skills_guard_self_test PROPERTIES LABELS "guard")
-else()
-    message(STATUS "[gda] bun not found; skills_guard runs through cli_unit (bun test cli/tests)")
-endif()
+add_test(NAME skills_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/skills_guard.ts"
+            --root "${CMAKE_SOURCE_DIR}")
+add_test(NAME skills_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/skills_guard.ts"
+            --root "${CMAKE_SOURCE_DIR}" --self-test)
+set_tests_properties(skills_guard skills_guard_self_test PROPERTIES LABELS "guard")
 
 # ── ctest 注册: 新 CLI TS 单测（bun test cli/tests，cwd 为仓库根）──
-# bun 缺失时以 cmake -E echo 打印 SKIP 并 exit 0，ctest 视为通过。
-find_program(GDA_BUN_EXECUTABLE NAMES bun)
-if(GDA_BUN_EXECUTABLE)
-    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/cli-test-tmp")
-    add_test(NAME cli_unit
-        COMMAND ${CMAKE_COMMAND} -E env
-                "GDA_TEST_TMPDIR=${CMAKE_BINARY_DIR}/cli-test-tmp"
-                "TMP=${CMAKE_BINARY_DIR}/cli-test-tmp"
-                "TEMP=${CMAKE_BINARY_DIR}/cli-test-tmp"
-                "TMPDIR=${CMAKE_BINARY_DIR}/cli-test-tmp"
-                "${GDA_BUN_EXECUTABLE}" test cli/tests)
-    set_tests_properties(cli_unit PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-else()
-    add_test(NAME cli_unit
-        COMMAND ${CMAKE_COMMAND} -E echo "SKIP: bun not found on PATH, cli unit tests skipped")
-endif()
-set_tests_properties(cli_unit PROPERTIES TIMEOUT 300)
+# bun 在 configure 期即校验为必需（见上方 FATAL_ERROR）。
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/cli-test-tmp")
+add_test(NAME cli_unit
+    COMMAND ${CMAKE_COMMAND} -E env
+            "GDA_TEST_TMPDIR=${CMAKE_BINARY_DIR}/cli-test-tmp"
+            "TMP=${CMAKE_BINARY_DIR}/cli-test-tmp"
+            "TEMP=${CMAKE_BINARY_DIR}/cli-test-tmp"
+            "TMPDIR=${CMAKE_BINARY_DIR}/cli-test-tmp"
+            "${GDA_BUN_EXECUTABLE}" test --timeout 20000 cli/tests)
+set_tests_properties(cli_unit PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(cli_unit PROPERTIES TIMEOUT 900)
 
 # --- ctest: guard self-tests (built-in negative samples, --self-test mode) ---
 add_test(NAME migration_guard_self_test
@@ -309,6 +381,17 @@ add_test(NAME main_thread_guard_self_test
 add_test(NAME tool_domain_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/tool_domain_guard.ts" --self-test)
 
+add_test(NAME tool_metadata_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/tool_metadata_guard.ts" --self-test)
+
+add_test(NAME test_inventory_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/test_inventory_guard.ts")
+add_test(NAME test_inventory_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/test_inventory_guard.ts" --self-test)
+set_tests_properties(test_inventory_guard test_inventory_guard_self_test PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+    LABELS "guard")
+
 # ====================================================================
 # ctest 层级标签：unit / boundary / integration 由 gtest_discover_tests 的
 # PROPERTIES LABELS 标注；此处补齐源码守卫（guard）与 CLI 脚本项（cli）。
@@ -320,18 +403,48 @@ set_tests_properties(
     no_python_guard
     main_thread_guard
     version_sync_guard
+    version_sync_guard_self_test
     source_manifest_guard
     source_manifest_guard_self_test
     no_mcp_guard
+    no_mcp_guard_self_test
     no_mcp_json_guard
+    no_mcp_json_guard_self_test
     tool_domain_guard
+    tool_metadata_guard
     install_docs_guard
+    install_docs_guard_self_test
+    install_script_guard
+    install_script_guard_self_test
+    tool_metadata_guard_self_test
     zip_layout_guard
+    zip_layout_guard_self_test
+    wiki_guard
+    wiki_guard_self_test
     migration_guard_self_test
     comment_guard_self_test
     no_python_guard_self_test
     main_thread_guard_self_test
+    layering_guard
+    layering_guard_self_test
     tool_domain_guard_self_test
     PROPERTIES LABELS "guard")
 
 set_tests_properties(cli_contract cli_unit PROPERTIES LABELS "cli")
+# engine 层在盘点中显式可见：设置 GDA_GODOT_BIN 时注册真实 smoke；
+# 未提供时保留一条禁用条目；steps 由 tests/engine/smoke.ts 动态注册，需手动执行。
+if(DEFINED ENV{GDA_GODOT_BIN})
+    add_test(NAME engine_smoke
+        COMMAND ${GDA_BUN_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/engine/smoke.ts
+            --godot $ENV{GDA_GODOT_BIN}
+            --cli ${GDA_BUN_EXECUTABLE}
+            --cli-runner ${CMAKE_SOURCE_DIR}/cli/bin/gda.ts
+            --project ${CMAKE_SOURCE_DIR}/tests/engine/project
+            --mode headless
+            --report ${CMAKE_BINARY_DIR}/engine-report.json)
+    set_tests_properties(engine_smoke PROPERTIES LABELS "engine;integration" TIMEOUT 900)
+else()
+    add_test(NAME engine_smoke_manual
+        COMMAND ${CMAKE_COMMAND} -E echo "[engine] skipped: set GDA_GODOT_BIN to run the real Godot smoke (manual steps registered by tests/engine/smoke.ts)")
+    set_tests_properties(engine_smoke_manual PROPERTIES LABELS "engine;integration" DISABLED TRUE)
+endif()

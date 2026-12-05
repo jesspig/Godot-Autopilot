@@ -4,7 +4,6 @@ import path from "node:path";
 import { gdaRoot, projectPathKey } from "./platform";
 import { cachedEndpointAlive } from "./probe";
 
-export const PLUGIN_INDEX_FILE = "instances.json";
 export const DEFAULT_HOST = "127.0.0.1";
 export const NATIVE_IPC_PROTOCOL = "gda-ipc-v1";
 
@@ -16,7 +15,6 @@ export interface PluginInstanceRecord {
   ipcEndpoint: IpcEndpointRecord | null;
   startedAt: number;
   version: string;
-  portSource?: string;
 }
 
 export interface IpcEndpointRecord {
@@ -30,29 +28,39 @@ export interface IpcEndpointRecord {
   framing: string;
   auth: string;
   version: number;
-}
-
-export function pluginIndexPath(): string {
-  return path.join(gdaRoot(), PLUGIN_INDEX_FILE);
+  dev: number | null;
+  ino: number | null;
+  pid: number | null;
+  createdAt: number | null;
 }
 
 export function readPluginInstanceIndex(): PluginInstanceRecord[] {
-  let raw: string;
-  try {
-    raw = fs.readFileSync(pluginIndexPath(), "utf8");
-  } catch {
-    return [];
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return [];
-  }
   const records: PluginInstanceRecord[] = [];
-  for (const item of extractItems(parsed)) {
-    const record = parseRecord(item);
-    if (record !== null) records.push(record);
+  try {
+    const projects = path.join(gdaRoot(), "projects");
+    for (const project of fs.readdirSync(projects, { withFileTypes: true })) {
+      if (!project.isDirectory()) continue;
+      const instances = path.join(projects, project.name, "instances");
+      let files: string[];
+      try {
+        files = fs.readdirSync(instances);
+      } catch {
+        continue;
+      }
+      for (const name of files) {
+        if (!name.endsWith(".json")) continue;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(fs.readFileSync(path.join(instances, name), "utf8"));
+        } catch {
+          continue;
+        }
+        const record = parseRecord(parsed);
+        if (record !== null) records.push(record);
+      }
+    }
+  } catch {
+    return records;
   }
   return records;
 }
@@ -82,17 +90,6 @@ function pickPreferred(records: PluginInstanceRecord[]): PluginInstanceRecord | 
   return pool.reduce((best, current) => (current.startedAt > best.startedAt ? current : best));
 }
 
-function extractItems(parsed: unknown): unknown[] {
-  if (Array.isArray(parsed)) return parsed;
-  if (typeof parsed !== "object" || parsed === null) return [];
-  const doc = parsed as Record<string, unknown>;
-  for (const key of ["instances", "records"]) {
-    const value = doc[key];
-    if (Array.isArray(value)) return value;
-  }
-  return [];
-}
-
 function parseRecord(item: unknown): PluginInstanceRecord | null {
   if (typeof item !== "object" || item === null || Array.isArray(item)) return null;
   const doc = item as Record<string, unknown>;
@@ -106,7 +103,6 @@ function parseRecord(item: unknown): PluginInstanceRecord | null {
     ipcEndpoint: parseIpcEndpoint(endpoints["ipc"]),
     startedAt: readNumber(doc, ["started_at", "startedAt"]) ?? 0,
     version: readString(doc, ["version"]) ?? "",
-    portSource: readString(doc, ["port_source", "portSource"]) ?? "",
   };
 }
 
@@ -139,6 +135,10 @@ function parseIpcEndpoint(raw: unknown): IpcEndpointRecord | null {
     framing: readString(doc, ["framing"]) ?? "length-prefixed-json",
     auth: readString(doc, ["auth"]) ?? "token",
     version: readNumber(doc, ["version"]) ?? 1,
+    dev: readNumber(doc, ["dev"]),
+    ino: readNumber(doc, ["ino"]),
+    pid: readNumber(doc, ["pid"]),
+    createdAt: readNumber(doc, ["created_at", "createdAt"]),
   };
 }
 

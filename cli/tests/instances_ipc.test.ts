@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { pluginIndexPath, readPluginInstanceIndex } from "../src/instances";
+import { readPluginInstanceIndex } from "../src/instances";
 
 function baseRecord(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -11,10 +11,7 @@ function baseRecord(overrides: Record<string, unknown> = {}): Record<string, unk
     port: 9601,
     pid: 4242,
     project_path: "C:/projects/sample",
-    api_token: "token",
-    endpoints: {
-      api: { host: "127.0.0.1", port: 9601, path: "/api", protocol: "http", auth: "bearer" },
-    },
+    endpoints: {},
     gda_home: "C:/home",
     started_at: 1700000000000,
     version: "0.3.0",
@@ -43,12 +40,22 @@ afterEach(() => {
 });
 
 function writeIndex(records: unknown[]): void {
-  const file = pluginIndexPath();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(records), "utf8");
+  const instances = path.join(tmpHome, ".godot-autopilot", "projects", "sample", "instances");
+  fs.mkdirSync(instances, { recursive: true });
+  records.forEach((record, index) => {
+    const id = (record as { instance_id?: unknown }).instance_id ?? `instance-${index}`;
+    fs.writeFileSync(path.join(instances, `${String(id)}.json`), JSON.stringify(record), "utf8");
+  });
 }
 
 describe("instances ipc endpoint", () => {
+  test("旧全局 instances.json 不会被读取", () => {
+    const legacy = path.join(tmpHome, ".godot-autopilot", "instances.json");
+    fs.mkdirSync(path.dirname(legacy), { recursive: true });
+    fs.writeFileSync(legacy, JSON.stringify([baseRecord()]), "utf8");
+    expect(readPluginInstanceIndex()).toEqual([]);
+  });
+
   test("旧记录缺 ipc 字段时解析为 null", () => {
     writeIndex([baseRecord()]);
     const records = readPluginInstanceIndex();
@@ -82,6 +89,10 @@ describe("instances ipc endpoint", () => {
       framing: "length-prefixed-json",
       auth: "token",
       version: 1,
+      dev: null,
+      ino: null,
+      pid: null,
+      createdAt: null,
     });
   });
 
@@ -111,6 +122,10 @@ describe("instances ipc endpoint", () => {
       framing: "length-prefixed-json",
       auth: "token",
       version: 1,
+      dev: null,
+      ino: null,
+      pid: null,
+      createdAt: null,
     });
   });
 

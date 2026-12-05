@@ -1,5 +1,3 @@
-import * as readline from "node:readline/promises";
-
 import type { GlobalOptions } from "./args";
 import {
   CliError,
@@ -8,10 +6,10 @@ import {
   ExitCode,
   InterruptedError,
   isIpcRequestSent,
-  UserDeclinedError,
 } from "./errors";
+import { ENVELOPE_SCHEMA_VERSION } from "./protocol-version";
 
-export const ENVELOPE_SCHEMA_VERSION = 1;
+export { ENVELOPE_SCHEMA_VERSION };
 
 export interface CliEnvelopeError {
   code: string;
@@ -211,7 +209,12 @@ export function normalizeEnvelope(
 }
 
 export function writeEnvelope(envelope: CliEnvelope, opts: GlobalOptions): void {
-  outputFormat(opts);
+  try {
+    outputFormat(opts);
+  } catch {
+    process.stdout.write(`${renderJson(envelope, { pretty: opts.pretty })}\n`);
+    return;
+  }
   process.stdout.write(`${renderJson(envelope, opts)}\n`);
 }
 
@@ -221,10 +224,6 @@ export function writeJson(
   command?: string,
   ok = true,
 ): void {
-  if (opts.legacyOutput === true) {
-    process.stdout.write(`${renderJson(payload, opts)}\n`);
-    return;
-  }
   writeEnvelope(normalizeEnvelope(payload, command ?? activeCommandName(), opts, ok), opts);
 }
 
@@ -234,7 +233,15 @@ export function writeFailure(
   opts: GlobalOptions,
 ): number {
   const exitCode = error instanceof CliError ? error.code : ExitCode.ToolFailure;
-  writeEnvelope(failureEnvelope(command, error, opts), opts);
+  try {
+    writeEnvelope(failureEnvelope(command, error, opts), opts);
+  } catch {
+    try {
+      process.stdout.write(`${renderJson(failureEnvelope(command, error, opts), { pretty: opts.pretty })}\n`);
+    } catch {
+      process.stdout.write(`{"schema_version":1,"ok":false,"command":"","data":null,"error":{"code":"TOOL_FAILURE","message":"render failed","retryable":false,"request_sent":false},"meta":{},"warnings":[]}\n`);
+    }
+  }
   err(error instanceof Error ? error.message : String(error));
   if (error instanceof CliError && error.suggestion !== undefined) {
     err(`suggestion: ${error.suggestion}`);
@@ -261,54 +268,12 @@ export function requireConfirmation(summary: ConfirmationSummary, opts: GlobalOp
     recordConfirmation(summary);
     return;
   }
+  err(confirmationText(summary));
   throw new ConfirmationRequiredError(
     `gda ${summary.command} requires --confirm; no tool call was sent.`,
     { ...summary, args: { ...summary.args } },
     "review the tool, target, risk and arguments above, then re-run with --confirm.",
   );
-}
-
-export async function promptConfirmation(
-  summary: ConfirmationSummary,
-  opts: GlobalOptions,
-): Promise<void> {
-  if (isConfirmed(opts)) {
-    recordConfirmation(summary);
-    return;
-  }
-  if (process.stdin.isTTY === true) {
-    await promptInteractive(summary);
-    return;
-  }
-  requireConfirmation(summary, opts);
-}
-
-export function confirmOrDecline(answer: string, summary: ConfirmationSummary): void {
-  if (!/^y(es)?$/i.test(answer.trim())) {
-    throw new UserDeclinedError(
-      "confirmation declined; no tool call was sent.",
-      { ...summary, args: { ...summary.args } },
-    );
-  }
-  recordConfirmation(summary);
-}
-
-export async function promptInteractive(summary: ConfirmationSummary): Promise<void> {
-  if (process.stdin.isTTY !== true) {
-    throw new ConfirmationRequiredError(
-      `gda ${summary.command} requires --confirm in a non-interactive session; no tool call was sent.`,
-      { ...summary, args: { ...summary.args } },
-      "re-run with --confirm after reviewing the tool, target, risk and arguments.",
-    );
-  }
-  const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-  let answer = "";
-  try {
-    answer = await rl.question(`Confirm ${summary.command}? [y/N] `);
-  } finally {
-    rl.close();
-  }
-  confirmOrDecline(answer, summary);
 }
 
 export function interrupted(): InterruptedError {

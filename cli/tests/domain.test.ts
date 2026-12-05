@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { encodeNativeFrame, nativeAuthResponse, registerNativeServer } from "./support/native-ipc";
+import { writePluginInstances } from "./support/plugin-instances";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -41,9 +43,13 @@ async function serveNative(handler: (request: Record<string, unknown>) => Native
         const text = buffer.subarray(4, 4 + size).toString("utf8");
         buffer = buffer.subarray(4 + size);
         const request = JSON.parse(text) as Record<string, unknown>;
+        if (request.kind === "auth") {
+          socket.write(encodeNativeFrame(nativeAuthResponse()));
+          continue;
+        }
         requests.push(request);
         const answer = handler(request) ?? {};
-        const params = Array.isArray(request.params) ? request.params as Array<{ key: string; value: string }> : [];
+        const params = Array.isArray(request?.params) ? request.params as Array<{ key: string; value: string }> : [];
         const fromRequest = (key: string): string => params.find((entry) => entry.key === key)?.value ?? "";
         const body = Buffer.from(JSON.stringify({
           v: 1,
@@ -65,8 +71,10 @@ async function serveNative(handler: (request: Record<string, unknown>) => Native
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const boundPort = (server.address() as net.AddressInfo).port;
+  registerNativeServer(boundPort);
   return {
-    port: (server.address() as net.AddressInfo).port,
+    port: boundPort,
     requests,
     close: async () => {
       for (const socket of sockets) socket.destroy();
@@ -76,22 +84,17 @@ async function serveNative(handler: (request: Record<string, unknown>) => Native
 }
 
 function writePluginIndex(tmp: string, port: number): void {
-  const dir = path.join(tmp, ".godot-autopilot");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
-    instances: [{
-      instance_id: "native-domain",
-      port,
-      pid: process.pid,
-      project_path: path.join(tmp, "proj"),
-      endpoints: {
-        ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
-      },
-      started_at: Date.now(),
-      version: "0.3.5",
-      port_source: "persisted",
-    }],
-  }));
+  writePluginInstances(tmp, [{
+    instance_id: `gda-test-native-${port}`,
+    port,
+    pid: process.pid,
+    project_path: path.join(tmp, "proj"),
+    endpoints: {
+      ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
+    },
+    started_at: Date.now(),
+    version: "0.3.5",
+  }]);
 }
 
 function capture(): { stdout(): string; restore(): void } {
@@ -163,7 +166,7 @@ afterEach(async () => {
 async function withNative(handler: (request: Record<string, unknown>) => NativeResponse) {
   native = await serveNative(handler);
   writePluginIndex(tmp, native.port);
-  return { port: native.port, opts: { portText: String(native.port) } as GlobalOptions, requests: native.requests };
+  return { port: native.port, opts: { id: "gda-test-native-" + String(native.port) } as GlobalOptions, requests: native.requests };
 }
 
 async function spawnCli(args: string[], home: string): Promise<{ status: number | null; stdout: string }> {
@@ -363,7 +366,7 @@ describe("T-09 领域命令映射", () => {
   test("CLI 端到端: gda scene tree 经领域路由到原生 call.start", async () => {
     const ctx = await withNative(() => ({ result: invocation({ ok: true }) }));
     const result = await spawnCli(
-      ["scene", "tree", "--port", String(ctx.port)], tmp,
+      ["scene", "tree", "--id", "gda-test-native-" + String(ctx.port)], tmp,
     );
     expect(result.status).toBe(ExitCode.Success);
     expect(JSON.parse(result.stdout).data.tool).toBe("get_scene_tree");
@@ -374,7 +377,7 @@ describe("T-09 领域命令映射", () => {
   test("CLI 端到端: gda tool call 可达未提升工具", async () => {
     const ctx = await withNative(() => ({ result: invocation({ ok: true }) }));
     const result = await spawnCli(
-      ["tool", "call", "physics_query", "--args", '{"action":"ray"}', "--port", String(ctx.port)], tmp,
+      ["tool", "call", "physics_query", "--args", '{"action":"ray"}', "--id", "gda-test-native-" + String(ctx.port)], tmp,
     );
     expect(result.status).toBe(ExitCode.Success);
     const params = gcpParams(ctx.requests.find((request) => request.method === "call.start")!);
@@ -385,7 +388,7 @@ describe("T-09 领域命令映射", () => {
   test("CLI 端到端: 高危命令缺 --confirm 时不建立原生连接", async () => {
     const ctx = await withNative(() => ({ result: invocation({ ok: true }) }));
     const result = spawnSync(process.execPath, [
-      "cli/bin/gda.ts", "game", "eval", "--source", "return 1", "--port", String(ctx.port),
+      "cli/bin/gda.ts", "game", "eval", "--source", "return 1", "--id", "gda-test-native-" + String(ctx.port),
     ], {
       cwd: path.resolve(import.meta.dir, "..", ".."),
       env: { ...process.env, GODOT_AUTOPILOT_CLI_HOME: tmp, GODOT_AUTOPILOT_HOME: tmp },
@@ -436,12 +439,11 @@ describe("T-09 统一高危确认", () => {
     expect(params.confirm).toBe("true");
   });
 
-  test("服务器再次要求确认且客户端未确认时返回工具失败", async () => {
+  test("服务器返回风险确认要求时不发起二次确认协议", async () => {
     const ctx = await withNative(() => ({
       status: "needs_confirmation",
       error: 13,
-      error_message: "confirmation required",
-      confirmation: { ttl_ms: 1000, issued_at_ms: 0, param_digest: "d", nonce: "n" },
+      error_message: "risk_ack_required",
     }));
     const result = await captureRun(() => runScene(
       ["property", "Root", "x", "1"], ctx.opts,

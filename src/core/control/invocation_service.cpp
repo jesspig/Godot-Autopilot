@@ -57,7 +57,8 @@ bool CatalogRiskProbe::high_risk(const std::string &tool) const {
   return entry.has_value() && entry->high_risk;
 }
 
-InvocationService::InvocationService(InvocationDeps deps) : deps_(deps) {}
+InvocationService::InvocationService(InvocationDeps deps)
+    : deps_(deps), ledger_(deps.ledger) {}
 
 void InvocationService::set_clock(Clock *clock) { deps_.clock = clock; }
 
@@ -71,12 +72,16 @@ void InvocationService::set_risk_probe(RiskProbe *probe) {
 
 void InvocationService::set_sink(InvocationSink *sink) { deps_.sink = sink; }
 
-void InvocationService::set_waiter(DeferredWaiter *waiter) {
-  deps_.waiter = waiter;
-}
-
 void InvocationService::set_desensitize(bool enabled) {
   deps_.desensitize = enabled;
+}
+
+void InvocationService::set_ledger(RequestLedger *ledger) {
+  ledger_ = ledger;
+}
+
+RequestLedger &InvocationService::ledger() {
+  return ledger_ == nullptr ? owned_ledger_ : *ledger_;
 }
 
 std::int64_t InvocationService::now_ms() const {
@@ -92,27 +97,17 @@ std::string InvocationService::resolve_tool(const std::string &tool) const {
 }
 
 std::int64_t InvocationService::record_error(const std::string &request_id) {
-  std::int64_t &counter = errors_[request_id];
-  ++counter;
-  return counter;
+  return ledger().record_error(LedgerOwner(), request_id);
 }
 
 std::int64_t InvocationService::consume_new_errors(
     const std::string &request_id) {
-  std::int64_t total = errors_[""];
-  errors_[""] = 0;
-  if (!request_id.empty()) {
-    const std::map<std::string, std::int64_t>::iterator found =
-        errors_.find(request_id);
-    if (found != errors_.end()) {
-      total += found->second;
-      errors_.erase(found);
-    }
-  }
-  return total;
+  return ledger().consume_new_errors(LedgerOwner(), request_id);
 }
 
-void InvocationService::clear_errors() { errors_.clear(); }
+void InvocationService::clear_errors() {
+  ledger().clear_errors(LedgerOwner());
+}
 
 InvocationResult InvocationService::reject(const std::string &request_id,
                                            gcp::ErrorCode code,
@@ -159,12 +154,6 @@ InvocationResult InvocationService::dispatch_normalized(
       deps_.jobs->create(request.instance_id, request.generation,
                          result.task_id, 0, now_ms());
     }
-    if (deps_.waiter != nullptr) {
-      InvocationResult waited;
-      if (deps_.waiter->wait(result.task_id, request.deadline_ms, waited)) {
-        result = waited;
-      }
-    }
   }
   finalize(result, request.request_id);
   return result;
@@ -179,73 +168,7 @@ InvocationResult InvocationService::invoke(const InvocationRequest &request) {
     return reject(request.request_id, gcp::ErrorCode::export_in_progress,
                   "export in progress");
   }
-  if (deps_.confirmation != nullptr) {
-    deps_.confirmation->expire(now_ms());
-  }
-
-  if (deps_.risk_probe != nullptr &&
-      deps_.risk_probe->high_risk(normalized.tool) &&
-      !param_bool(normalized.params, "confirm", false)) {
-    InvocationResult result;
-    result.status = gcp::Status::needs_confirmation;
-    result.error = gcp::ErrorCode::confirmation_required;
-    result.error_message = "confirmation required";
-    if (deps_.confirmation != nullptr) {
-      result.confirmation = deps_.confirmation->issue(
-          request.request_id, normalized.params, now_ms());
-    } else {
-      result.confirmation =
-          gcp::make_challenge(normalized.params, deps_.confirmation_ttl_ms,
-                              now_ms(), "nonce-local");
-    }
-    result.artifact = make_artifact("needs_confirmation", request.request_id);
-    return result;
-  }
-
   return dispatch_normalized(normalized);
-}
-
-InvocationResult InvocationService::confirm(const std::string &request_id,
-                                            const InvocationRequest &original,
-                                            const gcp::Params &params) {
-  if (deps_.export_probe != nullptr && deps_.export_probe->exporting()) {
-    return reject(request_id, gcp::ErrorCode::export_in_progress,
-                  "export in progress");
-  }
-  if (deps_.confirmation == nullptr) {
-    return reject(request_id, gcp::ErrorCode::confirmation_required,
-                  "no confirmation service");
-  }
-  const gcp::Params normalized = normalize_params(params);
-  const ConfirmResult decision =
-      deps_.confirmation->accept(request_id, normalized, now_ms());
-  if (decision.decision != ConfirmDecision::accepted) {
-    switch (decision.decision) {
-      case ConfirmDecision::expired:
-        return reject(request_id, gcp::ErrorCode::confirmation_required,
-                      "confirmation expired");
-      case ConfirmDecision::digest_mismatch:
-        return reject(request_id, gcp::ErrorCode::confirmation_required,
-                      "confirmation parameters changed");
-      default:
-        return reject(request_id, gcp::ErrorCode::confirmation_required,
-                      "no pending confirmation");
-    }
-  }
-  InvocationRequest accepted = original;
-  accepted.params = normalized;
-  bool confirm_set = false;
-  for (gcp::Param &param : accepted.params) {
-    if (param.key == "confirm") {
-      param.value = "true";
-      confirm_set = true;
-    }
-  }
-  if (!confirm_set) {
-    accepted.params.push_back(gcp::Param{"confirm", "true"});
-  }
-  accepted.tool = resolve_tool(original.tool);
-  return dispatch_normalized(accepted);
 }
 
 InvocationResult InvocationService::cancel(const std::string &instance_id,
@@ -255,8 +178,13 @@ InvocationResult InvocationService::cancel(const std::string &instance_id,
     return reject(task_id, gcp::ErrorCode::task_not_found, "no job service");
   }
   const TaskKey key{instance_id, generation, task_id};
-  if (!deps_.jobs->request_cancel(key, now_ms())) {
-    return reject(task_id, gcp::ErrorCode::task_not_found, "task not found");
+  const std::int64_t now = now_ms();
+  if (!deps_.jobs->request_cancel(key, now)) {
+    const TaskKey deferred_key{kDeferredTaskOwner, 0, task_id};
+    if (!deps_.jobs->exists(deferred_key) ||
+        !deps_.jobs->request_cancel(deferred_key, now)) {
+      return reject(task_id, gcp::ErrorCode::task_not_found, "task not found");
+    }
   }
   InvocationResult result;
   result.status = gcp::Status::ok;

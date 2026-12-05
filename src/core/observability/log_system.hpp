@@ -59,13 +59,17 @@ public:
   std::vector<LogEntry> query_from(size_t start_index,
                                    size_t *next_index) const;
   size_t next_index() const;
+  void level_counts(size_t counts[4]) const;
 
   static LogSystem &instance();
 
 private:
+  void drop_oldest_locked();
+
   std::deque<LogEntry> entries_;
   mutable std::mutex mutex_;
   size_t next_serial_ = 0;
+  size_t level_counts_[4] = {0, 0, 0, 0};
 };
 
 } // namespace godot_autopilot

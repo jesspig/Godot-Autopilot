@@ -1,3 +1,4 @@
+import { writePluginInstances } from "./support/plugin-instances";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import net from "node:net";
 import fs from "node:fs";
@@ -53,7 +54,7 @@ function makeEntry(overrides: Partial<InstanceEntry> = {}): InstanceEntry {
 function writePluginIndex(records: unknown[]): void {
   const dir = path.join(tmp, ".godot-autopilot");
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({ instances: records }, null, 2));
+  writePluginInstances(tmp, records);
 }
 
 function pluginRecord(port: number, pid: number): Record<string, unknown> {
@@ -62,9 +63,8 @@ function pluginRecord(port: number, pid: number): Record<string, unknown> {
     port,
     pid,
     project_path: projectDir,
-    api_token: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     endpoints: {
-      api: { host: "127.0.0.1", port, path: "/api", protocol: "http", auth: "bearer" },
+      ipc: { kind: "tcp", host: "127.0.0.1", port, token: "plugin-token", protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
     },
     started_at: 1760000000000,
     version: "0.3.0",

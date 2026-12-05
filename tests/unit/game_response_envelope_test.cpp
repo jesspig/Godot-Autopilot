@@ -138,6 +138,11 @@ TEST(GameCancelContractTest, CancelBodyCarriesRequestIdInParamsMatchingTopLevel)
   ASSERT_TRUE(op->IsString());
   EXPECT_EQ(op->GetString(), "cancel");
 
+  const JsonValue *is_cancel = body.Find("is_cancel");
+  ASSERT_NE(is_cancel, nullptr);
+  ASSERT_TRUE(is_cancel->IsBool());
+  EXPECT_TRUE(is_cancel->GetBool());
+
   const JsonValue *params = body.Find("params");
   ASSERT_NE(params, nullptr);
   ASSERT_TRUE(params->IsObject());

@@ -13,13 +13,13 @@
 #include "util/console_encoding.hpp"
 
 using godot_autopilot::CommandQueue;
-using godot_autopilot::dispatch::BoundedWaitOutcome;
+using godot_autopilot::dispatch::SubmitOutcome;
 using godot_autopilot::dispatch::dispatch_exception_message;
 using godot_autopilot::dispatch::dispatch_timeout_result;
 using godot_autopilot::dispatch::queue_unavailable_result;
-using godot_autopilot::dispatch::run_bounded_on_main_thread;
-using godot_autopilot::dispatch::run_main_thread_slice;
-using godot_autopilot::dispatch::run_on_main_thread_with_budget;
+using godot_autopilot::dispatch::bind_state_task;
+using godot_autopilot::dispatch::make_submit_request;
+using godot_autopilot::dispatch::submit_with_budget;
 using godot_autopilot::tool_flags::kHealthProbe;
 
 namespace {
@@ -51,8 +51,9 @@ TEST(DispatchSemanticsTest, ClosedQueueRejectionBecomesStructuredError) {
   queue.close();
 
   godot_autopilot::util::JsonValue result;
-  ASSERT_NO_THROW(result = run_on_main_thread_with_budget(
-      queue, "gda_probe", kHealthProbe, [] { return empty_payload(); }));
+  ASSERT_NO_THROW(result = submit_with_budget(
+      queue, make_submit_request("gda_probe", 50, kHealthProbe, true, false),
+      [] { return empty_payload(); }).result);
 
   ASSERT_NE(result.Find("error"), nullptr);
   EXPECT_EQ(result["code"].GetString(), "queue_unavailable");
@@ -71,8 +72,9 @@ TEST(DispatchSemanticsTest, FullQueueRejectionBecomesStructuredError) {
   auto pending = queue.submit([] { return 7; });
 
   godot_autopilot::util::JsonValue result;
-  ASSERT_NO_THROW(result = run_on_main_thread_with_budget(
-      queue, "gda_probe", kHealthProbe, [] { return empty_payload(); }));
+  ASSERT_NO_THROW(result = submit_with_budget(
+      queue, make_submit_request("gda_probe", 50, kHealthProbe, true, false),
+      [] { return empty_payload(); }).result);
 
   ASSERT_NE(result.Find("error"), nullptr);
   EXPECT_EQ(result["code"].GetString(), "queue_unavailable");
@@ -98,9 +100,9 @@ TEST(DispatchSemanticsTest, BoundedHelperRunsInlineOnMainThreadWithinBudget) {
   auto state = std::make_shared<int>(0);
   const CommandQueue::Stats before = queue.stats();
 
-  const BoundedWaitOutcome outcome = run_bounded_on_main_thread(
-      queue, "gda_inline_probe", state,
-      [](int &value) { value = 7; }, 1000);
+  const SubmitOutcome outcome = submit_with_budget(
+      queue, make_submit_request("gda_inline_probe", 1000),
+      bind_state_task(state, [](int &value) { value = 7; }));
 
   EXPECT_TRUE(outcome.ok);
   EXPECT_FALSE(outcome.timed_out);
@@ -118,13 +120,12 @@ TEST(DispatchSemanticsTest, BoundedHelperInlineTimeoutReportsUnpreemptableTask) 
   queue.drain();
   auto state = std::make_shared<bool>(false);
 
-  const BoundedWaitOutcome outcome = run_bounded_on_main_thread(
-      queue, "gda_inline_probe", state,
-      [](bool &ran) {
+  const SubmitOutcome outcome = submit_with_budget(
+      queue, make_submit_request("gda_inline_probe", 1),
+      bind_state_task(state, [](bool &ran) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         ran = true;
-      },
-      1);
+      }));
 
   EXPECT_FALSE(outcome.ok);
   EXPECT_TRUE(outcome.timed_out);
@@ -190,13 +191,12 @@ TEST(DispatchSemanticsTest, MainThreadSliceTimeoutIsCancelledAndNotRetryable) {
   CommandQueue queue;
   bool slice_ran = false;
 
-  const godot_autopilot::util::JsonValue result = run_main_thread_slice(
-      queue, "gda_probe",
+  const godot_autopilot::util::JsonValue result = submit_with_budget(
+      queue, make_submit_request("gda_probe", 50),
       [&slice_ran]() {
         slice_ran = true;
         return empty_payload();
-      },
-      50);
+      }).result;
 
   EXPECT_FALSE(slice_ran);
   ASSERT_NE(result.Find("error"), nullptr);
@@ -211,8 +211,9 @@ TEST(DispatchSemanticsTest, MainThreadSliceRejectionBecomesStructuredError) {
   queue.close();
 
   godot_autopilot::util::JsonValue result;
-  ASSERT_NO_THROW(result = run_main_thread_slice(
-      queue, "gda_probe", [] { return empty_payload(); }, 50));
+  ASSERT_NO_THROW(result = submit_with_budget(
+      queue, make_submit_request("gda_probe", 50),
+      [] { return empty_payload(); }).result);
 
   ASSERT_NE(result.Find("error"), nullptr);
   EXPECT_EQ(result["code"].GetString(), "queue_unavailable");
@@ -224,13 +225,12 @@ TEST(DispatchSemanticsTest, MainThreadSliceTimeoutReportsRealCancelOutcome) {
   bool slice_ran = false;
   const int64_t budget_ms = 50;
 
-  const godot_autopilot::util::JsonValue result = run_main_thread_slice(
-      queue, "gda_probe",
+  const godot_autopilot::util::JsonValue result = submit_with_budget(
+      queue, make_submit_request("gda_probe", budget_ms),
       [&slice_ran]() {
         slice_ran = true;
         return empty_payload();
-      },
-      budget_ms);
+      }).result;
 
   EXPECT_FALSE(slice_ran);
   ASSERT_NE(result.Find("error"), nullptr);

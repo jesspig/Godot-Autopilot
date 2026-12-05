@@ -21,8 +21,10 @@ GDA does **not** install Godot itself. A Godot 4.7+ editor must already be avail
 - 项目级技能目录：`<project>/.agents/skills`。
 - Agent 在安装前必须问你：技能书装全局、装项目内，还是跳过。
 - 一键脚本未识别到 Godot 工程时只安装 CLI，不安装插件；此时传入 `--project <工程目录>`。
-- 安装后用 `gda ping` 探活、用 `gda status --format json` 读取连接记录（实例与本机端点）；无需配置客户端。
-- 不要用 `--headless` 验证：无窗口编辑器模式下插件会禁用 UI 与服务器。
+- 安装后用 `gda ping` 探活、用 `gda status --format json` 读取连接记录（实例与本机 IPC 端点）；无需配置客户端或 HTTP 端口。
+- 退出码是六态：`0` 成功、`1` 工具失败、`2` 传输/环境失败、`3` 用法错误、`4` 需要确认（未确认则失败）、`130` 中断；见 `gda --help`。
+- 技能书为 24 个 Markdown 文件（1 张入口卡 + 23 篇参考/配方），`gda skills list` 的 `file_count` 与 `cli/assets/skills.json` 均为 24。
+- 不要用 `--headless` 验证：无窗口编辑器模式下插件会禁用 UI 与 IPC 实例登记。
 - 详细的手动安装、源码构建、CLI 连接与排错见下文英文正文。
 
 ---
@@ -88,10 +90,10 @@ Run the verification commands in [Verify the installation](#verify-the-installat
 ### Rules
 
 - Never use `sudo`, an elevated PowerShell, or administrator rights.
-- Never expose the GDA port beyond loopback; never proxy or forward it.
+- Never expose the GDA IPC endpoint beyond loopback; never proxy or forward it. There is no HTTP port service.
 - Do not pass `--confirm` to high-risk tools during installation (`destructive`, `process`, `code_execute`, `game_runtime`).
-- Do not hand-write HTTP requests; use the CLI commands instead.
-- Do not use `--headless` for installation verification. The plugin disables the server when the editor has no drawable window.
+- Do not hand-write HTTP requests; use the CLI commands over the local IPC endpoint instead.
+- Do not use `--headless` for installation verification. The plugin disables the UI and IPC registration when the editor has no drawable window.
 - Modify only `addons/godot-autopilot` and the selected skill directory. Do not rewrite project files.
 - If a step fails, report the command, exit code, and the relevant output. Do not silently skip a failed check.
 - If the user asked for a specific release, pin `--version <version>`; otherwise use the latest release.
@@ -165,7 +167,7 @@ The plugin step is project-scoped. If no project is found, the script installs o
 | `--skills-project` | Install skill books only into `<project>/.agents/skills` |
 | `--no-plugin` | Install the CLI only; skip the plugin even if a project is found |
 | `--no-path` | Do not modify the user `PATH` |
-| `--skip-checksum` | Allow missing checksum metadata; checksum mismatches still fail |
+| `--skip-checksum` | Allow a listed asset to be absent from `sha256sums.txt`; a missing or undownloadable checksum manifest still fails, and mismatches still fail |
 | `--dry-run` | Print the planned actions without installing |
 
 PowerShell uses the same names with `-Version`, `-Prefix`, `-Archive`, `-Project`, `-Skills`, `-SkillsProject`, `-NoPlugin`, `-NoPath`, `-SkipChecksum`, and `-DryRun`.
@@ -259,21 +261,29 @@ gda install plugin --project "<project>"
 
 This writes `<project>/addons/godot-autopilot`, stops a running editor for that project, and restarts it when one was running.
 
-To install the plugin without `gda install plugin`, download `addons.zip` from a 0.3.3+ release and extract it manually:
+Do not install the plugin manually unless the CLI is unavailable. If you must, download `addons.zip` and `sha256sums.txt` from the same 0.3.3+ release and verify the archive before extracting:
 
 ```bash
 # macOS / Linux
 curl -fL -o addons.zip https://github.com/jesspig/Godot-Autopilot/releases/latest/download/addons.zip
+curl -fL -o sha256sums.txt https://github.com/jesspig/Godot-Autopilot/releases/latest/download/sha256sums.txt
+grep '  addons.zip$' sha256sums.txt | sha256sum -c -
 unzip -o addons.zip -d "<project>"
 ```
 
 ```powershell
 # Windows PowerShell
 Invoke-WebRequest -Uri "https://github.com/jesspig/Godot-Autopilot/releases/latest/download/addons.zip" -OutFile addons.zip -UseBasicParsing
+Invoke-WebRequest -Uri "https://github.com/jesspig/Godot-Autopilot/releases/latest/download/sha256sums.txt" -OutFile sha256sums.txt -UseBasicParsing
+$line = (Select-String -Path sha256sums.txt -Pattern '  addons\.zip$' | Select-Object -First 1)
+if (-not $line) { throw 'addons.zip is not listed in sha256sums.txt' }
+$expected = $line.Line.Split()[0]
+$actual = (Get-FileHash addons.zip -Algorithm SHA256).Hash.ToLower()
+if ($expected -ne $actual) { throw 'checksum mismatch: addons.zip' }
 Expand-Archive -Path addons.zip -DestinationPath "<project>" -Force
 ```
 
-The ZIP roots at `addons/godot-autopilot`, so extract it at the project root. Verify:
+A missing `sha256sums.txt` entry or a checksum mismatch must fail the install; do not bypass it. The ZIP roots at `addons/godot-autopilot`, so extract it at the project root. Verify:
 
 ```text
 <project>/addons/godot-autopilot/godot-autopilot.gdextension
@@ -398,7 +408,7 @@ A source build contains only the host platform library. Use the release pipeline
    gda status --format json
    gda commands --json
    ```
-   The JSON record confirms the live instance, its per-project loopback port and IPC channel. There is no URL to copy into a client: every operation is a `gda` command that prints a JSON envelope.
+   The JSON record confirms the live instance and its `ipc_kind`; the full endpoint and authentication metadata live in the per-instance registration file under `<gda_home>/projects/<project>/instances/*.json` (`endpoints.ipc`). Any `port` field is legacy registration metadata; no HTTP service listens on it. There is no URL to copy into a client: every operation is a `gda` command that prints a JSON envelope.
 3. Discover and call tools directly:
    ```bash
    gda tool list
@@ -409,9 +419,9 @@ A source build contains only the host platform library. Use the release pipeline
    `gda commands --json` is the authoritative list of commands and flags. High-risk calls return a confirmation summary; re-run the same command with `--confirm` after reviewing it.
 4. Confirm with `gda tool list` that the tools appear, and with `gda ping` that the instance is reachable.
 
-The port is chosen and persisted by the plugin, not by the CLI. Never hardcode a port from documentation or from another project; re-read the connection record after every editor restart.
+The IPC endpoint is chosen and published by the plugin, not by the CLI. Never hardcode an endpoint from documentation or from another project; re-read the connection record after every editor restart.
 
-Do not use `--headless` for this check. The plugin disables the UI and instance registration when the editor has no drawable window.
+Do not use `--headless` for this check. The plugin disables the UI and IPC instance registration when the editor has no drawable window.
 
 ---
 
@@ -432,7 +442,7 @@ Expected:
 
 - `gda --version` prints the installed version.
 - `gda list` shows a live entry for the project, or tells you no instance is running.
-- `gda status --format json` contains `"ok": true` and a live instance record with a loopback port.
+- `gda status --format json` contains `"ok": true` plus `ipc_kind`; the loopback IPC endpoint details (`endpoints.ipc`) are in the per-instance registration file.
 - `gda ping` succeeds.
 - `gda search "scene"` returns candidates from the live instance.
 - `gda tool call ping` returns a successful JSON envelope.
@@ -452,8 +462,8 @@ curl -fsSL https://raw.githubusercontent.com/jesspig/Godot-Autopilot/master/scri
 
 - The CLI binary is replaced in `~/.godot-autopilot/bin`.
 - The plugin is replaced in `<project>/addons/godot-autopilot`; the installer keeps a timestamped backup.
-- Skill books are overwritten because the script passes `--force`.
-- Re-read the connection record after the upgrade. The plugin persists a port per project, but the value is authoritative only after the editor restarts.
+- Skill books are overwritten because the script passes `--force`; the installed set contains 24 Markdown files.
+- Re-read the connection record after the upgrade. The IPC endpoint is authoritative only after the editor restarts.
 
 For manual upgrades, replace the CLI binary and re-run `gda install plugin --project "<project>"`.
 
@@ -475,7 +485,7 @@ For manual upgrades, replace the CLI binary and re-run `gda install plugin --pro
    ~/.agents/skills/godot-autopilot*
    <project>/.agents/skills/godot-autopilot*
    ```
-5. Remove any scripts or notes that hardcode the old loopback port.
+5. Remove any scripts or notes that hardcode a legacy port or IPC endpoint.
 6. Remove `~/.godot-autopilot/bin` from the user `PATH` if you added it.
 
 ---
@@ -494,15 +504,15 @@ For manual upgrades, replace the CLI binary and re-run `gda install plugin --pro
 | `godot: command not found` | `godot --version` | Pass the editor path with `gda start --godot <path> --project "<project>"`. |
 | macOS refuses to run `gda` | Quarantine attribute | Verify the checksum first, then `xattr -d com.apple.quarantine ~/.godot-autopilot/bin/gda`. |
 | Windows SmartScreen warning | Zone identifier on the ZIP | Unblock the ZIP before extracting. |
-| Port conflict or stale endpoint | `gda status --format json` | Re-read the connection record; do not hardcode a port. |
+| Stale endpoint or legacy port field | `gda status --format json` | Re-read the IPC connection record; do not hardcode a port. |
 | Skills install fails because files exist | Existing skill books | Re-run with `--force`, or choose a different `--path`. |
-| Headless editor has no server | Editor has no drawable window | Use a graphical editor session; `GDA_FORCE_HEADLESS` and headless mode disable the plugin UI and server. |
+| Headless editor has no IPC endpoint | Editor has no drawable window | Use a graphical editor session; `GDA_FORCE_HEADLESS` and headless mode disable the plugin UI and IPC registration. |
 
 ---
 
 ## Security
 
-- The CLI reaches a loopback-only instance. Never expose, proxy, or forward the port.
+- The CLI reaches a loopback-only IPC instance. Never expose, proxy, or forward the endpoint; no HTTP port service exists.
 - High-risk tools (`destructive`, `process`, `code_execute`, `game_runtime`) require `confirm=true`; there is no global allow list.
 - Do not pass `--confirm` during installation. Review the tool description and target before confirming a high-risk call.
 - Verify downloaded archives against `sha256sums.txt` before installing.

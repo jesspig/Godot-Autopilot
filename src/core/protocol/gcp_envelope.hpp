@@ -15,7 +15,7 @@ constexpr std::size_t kMaxParamCount = 64;
 constexpr std::size_t kMaxIdLength = 128;
 constexpr std::size_t kTraceparentLength = 55;
 
-enum class Kind { request, response, event };
+enum class Kind { request, response, event, auth, auth_response };
 
 enum class Status { ok, error, pending, needs_confirmation };
 
@@ -31,6 +31,7 @@ enum class ErrorCode {
   confirmation_required = 13,
   task_not_found = 14,
   backpressure_exceeded = 15,
+  digest_mismatch = 16,
 };
 
 enum class TaskState {
@@ -50,19 +51,13 @@ enum class Backpressure { none, soft, hard };
 struct Param {
   std::string key;
   std::string value;
+  std::string typed_value;
 };
 
 using Params = std::vector<Param>;
 
 struct TraceContext {
   std::string traceparent;
-};
-
-struct Challenge {
-  std::int64_t ttl_ms = 0;
-  std::int64_t issued_at_ms = 0;
-  std::string param_digest;
-  std::string nonce;
 };
 
 struct GcpEnvelope {
@@ -78,7 +73,6 @@ struct GcpEnvelope {
   Status status = Status::pending;
   ErrorCode error = ErrorCode::none;
   std::string error_message;
-  Challenge confirmation;
   std::uint64_t seq = 0;
   std::string event_type;
   std::optional<std::string> task_id;
@@ -125,11 +119,6 @@ bool has_feature(const CapabilitySet &set, const std::string &feature);
 
 const std::string *find_param(const Params &params, const std::string &key);
 std::string param_digest(const Params &params);
-Challenge make_challenge(const Params &params, std::int64_t ttl_ms,
-                         std::int64_t issued_at_ms, const std::string &nonce);
-bool challenge_fresh(const Challenge &challenge, std::int64_t now_ms);
-bool challenge_matches(const Challenge &challenge, const Params &params);
-
 bool is_terminal_status(Status status);
 bool is_terminal_task(TaskState state);
 bool can_transition(TaskState from, TaskState to);

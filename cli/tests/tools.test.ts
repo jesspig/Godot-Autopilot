@@ -15,7 +15,8 @@ import {
   type NativeCatalogEntry,
 } from "../src/discovery";
 import { CliError, ExitCode } from "../src/errors";
-import { startNativeServer, sendHandshake, type NativeServer } from "./support/native-ipc";
+import { encodeNativeFrame, gcpResultResponse, nativeAuthResponse, registerNativeServer, startNativeServer, sendHandshake, type NativeServer } from "./support/native-ipc";
+import { writePluginInstances } from "./support/plugin-instances";
 
 const servers: NativeServer[] = [];
 
@@ -30,41 +31,45 @@ interface CapturedRequest {
   params: unknown;
 }
 
-function envelope(value: Record<string, unknown>): Record<string, unknown> {
-  return value;
+function decodeGcpParams(value: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!Array.isArray(value)) return out;
+  for (const item of value) {
+    if (item === null || typeof item !== "object") continue;
+    const record = item as { key?: unknown; value?: unknown; typed_value?: unknown };
+    if (typeof record.key !== "string") continue;
+    out[record.key] = record.typed_value !== undefined ? record.typed_value : record.value;
+  }
+  return out;
 }
 
 async function recordingServer(
-  handler: (req: CapturedRequest) => Record<string, unknown>,
+  handler: (req: CapturedRequest) => unknown,
 ): Promise<{ port: number; requests: CapturedRequest[] }> {
   const requests: CapturedRequest[] = [];
   const server = await startNativeServer((message, _socket, send) => {
-    if (message.method === "initialize") {
+    if (message.kind === "auth") {
       sendHandshake(message, send);
       return;
     }
-    if (message.method === "notifications/initialized") return;
-    const params = message.params as Record<string, unknown> | undefined;
-    if (params !== undefined && typeof params === "object" && params !== null) {
-      const rest: Record<string, unknown> = { ...params };
-      delete rest._meta;
-      requests.push({ method: String(message.method), params: rest });
-    } else {
-      requests.push({ method: String(message.method), params: message.params ?? null });
-    }
-    send({ ...handler(requests[requests.length - 1]), id: message.id });
+    const captured = { method: String(message.method), params: decodeGcpParams(message.params) };
+    requests.push(captured);
+    send(gcpResultResponse(message.id, handler(captured)));
   });
   servers.push(server);
   return { port: server.port, requests };
 }
 
-function searchEnvelope(names: string[]): Record<string, unknown> {
-  const results = names.map((name, index) => ({ name, score: names.length - index }));
-  return {
-    jsonrpc: "2.0",
-    id: 1,
-    result: { content: [{ type: "text", text: JSON.stringify({ results }) }] },
-  };
+function catalogEntries(names: string[]): Array<Record<string, unknown>> {
+  return names.map((name) => ({
+    name,
+    description: "",
+    category: "scene",
+    tags: [],
+    aliases: [],
+    mutating: false,
+    high_risk: false,
+  }));
 }
 
 function captureOutput(): { stdout(): string; restore(): void } {
@@ -165,6 +170,10 @@ async function serveNativeCatalog(entries: NativeCatalogEntry[]) {
         const text = buffer.subarray(4, 4 + size).toString("utf8");
         buffer = buffer.subarray(4 + size);
         const request = JSON.parse(text) as Record<string, unknown>;
+        if (request.kind === "auth") {
+          socket.write(encodeNativeFrame(nativeAuthResponse()));
+          continue;
+        }
         requests.push(request);
         const body = Buffer.from(JSON.stringify({
           v: 1,
@@ -184,8 +193,10 @@ async function serveNativeCatalog(entries: NativeCatalogEntry[]) {
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const boundPort = (server.address() as net.AddressInfo).port;
+  registerNativeServer(boundPort);
   return {
-    port: (server.address() as net.AddressInfo).port,
+    port: boundPort,
     requests,
     close: async () => {
       for (const socket of sockets) socket.destroy();
@@ -195,22 +206,17 @@ async function serveNativeCatalog(entries: NativeCatalogEntry[]) {
 }
 
 function writePluginIndex(tmp: string, port: number): void {
-  const dir = path.join(tmp, ".godot-autopilot");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
-    instances: [{
-      instance_id: "catalog-1",
-      port,
-      pid: process.pid,
-      project_path: path.join(tmp, "proj"),
-      endpoints: {
-        ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
-      },
-      started_at: Date.now(),
-      version: "0.3.5",
-      port_source: "persisted",
-    }],
-  }));
+  writePluginInstances(tmp, [{
+    instance_id: `gda-test-native-${port}`,
+    port,
+    pid: process.pid,
+    project_path: path.join(tmp, "proj"),
+    endpoints: {
+      ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
+    },
+    started_at: Date.now(),
+    version: "0.3.5",
+  }]);
 }
 
 describe("tool 子命令与离线 catalog", () => {
@@ -260,7 +266,7 @@ describe("tool 子命令与离线 catalog", () => {
     const native = await serveNativeCatalog(OFFLINE_TOOLS);
     try {
       writePluginIndex(tmpHome, native.port);
-      const result = await runToolCaptured(["list"], { portText: String(native.port) });
+      const result = await runToolCaptured(["list"], { id: "gda-test-native-" + String(native.port) });
       expect(result.code).toBe(ExitCode.Success);
       const body = JSON.parse(result.stdout);
       expect(body.data.source).toBe("live");
@@ -289,34 +295,31 @@ describe("tool 子命令与离线 catalog", () => {
 describe("tools list (live)", () => {
   test("list 请求全量并过滤 5 个协议工具", async () => {
     const { port, requests } = await recordingServer(() =>
-      envelope(searchEnvelope(["create_scene_node", "ping", "batch_execute", "call_tool", "code_execute"])),
+      catalogEntries(["create_scene_node", "ping", "search_tools", "list_categories", "get_tool_detail"]),
     );
-    const result = await runCaptured(["list"], { portText: String(port) });
+    const result = await runCaptured(["list"], { id: "gda-test-native-" + String(port) });
     expect(result.code).toBe(ExitCode.Success);
-    expect(requests[0].params).toEqual({
-      name: "search_tools",
-      arguments: { limit: 0 },
-    });
+    expect(requests[0].method).toBe("catalog.list");
+    expect(requests[0].params).toEqual({ limit: "4096" });
     expect(JSON.parse(result.stdout).data).toEqual({
-      tools: ["create_scene_node", "batch_execute", "code_execute"],
-      total: 3,
+      tools: ["create_scene_node"],
+      total: 1,
     });
   });
 
   test("list 传 category 与 tags", async () => {
     const { port, requests } = await recordingServer(() =>
-      envelope(searchEnvelope(["create_scene_node"])),
+      catalogEntries(["create_scene_node"]),
     );
     const result = await runCaptured(["list"], {
-      portText: String(port),
+      id: "gda-test-native-" + String(port),
       category: "Scene",
       tagsText: "node, ,create",
     });
     expect(result.code).toBe(ExitCode.Success);
-    expect(requests[0].params).toEqual({
-      name: "search_tools",
-      arguments: { limit: 0, category: "Scene", tags: ["node", "create"] },
-    });
+    expect(requests[0].method).toBe("catalog.list");
+    expect(requests[0].params).toEqual({ limit: "4096", category: "Scene", tags: "node,create" });
+    expect(JSON.parse(result.stdout).data).toEqual({ tools: ["create_scene_node"], total: 1 });
   });
 
   test("tools search/describe 已删除", async () => {
@@ -343,3 +346,4 @@ describe("tools list (live)", () => {
     expect((caught as CliError).message).not.toContain("catalog");
   });
 });
+

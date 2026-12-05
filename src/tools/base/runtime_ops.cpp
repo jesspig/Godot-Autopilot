@@ -1,15 +1,15 @@
 #include "tools/base/runtime_ops.hpp"
-#include "tools/domains/debugger/debugger_ops.hpp"
+#include "tools/base/job_wait.hpp"
+#include "tools/base/domain_hooks.hpp"
 
 #include "core/command_queue.hpp"
 #include "core/config.hpp"
-#include "core/error_watermark.hpp"
 #include "core/observability/log_system.hpp"
 #include "core/observability/monitor.hpp"
 #include "runtime/game_response_envelope.hpp"
 #include "runtime/gda_protocol.hpp"
 #include "tools/base/ready_policy.hpp"
-#include "tools/domains/capture/capture_ops.hpp"
+
 #include "tools/base/debugger_access.hpp"
 #include "tools/base/dispatch.hpp"
 #include "util/error_util.hpp"
@@ -22,7 +22,6 @@
 #include <godot_cpp/classes/editor_debugger_session.hpp>
 #include <godot_cpp/classes/editor_interface.hpp>
 #include <godot_cpp/classes/file_access.hpp>
-#include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/string.hpp>
@@ -30,6 +29,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -49,16 +49,11 @@ std::mutex g_editor_queue_mtx;
 
 constexpr int64_t RESPONSE_GRACE_MS = GDA_RESPONSE_GRACE_MS;
 constexpr int64_t PHYSICS_STALL_DETECT_MS = 1000;
-constexpr size_t MAX_PAYLOAD_SUMMARY_CHARS = 256;
 constexpr size_t RECENT_REQUEST_MAX = 64;
 
 int64_t g_last_status_physics_frame = -1;
 std::chrono::steady_clock::time_point g_last_status_time;
 bool g_last_status_time_valid = false;
-
-bool env_flag_disabled(const std::string &value) {
-  return value == "0" || value == "false";
-}
 
 int64_t steady_now_ms() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -66,14 +61,32 @@ int64_t steady_now_ms() {
       .count();
 }
 
-std::string summarize_payload(const std::string &payload) {
-  if (payload.size() <= MAX_PAYLOAD_SUMMARY_CHARS)
-    return payload;
-  return payload.substr(0, MAX_PAYLOAD_SUMMARY_CHARS) + "...";
+std::atomic<int64_t> g_request_sort_key{0};
+std::mutex g_request_id_mtx;
+std::unordered_map<int64_t, int64_t> g_request_sort_keys;
+
+std::mt19937_64 &request_id_engine() {
+  static std::mt19937_64 engine(std::random_device{}());
+  return engine;
 }
 
-std::atomic<int64_t> g_next_request_id{1};
-std::atomic<int64_t> g_game_error_responses{0};
+int64_t make_request_id() {
+  std::lock_guard<std::mutex> lock(g_request_id_mtx);
+  int64_t id = 0;
+  do {
+    id = static_cast<int64_t>(request_id_engine()() &
+                              static_cast<uint64_t>(INT64_MAX));
+  } while (id == 0 || g_request_sort_keys.count(id) != 0);
+  g_request_sort_keys[id] = g_request_sort_key.fetch_add(1) + 1;
+  return id;
+}
+
+int64_t request_sort_key_internal(int64_t request_id) {
+  std::lock_guard<std::mutex> lock(g_request_id_mtx);
+  const auto found = g_request_sort_keys.find(request_id);
+  return found == g_request_sort_keys.end() ? 0 : found->second;
+}
+
 std::atomic<int64_t> g_last_response_steady_ms{-1};
 
 struct PendingRequest {
@@ -102,9 +115,6 @@ struct MainThreadTaskState {
 std::mutex g_pending_mtx;
 std::map<int64_t, std::shared_ptr<PendingRequest>> g_pending;
 
-GameJobTable g_game_jobs;
-std::mutex g_game_jobs_mtx;
-
 struct SentRequestRecord {
   int64_t request_id = 0;
   std::string op;
@@ -116,6 +126,12 @@ std::deque<SentRequestRecord> g_recent_requests;
 
 std::mutex g_late_results_mtx;
 std::deque<LateResult> g_late_results;
+
+size_t late_results_count_internal() {
+  std::lock_guard<std::mutex> lock(g_late_results_mtx);
+  return g_late_results.size();
+}
+std::atomic<int64_t> g_game_error_responses{0};
 
 void record_sent_request(int64_t request_id, const std::string &op) {
   SentRequestRecord record;
@@ -497,14 +513,14 @@ JV dispatch_game_request(int64_t request_id, const std::string &op,
   auto pending = create_pending_request(request_id, op, requested_session_id);
   auto state = std::make_shared<MainThreadTaskState>();
   const std::string label = "game request \"" + op + "\"";
-  dispatch::BoundedWaitOutcome outcome = dispatch::run_bounded_on_main_thread(
-      *queue, label, state,
+  dispatch::SubmitOutcome outcome = dispatch::submit_with_budget(
+      *queue, dispatch::make_submit_request(label, GDA_DISPATCH_WAIT_DEFAULT_MS),
+      dispatch::bind_state_task(state,
       [state, pending, request_id, op, params, suppress_error_breaks,
        wait_ready, requested_session_id](MainThreadTaskState &st) {
         st.result = send_request(request_id, op, params, suppress_error_breaks,
                                   wait_ready, requested_session_id, pending);
-      },
-      GDA_DISPATCH_WAIT_DEFAULT_MS);
+      }));
   if (outcome.timed_out) {
     abandon_pending_request(request_id, pending);
     return dispatch::main_thread_timeout_result(label, outcome.waited_ms,
@@ -540,8 +556,9 @@ JV read_capture_file(const godot_autopilot::util::JsonValue &pending_result,
     error["structured_error"] = std::move(details);
     return error;
   }
-  std::string b64 =
-      capture_ops::base64_encode(bytes.ptrw(), static_cast<size_t>(bytes.size()));
+  std::string b64 = domain_hooks::capture_base64(
+      reinterpret_cast<const uint8_t *>(bytes.ptrw()),
+      static_cast<size_t>(bytes.size()));
   JV r(JV::object_tag);
   r["data"] = JV(b64);
   r["format"] = JV("png");
@@ -558,7 +575,7 @@ JV read_capture_file(const godot_autopilot::util::JsonValue &pending_result,
     if (auto *value_p = pending_result.Find(key))
       r[key] = *value_p;
   }
-  capture_ops::CaptureSaveOptions save_options;
+  domain_hooks::CaptureSaveRequest save_options;
   if (auto *save_p = options.Find("save"); save_p && save_p->IsBool())
     save_options.save = save_p->GetBool();
   if (auto *dir_p = options.Find("save_dir");
@@ -567,7 +584,11 @@ JV read_capture_file(const godot_autopilot::util::JsonValue &pending_result,
     save_options.save = true;
   }
   if (save_options.save) {
-    JV saved = capture_ops::save_capture_bytes(bytes, save_options);
+    std::vector<uint8_t> byte_copy(static_cast<size_t>(bytes.size()));
+    for (size_t byte_index = 0; byte_index < byte_copy.size(); ++byte_index) {
+      byte_copy[byte_index] = static_cast<uint8_t>(bytes[byte_index]);
+    }
+    JV saved = domain_hooks::save_capture_bytes(byte_copy, save_options);
     if (saved.Contains("error"))
       return saved;
     r["saved_path"] = saved["saved_path"];
@@ -612,6 +633,27 @@ void schedule_timeout_recovery(int32_t session_id, int64_t request_id) {
 }
 
 } // namespace
+
+GeneratedRequestId generate_request_id() {
+  GeneratedRequestId id;
+  std::lock_guard<std::mutex> lock(g_request_id_mtx);
+  do {
+    id.id = static_cast<int64_t>(request_id_engine()() &
+                                 static_cast<uint64_t>(INT64_MAX));
+  } while (id.id == 0 || g_request_sort_keys.count(id.id) != 0);
+  id.sort_key = g_request_sort_key.fetch_add(1) + 1;
+  g_request_sort_keys[id.id] = id.sort_key;
+  return id;
+}
+
+
+int64_t request_sort_key(int64_t request_id) {
+  return request_sort_key_internal(request_id);
+}
+
+size_t late_results_count() {
+  return late_results_count_internal();
+}
 
 std::string late_result_summary(const godot_autopilot::util::JsonValue &response) {
   const godot_autopilot::util::JsonValue *source = response.Find(GDA_FIELD_ERROR);
@@ -665,11 +707,11 @@ godot_autopilot::util::JsonValue build_game_timeout_receipt(const GameTimeoutRec
     details["code"] = JV("game_ready_timeout");
     details["retryable"] = JV(true);
     details["timeout_ms"] = JV(input.timeout_ms);
-    debugger_ops::SessionReadiness state;
+    domain_hooks::SessionReadinessView state;
     const auto ids = debugger_active_session_ids();
     if (!ids.empty())
-      state = debugger_ops::session_readiness(ids.front());
-    const char *diagnosis = debugger_ops::ready_diagnosis(state);
+      state = domain_hooks::session_readiness(ids.front());
+    const char *diagnosis = domain_hooks::ready_diagnosis(state);
     details["ready_diagnosis"] = JV(diagnosis);
     details["hello_attempts"] = JV(static_cast<int64_t>(state.hello_attempts));
     details["next_action"] = JV(
@@ -713,74 +755,6 @@ godot_autopilot::util::JsonValue build_game_timeout_receipt(const GameTimeoutRec
   }
   return error;
 }
-
-int64_t GameJobTable::register_job(int64_t request_id, const std::string &op,
-                                    int64_t timeout_ms, int64_t now_ms) {
-  if (jobs.size() >= kMaxJobs)
-    return -1;
-  GameJob job;
-  job.job_id = next_id;
-  job.request_id = request_id;
-  job.op = op;
-  job.started_ms = now_ms;
-  job.timeout_ms = timeout_ms;
-  jobs.emplace(job.job_id, std::move(job));
-  return next_id++;
-}
-
-bool GameJobTable::bind_request(int64_t job_id, int64_t request_id) {
-  auto it = jobs.find(job_id);
-  if (it == jobs.end())
-    return false;
-  it->second.request_id = request_id;
-  return true;
-}
-
-bool GameJobTable::release_job(int64_t job_id) {
-  return jobs.erase(job_id) != 0;
-}
-
-bool GameJobTable::contains(int64_t job_id) const {
-  return jobs.find(job_id) != jobs.end();
-}
-
-GameJobTable::CollectOutcome GameJobTable::collect(int64_t job_id,
-                                                   int64_t now_ms) {
-  CollectOutcome outcome;
-  auto it = jobs.find(job_id);
-  if (it == jobs.end())
-    return outcome;
-  outcome.found = true;
-  outcome.request_id = it->second.request_id;
-  outcome.expired =
-      (now_ms - it->second.started_ms) > (it->second.timeout_ms + kExpiryGraceMs);
-  if (outcome.expired) {
-    monitor::state("game_job_expired", "degraded", true);
-  }
-  jobs.erase(it);
-  return outcome;
-}
-
-int GameJobTable::expire_stale(int64_t now_ms) {
-  int removed = 0;
-  for (auto it = jobs.begin(); it != jobs.end();) {
-    if ((now_ms - it->second.started_ms) >
-        (it->second.timeout_ms + kExpiryGraceMs)) {
-      it = jobs.erase(it);
-      ++removed;
-    } else {
-      ++it;
-    }
-  }
-  if (removed > 0) {
-    monitor::state("game_job_expired", "degraded", true);
-  }
-  return removed;
-}
-
-GameJobTable &game_jobs() { return g_game_jobs; }
-
-std::mutex &game_jobs_mutex() { return g_game_jobs_mtx; }
 
 bool needs_error_break_suppression(const std::string &op,
                                    const std::string &action) {
@@ -1028,28 +1002,6 @@ bool wait_pending_completion(int64_t request_id, int64_t timeout_ms) {
                               });
 }
 
-bool payload_is_pending(const godot_autopilot::util::JsonValue &payload, int64_t *out_request_id) {
-  if (!payload.IsObject())
-    return false;
-  auto *pending_id = payload.Find("__gda_pending");
-  if (!pending_id || !pending_id->IsInt())
-    return false;
-  if (out_request_id)
-    *out_request_id = pending_id->GetInt();
-  return true;
-}
-
-bool payload_is_game_job(const godot_autopilot::util::JsonValue &payload, int64_t *out_job_id) {
-  if (!payload.IsObject())
-    return false;
-  auto *job_id = payload.Find("__gda_job");
-  if (!job_id || !job_id->IsInt())
-    return false;
-  if (out_job_id)
-    *out_job_id = job_id->GetInt();
-  return true;
-}
-
 bool discard_pending(int64_t request_id, std::string &out_detail) {
   std::shared_ptr<PendingRequest> pending;
   {
@@ -1078,9 +1030,9 @@ bool discard_pending(int64_t request_id, std::string &out_detail) {
     restore_error_breaks();
 
   out_detail = "discarded pending request_id " + std::to_string(request_id) +
-               " (batch_execute does not await async game ops)";
+               " (batch does not await async game ops)";
   LogSystem::instance().log(LogLevel::Warning, LogCategory::Tools,
-                            "batch_execute discarded pending request_id " +
+                            "discarded pending request_id " +
                                 std::to_string(request_id) +
                                 " (async game op response will be logged as a "
                                 "late game response)");
@@ -1093,7 +1045,7 @@ godot_autopilot::util::JsonValue start_pending_op(const std::string &op,
                                 bool suppress_error_breaks,
                                 int64_t *out_request_id, bool wait_ready,
                                  std::optional<int32_t> session_id) {
-  int64_t request_id = g_next_request_id.fetch_add(1);
+  int64_t request_id = make_request_id();
   JV result = dispatch_game_request(request_id, op, params, suppress_error_breaks,
                                     wait_ready, session_id);
   if (result.Contains("error"))
@@ -1162,43 +1114,11 @@ bool on_editor_main_thread() {
   return queue != nullptr && queue->is_main_thread();
 }
 
-void maybe_recover_break() {
-  static std::unordered_map<int32_t, int> g_auto_continue_counts;
-
-  godot::String env = godot::OS::get_singleton()->get_environment(
-      godot::String(GDA_AUTO_CONTINUE_ENV.data()));
-  std::string env_value = env.utf8().ptr();
-
-  for (int32_t id : debugger_breaked_session_ids()) {
-    if (env_flag_disabled(env_value))
-      continue;
-
-    int &count = g_auto_continue_counts[id];
-    if (count >= GDA_AUTO_CONTINUE_MAX) {
-      if (count == GDA_AUTO_CONTINUE_MAX) {
-        LogSystem::instance().log(
-            LogLevel::Warning, LogCategory::System,
-            "auto continue suppressed for debugger break (session " +
-                std::to_string(id) + "): reached limit " +
-                std::to_string(GDA_AUTO_CONTINUE_MAX) +
-                " — set GDA_AUTO_CONTINUE to a larger value to allow more");
-      }
-      continue;
-    }
-    count++;
-    debugger_continue_session(id);
-    LogSystem::instance().log(
-        LogLevel::Info, LogCategory::System,
-        "auto continue issued for debugger break (session " +
-            std::to_string(id) + ", count " + std::to_string(count) + ")");
-  }
-}
-
 godot_autopilot::util::JsonValue handle_gda_send(const std::string &op,
                                const godot_autopilot::util::JsonValue &params, int64_t timeout_ms,
                                bool suppress_error_breaks, bool wait_ready,
                                 std::optional<int32_t> session_id) {
-  int64_t request_id = g_next_request_id.fetch_add(1);
+  int64_t request_id = make_request_id();
   JV result = dispatch_game_request(request_id, op, params, suppress_error_breaks,
                                     wait_ready, session_id);
   if (result.Contains("error"))
@@ -1208,10 +1128,13 @@ godot_autopilot::util::JsonValue handle_gda_send(const std::string &op,
     effective_timeout_ms = GDA_MAX_GAME_OP_TIMEOUT_MS;
   if (effective_timeout_ms < 1)
     effective_timeout_ms = GDA_DEFAULT_TIMEOUT_MS;
-  JV r(JV::object_tag);
-  r["__gda_pending"] = JV(request_id);
-  r["timeout_ms"] = JV(effective_timeout_ms + RESPONSE_GRACE_MS);
-  return r;
+  const std::string task_id = job_wait::start(
+      "pending", request_id, effective_timeout_ms, std::string());
+  if (task_id.empty()) {
+    return error_json("too many pending game requests");
+  }
+  return job_wait::mark(task_id, request_id,
+                        effective_timeout_ms + RESPONSE_GRACE_MS);
 }
 
 void run_channel_self_check(int32_t p_session_id) {
@@ -1227,14 +1150,13 @@ void run_channel_self_check(int32_t p_session_id) {
                                   pending["error"].GetString());
     return;
   }
-  auto *request_id_p = pending.Find("__gda_pending");
-  if (!request_id_p || !request_id_p->IsInt()) {
+  int64_t request_id = job_wait::request_id_of(pending);
+  if (request_id == 0) {
     LogSystem::instance().log(
         LogLevel::Warning, LogCategory::Tools,
         "runtime channel self-check failed to send: missing pending request id");
     return;
   }
-  int64_t request_id = request_id_p->GetInt();
   int64_t wait_ms = SELF_CHECK_TIMEOUT_MS + RESPONSE_GRACE_MS;
   if (auto *timeout_p = pending.Find("timeout_ms")) {
     if (timeout_p->IsInt() && timeout_p->GetInt() > 0)
@@ -1380,12 +1302,12 @@ godot_autopilot::util::JsonValue finalize_capture_response(const godot_autopilot
   if (!queue)
     return error_json("editor command queue not initialized");
   auto state = std::make_shared<MainThreadTaskState>();
-  dispatch::BoundedWaitOutcome outcome = dispatch::run_bounded_on_main_thread(
-      *queue, "capture file read", state,
+  dispatch::SubmitOutcome outcome = dispatch::submit_with_budget(
+      *queue, dispatch::make_submit_request("capture file read", GDA_DISPATCH_WAIT_DEFAULT_MS),
+      dispatch::bind_state_task(state,
       [state, pending_result, options](MainThreadTaskState &st) {
         st.result = read_capture_file(pending_result, options);
-      },
-      GDA_DISPATCH_WAIT_DEFAULT_MS);
+      }));
   if (outcome.timed_out) {
     return dispatch::main_thread_timeout_result("capture file read",
                                                 outcome.waited_ms,
@@ -1396,66 +1318,60 @@ godot_autopilot::util::JsonValue finalize_capture_response(const godot_autopilot
   return state->result;
 }
 
-void handle_game_response(const std::string &json_str) {
+void handle_game_response(const std::string &json_str, int32_t session_id) {
   g_last_response_steady_ms.store(steady_now_ms());
-  maybe_recover_break();
   JV parsed = JV::Parse(json_str);
   if (!parsed.IsObject()) {
-    LogSystem::instance().log(
-        LogLevel::Warning, LogCategory::Tools,
-        "game response discarded: payload is not a JSON object (payload: " +
-            summarize_payload(json_str) + ")");
-    monitor::state("game_response", "discarded", true);
+    LogSystem::instance().log(LogLevel::Warning, LogCategory::Tools,
+        "game response discarded: payload is not a JSON object");
     return;
-  }
-  if (parsed.Contains("runtime_error")) {
-    error_watermark::record_error();
-    g_game_error_responses.fetch_add(1);
   }
   auto *rid = parsed.Find("request_id");
   if (!rid || !rid->IsInt()) {
-    LogSystem::instance().log(
-        LogLevel::Warning, LogCategory::Tools,
-        "game response discarded: missing or non-integer request_id (payload: " +
-            summarize_payload(json_str) + ")");
-    monitor::state("game_response", "discarded", true);
+    LogSystem::instance().log(LogLevel::Warning, LogCategory::Tools,
+        "game response discarded: missing or non-integer request_id");
     return;
   }
-  int64_t request_id = rid->GetInt();
-
+  const int64_t request_id = rid->GetInt();
+  auto *cancel_field = parsed.Find("is_cancel");
+  auto *cancelled_field = parsed.Find("cancelled");
+  if ((cancel_field && cancel_field->IsBool() && cancel_field->GetBool()) ||
+      (cancelled_field && cancelled_field->IsBool() && cancelled_field->GetBool())) {
+    return;
+  }
+  auto *op_field = parsed.Find("op");
+  const std::string response_op = op_field && op_field->IsString() ? op_field->GetString() : std::string();
   std::shared_ptr<PendingRequest> pending;
   {
     std::lock_guard<std::mutex> lock(g_pending_mtx);
     auto it = g_pending.find(request_id);
-    if (it != g_pending.end())
-      pending = it->second;
+    if (it != g_pending.end()) pending = it->second;
   }
   if (!pending) {
-    LogSystem::instance().log(LogLevel::Warning, LogCategory::Tools,
-                              "late game response discarded (request_id " +
-                                  std::to_string(request_id) +
-                                  ", editor wait already timed out)");
-    monitor::state("game_response_late", "discarded", true);
     record_late_result(request_id, parsed);
     return;
   }
-
+  if (pending->session_id >= 0 && session_id >= 0 && pending->session_id != session_id) {
+    LogSystem::instance().log(LogLevel::Warning, LogCategory::Tools,
+        "game response session mismatch discarded (request_id " + std::to_string(request_id) + ")");
+    return;
+  }
+  if (!response_op.empty() && !pending->op.empty() && response_op != pending->op) {
+    LogSystem::instance().log(LogLevel::Warning, LogCategory::Tools,
+        "game response op mismatch discarded (request_id " + std::to_string(request_id) + ")");
+    return;
+  }
   bool late_response = false;
   {
     std::lock_guard<std::mutex> lock(pending->mtx);
     ++pending->responses_received;
-    if (pending->state != PendingRequest::State::Waiting) {
-      late_response = true;
-    } else {
-      pending->response = std::move(parsed);
+    if (pending->state != PendingRequest::State::Waiting) late_response = true;
+    else {
+      pending->response = parsed;
       pending->state = PendingRequest::State::Completed;
     }
   }
   if (late_response) {
-    LogSystem::instance().log(LogLevel::Warning, LogCategory::Tools,
-                              "late game response discarded (request_id " +
-                                  std::to_string(request_id) + ")");
-    monitor::state("game_response_late", "discarded", true);
     record_late_result(request_id, parsed);
     return;
   }

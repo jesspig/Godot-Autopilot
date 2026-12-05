@@ -1,19 +1,19 @@
 ---
 type: 审计报告
 title: 工具面压缩审计报告
-description: 工具面审计：catalog 459→253、生产别名 325、能力矩阵 561 行缺失 0、副作用分布（CodeExecute 5→6）、安全机制与未验证项
+description: 工具面审计：catalog 459→251、生产别名 317、能力矩阵 562 域行 / 566 catalog 行缺失 0、副作用分布（CodeExecute 9→5）、安全机制与未验证项
 tags:
   - 工具面
   - 审计
   - 压缩
   - 别名
-timestamp: "2026-11-30T12:12:19+08:00"
+timestamp: "2026-12-05T14:39:16+08:00"
 resource: devtools/commands/tool-audit.ts
 ---
 
 # 工具面压缩审计报告
 
-> 审计日期：2026-11-24（增量同步）。本轮不重跑 audit：catalog、别名、schema、能力矩阵计数取自当前源码 catalog 基线与能力矩阵逐项统计，副作用按逐工具声明重算；复现命令仍为 `bun run gda-dev-tools audit-tools --json`（摘要 `audit-tools --report`）。压缩前数字取自 T-01 的 `audit-baseline.json`（catalog 459）。
+> 审计日期：2026-12-03（静态复算）。本轮不重跑 audit：catalog、别名、schema、能力矩阵计数取自当前源码 catalog 基线与能力矩阵逐项统计，副作用按逐工具声明重算；复现命令仍为 `bun run gda-dev-tools audit-tools --json`（摘要 `audit-tools --report`）。压缩前数字取自 T-01 的 `audit-baseline.json`（catalog 459）；测试与 ctest 注册点以 [tests.md](tests.md)「数值核算总表」为准。
 
 ## 数据来源与命令
 
@@ -26,21 +26,21 @@ resource: devtools/commands/tool-audit.ts
 
 | 指标 | 压缩前 | 压缩后 | 变化 |
 | --- | ---: | ---: | ---: |
-| catalog 总数 | 459 | 253 | -207（-45.1%） |
+| catalog 总数 | 459 | 251 | -208（-45.3%） |
 | 域工具 | 451 | 247 | -205（-45.5%） |
-| 元工具 | 7 | 5 | -2 |
+| 元工具 | 7 | 3 | -4 |
 | `system_status` | 1 | 1 | 0 |
-| 域文件数 | 33 | 35 | +2（新增 Image、Mesh） |
-| 生产别名 | 0 | 325 | +325 |
-| schema 非空 | 393 | 235 | -158 |
+| 域文件数 | 33 | 36 | +3 |
+| 生产别名 | 0 | 317 | +317 |
+| schema 非空 | 393 | 234 | -159 |
 | schema 空 | 66 | 17 | -49 |
-| schema 非空占比 | 85.6% | 93.3% | +7.7 个百分点 |
-| 能力矩阵域行 | 451 | 561 | +110 |
+| schema 非空占比 | 85.6% | 93.2% | +7.6 个百分点 |
+| 能力矩阵域行 | 451 | 562 | +111 |
 | 能力矩阵缺失 | 0 | 0 | 0 |
 
-- catalog 净减 207：域工具净减 205，元工具净减 2；域工具计数已包含压缩期间净新增的 6 个工具（`pack_scene`、`animation_runtime`、`bake_navigation_mesh`、`astar_path`、`image_ops`、`mesh_ops`），域文件数 +2 为新增 Image、Mesh 两域（各 4 个工具）。
-- 253 落在验收区间 250–300 内。
-- schema 空从 66 降到 17，非空占比由 85.6% 升到 93.3%；空 schema 指未声明参数且无 action schema 的工具。
+- catalog 净减 208：域工具净减 205，元工具净减 4；域工具计数包含压缩期间净新增的 6 个工具（`pack_scene`、`animation_runtime`、`bake_navigation_mesh`、`astar_path`、`image_ops`、`mesh_ops`），域文件数为 36 个。
+- 251 落在验收区间 250–300 内。
+- schema 空从 66 降到 17，非空占比由 85.6% 升到 93.2%；空 schema 指未声明参数且无 action schema 的工具。
 
 ## Top 合并组
 
@@ -102,24 +102,24 @@ resource: devtools/commands/tool-audit.ts
 
 | 指标 | 数值 | 来源 |
 | --- | ---: | --- |
-| 矩阵域行 `row_count` | 561 | `capability_matrix.rows` |
-| 含系统/元的 catalog 行 | 567 | `catalog_row_count` |
+| 矩阵域行 `row_count` | 562 | `row_count` |
+| 含系统/元的 catalog 行 | 566 | `catalog_row_count` |
 | `mapped` | 315 | 旧工具名 → canonical |
-| `kept` | 253 | 247 域行 + 6 系统/元行 |
-| `missing` | 0 | `catalog_row_count - mapped - kept` |
+| `kept` | 251 | 247 域行 + 4 系统/元行 |
+| `missing` | 0 | `domain_missing_count` |
 
-- 561 行 = T-01 的 451 个旧工具 + 压缩期间新增的 110 行；旧工具中 315 行 `mapped`、136 行 `kept`，全部为 `kept|mapped`，缺失 0。
+- 562 行 = T-01 的 451 个旧工具 + 压缩期间新增的 111 行；旧工具中 315 行 `mapped`、247 行 `kept`，全部为 `kept|mapped`，缺失 0。
 - 旧名静态覆盖率为 100%（`missing = 0`）；运行时别名解析与参数适配的回归测试未执行，见“未验证项”。
-- 矩阵按“工具行”计数，别名按“别名条目”计数（325），两者口径不同，不能直接相减。
-- 系统与元工具单独计入 `meta_rows`（6 行：`system_status` + 5 个元工具），不计入 561 个域行。
+- 矩阵按“工具行”计数，别名按“别名条目”计数（317），两者口径不同，不能直接相减。
+- 系统/元工具共 4 行（`system_status` + 3 个元工具），计入 566 个 catalog 行、不计入 562 个域行。
 
 ## 别名窗口
 
-- 325 个生产别名不占 catalog、不进 `search_tools`，仅经 `call_tool` / `batch_execute` 解析到 canonical；结果顶层附加 `deprecated_alias`、`canonical_name`、`alias_removal_version`、`deprecated_since`。契约见 [tool_surface_conventions.md](tool_surface_conventions.md)。
+- 317 个生产别名不占 catalog、不进 `catalog.search`，由 `dispatch::resolve_alias_canonical` 与 ToolSurface 解析到 canonical，经 `call.start(tool, params, confirm)` 可调用；结果顶层附加 `deprecated_alias`、`canonical_name`、`alias_removal_version`、`deprecated_since`。契约见 [tool_surface_conventions.md](tool_surface_conventions.md)。
 - 137 处 `ToolAlias{...}` 字面量与 15 个域 helper 构造（合计 152 处）全部设置 `deprecated_since = "0.4.0"`、`removal_version = "0.6.0"`；源码中这两个字段没有其它版本值。
-- 325 条别名定义中 8 条与实名工具重名（`create_render_decal`、`create_render_material`、`create_render_reflection_probe`、`create_render_shader`、`create_render_sky`、`get_particles_state`、`restart_particles`、`set_particles_params`），按“实名工具优先”在注册时移除；审计按定义数计 325，实际可解析别名为 317。
-- 根 `VERSION` 当前为正式版 0.3.6；窗口从 0.4.0 起算，至少保留两个 minor 版本到 0.6.0，到期前删除别名而不是恢复正式工具。
-- T-23 证据中的 `alias-matrix.json` 摘录为 319，与其 `catalog.json` 的 325 及当前 audit JSON 的 325 不一致；319 属旧摘录，以 audit JSON 的 325 为准。
+- 旧 325 条别名定义中 8 条与实名工具重名（`create_render_decal`、`create_render_material`、`create_render_reflection_probe`、`create_render_shader`、`create_render_sky`、`get_particles_state`、`restart_particles`、`set_particles_params`），按“实名工具优先”在注册时移除；当前 `alias_count` 与可解析别名均为 317。
+- 根 `VERSION` 当前为正式版 0.3.7；窗口从 0.4.0 起算，至少保留两个 minor 版本到 0.6.0，到期前删除别名而不是恢复正式工具。
+- T-23 证据中的 `alias-matrix.json` 摘录为 319，与当前 `alias_count=317` 不一致；319 属旧摘录，以当前基线 JSON 的 317 为准。
 
 ## 副作用分布
 
@@ -127,33 +127,33 @@ catalog 口径（含元工具与 `system_status`）：
 
 | SideEffect | 压缩前 | 压缩后 | 变化 |
 | --- | ---: | ---: | ---: |
-| None | 282 | 150 | -132 |
+| None | 282 | 145 | -137 |
 | WritesScene | 43 | 29 | -14 |
 | ModifiesWindow | 42 | 20 | -22 |
-| WritesFile | 27 | 14 | -13 |
+| WritesFile | 27 | 21 | -6 |
 | WritesConfig | 18 | 8 | -10 |
 | Destructive | 6 | 7 | +1 |
-| Process | 10 | 7 | -3 |
+| Process | 10 | 5 | -5 |
 | GameRuntime | 18 | 7 | -11 |
-| CodeExecute | 9 | 6 | -3 |
+| CodeExecute | 9 | 5 | -4 |
 | ShowsAlert | 4 | 4 | 0 |
 
-- 域工具口径与 catalog 口径仅两处不同：None 146（catalog 150）、CodeExecute 4（catalog 6）；差异来自 5 个元工具与 `system_status`（catalog 比域工具多 4 个 None、2 个 CodeExecute）。
-- 需 `confirm` 的高风险档 Destructive、Process、CodeExecute、GameRuntime 合计 27 个 catalog 工具，默认安全姿态未放宽。
-- 本轮唯一副作用口径变化来自 `run_gdscript_tests`（Testing）：`None`→`CodeExecute`、`kNone`→`kMutating`（[test_tools.hpp](../../src/tools/domains/test/test_tools.hpp) 的 ToolSpec）。`tests/data/tool_catalog_baseline.json` 顶层 `by_side_effect` / `domain_by_side_effect` 汇总字段仍是旧值（151/5 与 147/3），逐项 `tools[]` 才是当前值，本页按逐项重算。
+- 域工具口径与 catalog 口径两处不同：None 142（catalog 145）、CodeExecute 4（catalog 5）；差异来自 3 个元工具与 `system_status`（catalog 比域工具多 3 个 None、1 个 CodeExecute）。
+- 需 `confirm` 的高风险档 Destructive、Process、CodeExecute、GameRuntime 合计 24 个 catalog 工具，默认安全姿态未放宽。
+- 逐项 `tools[]` 是当前口径；顶层 `by_side_effect` / `domain_by_side_effect` 汇总字段以逐项数组为准，权威口径见 [tests.md](tests.md)「数值核算总表」。复算命令：`bun run gda-dev-tools audit-tools --json`。
 
 ## 工具面安全机制（增量）
 
 - 注册期新增 `audit_destructive_declarations`（[register_all.cpp](../../src/tools/base/register_all.cpp)）：对名字/描述疑似破坏性却未声明 Destructive 的工具记 Warning 与 `destructive_declaration_audit` 监控，不增删 catalog 条目。
-- `call_tool` 增加线程本地递归深度上限 8（`kMaxCallToolDepth`）；对目标工具按 `effective_side_effect` 计算确认档，避免经 `call_tool` 间接绕过高风险确认。
-- `build_csharp_assembly` 改为有界 deferred：先回 `__gda_wait` marker 再由等待入口解析结果，输出 digest 与错误行按上限截断。
+- 高风险确认只看工具的 `side_effect`；`call.start(tool, params, confirm)` 直接调用目标工具，别名解析不会绕过确认门。
+- 长任务由 `call.start` 返回 `task_id`，CLI 以 `call.get(task_id)` 取结果；输出 digest 与错误行按上限截断。
 
 ## 搜索与测试结论
 
-- 搜索索引由 `registry->all_any()` 构建 BM25，别名不入索引、不占 catalog；搜索候选来自 253 个真实工具的 catalog，而不是 253 + 325 个别名条目。
+- 搜索索引由 `registry->all_any()` 构建 BM25，别名不入索引、不占 catalog；搜索候选来自 251 个真实工具的 catalog，而不是 251 + 317 个别名条目。
 - 查询集 [search_queries.json](../../tests/data/search_queries.json) 共 50 条，每条带 `expect_any`；T-03 证据 `search-queries-test.txt` 只验证查询集格式（1 个 Bun 用例、268 个 `expect()` 通过），不能作为压缩后排序质量不下降的证据。
 - T-24 计划的 `SearchQuality`、`AliasCoverage`、`CapabilityMatrix` 三项回归测试由同阶段测试任务新增在 `tests/unit/`；本报告未执行这些测试，结果标记为未验证。
-- 最近一次全量 ctest 为 T-23 轮次证据：880/880 通过（unit 584、boundary 190、integration 88、guard 16、cli 2），不含 T-24 新增测试。
+- ctest 注册点与 CLI 单测的本轮数值以 [tests.md](tests.md)「数值核算总表」为准；本轮未运行测试，不把历史通过数当作当前结论。
 - 计划引用的 `evidence/T-03/search-baseline.json` 在 T-03 证据目录中不存在；搜索质量“不下降”缺少可对比基线，属待补项，不是已通过结论。
 
 ## 未验证项

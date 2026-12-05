@@ -95,17 +95,17 @@ bool spec_validate_node(const godot_autopilot::util::JsonValue &spec, int depth,
                         int &max_depth_seen, const std::string &loc,
                         godot::ClassDBSingleton *cdbs, std::string &error) {
   if (depth > SPEC_MAX_DEPTH) {
-    error = "spec 递归深度超过上限 " + std::to_string(SPEC_MAX_DEPTH) +
-            "（位于 " + loc + "）";
+    error = "spec recursion depth exceeds the limit " + std::to_string(SPEC_MAX_DEPTH) +
+            " (at " + loc + ")";
     return false;
   }
   if (!spec.IsObject()) {
-    error = "spec 节点必须为对象（位于 " + loc + "）";
+    error = "spec node must be an object (at " + loc + ")";
     return false;
   }
   if (++count > SPEC_MAX_NODES) {
-    error = "spec 节点总数超过上限 " + std::to_string(SPEC_MAX_NODES) +
-            "（位于 " + loc + "）";
+    error = "spec node count exceeds the limit " + std::to_string(SPEC_MAX_NODES) +
+            " (at " + loc + ")";
     return false;
   }
   if (depth > max_depth_seen)
@@ -115,37 +115,37 @@ bool spec_validate_node(const godot_autopilot::util::JsonValue &spec, int depth,
   spec_read_node_fields(spec, type, name);
   if (auto *t = spec.Find("type");
       t && (!t->IsString() || t->GetString().empty())) {
-    error = "spec.type 必须为非空字符串（位于 " + loc + "）";
+    error = "spec.type must be a non-empty string (at " + loc + ")";
     return false;
   }
   if (auto *n = spec.Find("name"); n && !n->IsString()) {
-    error = "spec.name 必须为字符串（位于 " + loc + "）";
+    error = "spec.name must be a string (at " + loc + ")";
     return false;
   }
   if (!spec_name_is_valid(name)) {
-    error = "spec.name '" + name + "' 非法（位于 " + loc +
-            "）——'/' 与 ':' 不允许出现在节点名中";
+    error = "spec.name '" + name + "' is invalid (at " + loc +
+            "): '/' and ':' are not allowed in node names";
     return false;
   }
   if (!cdbs) {
-    error = "ClassDB singleton 不可用";
+    error = "ClassDB singleton unavailable";
     return false;
   }
   if (!cdbs->is_parent_class(godot::StringName(type.c_str()),
                              godot::StringName("Node"))) {
-    error = type + " 不是 Node 子类（位于 " + loc + "）";
+    error = type + " is not a Node subclass (at " + loc + ")";
     return false;
   }
   if (auto *props = spec.Find("props");
       props && !props->IsObject()) {
-    error = "spec.props 必须为对象（位于 " + loc + "）";
+    error = "spec.props must be an object (at " + loc + ")";
     return false;
   }
   auto *children = spec.Find("children");
   if (!children)
     return true;
   if (!children->IsArray()) {
-    error = "spec.children 必须为数组（位于 " + loc + "）";
+    error = "spec.children must be an array (at " + loc + ")";
     return false;
   }
   const auto &arr = children->GetArray();
@@ -203,16 +203,16 @@ bool spec_apply_props(godot::Node *node, const godot_autopilot::util::JsonValue 
       try {
         prop_result = godot_autopilot::property_ops::handle_set(prop_args);
       } catch (const std::exception &e) {
-        error = "应用属性 '" + kv.first + "'（位于 " + loc +
-                "）时发生异常：" + e.what();
+        error = "applying property '" + kv.first + "' (at " + loc +
+                "]: exception: " + e.what();
         return false;
       } catch (...) {
-        error = "应用属性 '" + kv.first + "'（位于 " + loc + "）时发生未知异常";
+        error = "applying property '" + kv.first + "' (at " + loc + "): unknown exception";
         return false;
       }
       if (auto *err = prop_result.Find("error")) {
-        error = "应用属性 '" + kv.first + "'（位于 " + loc +
-                "）失败：" + err->GetString();
+        error = "applying property '" + kv.first + "' (at " + loc +
+                "] failed: " + err->GetString();
         return false;
       }
       if (auto *warn = prop_result.Find("warning");
@@ -240,12 +240,12 @@ bool spec_build_node(const godot_autopilot::util::JsonValue &spec, godot::Node *
 
   godot::Variant obj_var = cdbs->instantiate(godot::StringName(type.c_str()));
   if (obj_var.get_type() == godot::Variant::NIL) {
-    error = "实例化节点类型失败：" + type + "（位于 " + loc + "）";
+    error = "failed to instantiate node type: " + type + " (at " + loc + ")";
     return false;
   }
   auto *node = godot::Object::cast_to<godot::Node>(obj_var);
   if (!node) {
-    error = "实例化结果不是 Node：" + type + "（位于 " + loc + "）";
+    error = "instantiated result is not a Node: " + type + " (at " + loc + ")";
     return false;
   }
   node->set_name(godot::StringName(name.c_str()));
@@ -324,8 +324,8 @@ bool spec_trial_value(const godot::Dictionary &info,
   const bool object_typed = value_type == godot::Variant::OBJECT;
   if (value_type == godot::Variant::NODE_PATH) {
     if (!raw_value.IsString()) {
-      error = "应用属性 '" + prop_name + "'（位于 " + loc +
-              "）失败：node path property requires a string value";
+      error = "applying property '" + prop_name + "' (at " + loc +
+              "] failed: node path property requires a string value";
       return false;
     }
     return true;
@@ -341,8 +341,8 @@ bool spec_trial_value(const godot::Dictionary &info,
     if (resource_ops::try_resolve_resource_value(raw_value, tmp,
                                                  resource_error)) {
       if (!resource_error.empty()) {
-        error = "应用属性 '" + prop_name + "'（位于 " + loc +
-                "）失败：" + resource_error;
+        error = "applying property '" + prop_name + "' (at " + loc +
+                "] failed: " + resource_error;
         return false;
       }
       return true;
@@ -354,17 +354,17 @@ bool spec_trial_value(const godot::Dictionary &info,
         inline_build = property_ops::build_inline_resource_value(
             info, raw_value, prop_name, loc, 1);
       } catch (const std::exception &e) {
-        error = "应用属性 '" + prop_name + "'（位于 " + loc +
-                "）时发生异常：" + e.what();
+        error = "applying property '" + prop_name + "' (at " + loc +
+                "]: exception: " + e.what();
         return false;
       } catch (...) {
-        error = "应用属性 '" + prop_name + "'（位于 " + loc +
-                "）时发生异常：unknown exception";
+        error = "applying property '" + prop_name + "' (at " + loc +
+                "]: exception: unknown exception";
         return false;
       }
       if (inline_build.has_error) {
         const godot_autopilot::util::JsonValue *detail = inline_build.error.Find("error");
-        error = "应用属性 '" + prop_name + "'（位于 " + loc + "）失败：" +
+        error = "applying property '" + prop_name + "' (at " + loc + "] failed: " +
                 (detail && detail->IsString()
                      ? detail->GetString()
                      : std::string("inline resource build failed"));
@@ -375,8 +375,8 @@ bool spec_trial_value(const godot::Dictionary &info,
   }
   if (value_type == godot::Variant::ARRAY) {
     if (!raw_value.IsArray()) {
-      error = "应用属性 '" + prop_name + "'（位于 " + loc +
-              "）失败：refusing to write (a non-array value would silently "
+      error = "applying property '" + prop_name + "' (at " + loc +
+              "] failed: refusing to write (a non-array value would silently "
               "clear the array)";
       return false;
     }
@@ -399,8 +399,8 @@ bool spec_trial_value(const godot::Dictionary &info,
       if (resource_ops::try_resolve_resource_value(element, tmp,
                                                    resource_error) &&
           !resource_error.empty()) {
-        error = "应用属性 '" + prop_name + "'（位于 " + loc +
-                "）失败：" + resource_error;
+        error = "applying property '" + prop_name + "' (at " + loc +
+                "] failed: " + resource_error;
         return false;
       }
     }
@@ -411,8 +411,8 @@ bool spec_trial_value(const godot::Dictionary &info,
   if (resource_ops::try_resolve_resource_value(raw_value, converted,
                                                resource_error)) {
     if (!resource_error.empty()) {
-      error = "应用属性 '" + prop_name + "'（位于 " + loc +
-              "）失败：" + resource_error;
+      error = "applying property '" + prop_name + "' (at " + loc +
+              "] failed: " + resource_error;
       return false;
     }
     return true;
@@ -421,12 +421,12 @@ bool spec_trial_value(const godot::Dictionary &info,
     VariantJson::deserialize_strict(
         raw_value, util::infer_type_hint(info, std::string()));
   } catch (const std::exception &e) {
-    error = "应用属性 '" + prop_name + "'（位于 " + loc +
-            "）失败：cannot convert value: " + e.what();
+    error = "applying property '" + prop_name + "' (at " + loc +
+            "] failed: cannot convert value: " + e.what();
     return false;
   } catch (...) {
-    error = "应用属性 '" + prop_name + "'（位于 " + loc +
-            "）失败：cannot convert value";
+    error = "applying property '" + prop_name + "' (at " + loc +
+            "] failed: cannot convert value";
     return false;
   }
   return true;
@@ -454,8 +454,8 @@ bool spec_trial_props(godot::Node *node, const godot_autopilot::util::JsonValue 
                 available +=
                     "'" + family[i].substr(kv.first.size() + 1) + "'";
               }
-              error = "应用属性 '" + kv.first + "'（位于 " + loc +
-                      "）失败：property '" + kv.first +
+              error = "applying property '" + kv.first + "' (at " + loc +
+                      "] failed: property '" + kv.first +
                       "' is a property family and must be expanded per item; "
                       "item '" +
                       sub.first +
@@ -470,8 +470,8 @@ bool spec_trial_props(godot::Node *node, const godot_autopilot::util::JsonValue 
           continue;
         }
       }
-      error = "应用属性 '" + kv.first + "'（位于 " + loc +
-              "）失败：property '" + kv.first + "' does not exist on " +
+      error = "applying property '" + kv.first + "' (at " + loc +
+              "] failed: property '" + kv.first + "' does not exist on " +
               util::to_std(node->get_class());
       return false;
     }
@@ -492,7 +492,7 @@ bool spec_trial_node(const godot_autopilot::util::JsonValue &spec,
       cdbs->instantiate(godot::StringName(type.c_str()));
   godot::Node *node = godot::Object::cast_to<godot::Node>(obj_var);
   if (!node) {
-    error = "实例化节点类型失败：" + type + "（位于 " + loc + "）";
+    error = "failed to instantiate node type: " + type + " (at " + loc + ")";
     return false;
   }
   node_count++;
@@ -531,7 +531,7 @@ bool spec_build_top_item(const godot_autopilot::util::JsonValue &spec, godot::No
         cdbs->instantiate(godot::StringName(type.c_str()));
     top = godot::Object::cast_to<godot::Node>(obj_var);
     if (!top) {
-      error = "实例化节点类型失败：" + type + "（位于 " + loc + "）";
+      error = "failed to instantiate node type: " + type + " (at " + loc + ")";
       return false;
     }
     top->set_name(godot::StringName(top_name.c_str()));
@@ -540,14 +540,14 @@ bool spec_build_top_item(const godot_autopilot::util::JsonValue &spec, godot::No
       scene_root = editor->get_edited_scene_root();
     } else {
       if (!parent) {
-        error = "场景根不可用，无法确定新建节点的 owner";
+        error = "scene root unavailable; cannot determine owner for the new node";
         spec_free_subtree(top);
         return false;
       }
       parent->add_child(top);
     }
     if (!scene_root) {
-      error = "场景根不可用，无法确定新建节点的 owner";
+      error = "scene root unavailable; cannot determine owner for the new node";
       spec_rollback_subtree(top);
       top = nullptr;
       return false;
@@ -581,14 +581,14 @@ bool spec_build_top_item(const godot_autopilot::util::JsonValue &spec, godot::No
       }
     }
   } catch (const std::exception &e) {
-    error = std::string("构建子树时发生异常：") + e.what();
+    error = std::string("exception while building subtree: ") + e.what();
     if (top) {
       spec_rollback_subtree(top);
       top = nullptr;
     }
     return false;
   } catch (...) {
-    error = "构建子树时发生未知异常";
+    error = "unknown exception while building subtree";
     if (top) {
       spec_rollback_subtree(top);
       top = nullptr;
@@ -620,7 +620,7 @@ godot_autopilot::util::JsonValue handle_build_from_spec(const godot_autopilot::u
       return spec_error("parameter 'spec' array must not be empty");
     for (size_t i = 0; i < arr.size(); i++) {
       if (!arr[i].IsObject())
-        return spec_error("spec[" + std::to_string(i) + "] 必须为对象");
+        return spec_error("spec[" + std::to_string(i) + "] must be an object");
       top_specs.push_back(&arr[i]);
       top_locs.push_back("spec[" + std::to_string(i) + "]");
     }
@@ -690,8 +690,8 @@ godot_autopilot::util::JsonValue handle_build_from_spec(const godot_autopilot::u
     inner["trial_property_count"] = godot_autopilot::util::JsonValue(trial_props);
     inner["writable"] = godot_autopilot::util::JsonValue(true);
     inner["note"] = godot_autopilot::util::JsonValue(
-        "dry_run 已对每项做真实属性转换试运行且全部通过，未写入场景，可写入；"
-        "同级重名节点会被引擎自动重命名，实际路径以 built 响应为准");
+        "dry_run performed a real conversion trial for every property and all passed; nothing was written to the scene, writing is safe; "
+        "sibling name collisions are renamed automatically by the engine; use paths in the built response");
     util::add_scene_info_fields(inner, scene_info);
     godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
     r["result"] = std::move(inner);
@@ -744,10 +744,10 @@ godot_autopilot::util::JsonValue handle_build_from_spec(const godot_autopilot::u
       built_tops.push_back(built);
     }
   } catch (const std::exception &e) {
-    build_error = std::string("构建子树时发生异常：") + e.what();
+    build_error = std::string("exception while building subtree: ") + e.what();
     built_ok = false;
   } catch (...) {
-    build_error = "构建子树时发生未知异常";
+    build_error = "unknown exception while building subtree";
     built_ok = false;
   }
   if (!built_ok) {
@@ -755,8 +755,8 @@ godot_autopilot::util::JsonValue handle_build_from_spec(const godot_autopilot::u
       spec_rollback_subtree(built);
     built_tops.clear();
     godot_autopilot::util::JsonValue e = spec_error(build_error.empty()
-                                      ? "构建子树失败，已整体回滚"
-                                      : build_error + "；已整体回滚，无残留");
+                                      ? "subtree build failed; whole subtree rolled back"
+                                      : build_error + "; whole subtree rolled back with no leftovers");
     e["rolled_back"] = godot_autopilot::util::JsonValue(true);
     LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                               "build_nodes_from_spec rolled back");
@@ -1038,7 +1038,7 @@ godot_autopilot::util::JsonValue handle_spawn_bundle(const godot_autopilot::util
   };
   auto bundle_step_error = [&](const std::string &msg) {
     rollback_bundle();
-    godot_autopilot::util::JsonValue e = spec_error(msg + "；已整体回滚，无残留");
+    godot_autopilot::util::JsonValue e = spec_error(msg + "; whole subtree rolled back with no leftovers");
     e["rolled_back"] = godot_autopilot::util::JsonValue(true);
     LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                               "spawn_node_bundle rolled back");

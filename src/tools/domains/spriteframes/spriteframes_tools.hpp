@@ -2,6 +2,7 @@
 #define GODOT_AUTOPILOT_SPRITEFRAMES_TOOLS_HPP
 
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 #include "tools/domains/spriteframes/spriteframes_ops.hpp"
 
 #include <memory>
@@ -49,37 +50,41 @@ inline godot_autopilot::util::JsonValue spriteframes_action_args(const godot_aut
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(1);
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "update_spriteframes",
-      "Build a SpriteFrames resource in memory and register it as memory://<name>; nothing is written to disk. action selects the operation: 'create' registers a new resource and, as a side effect, removes the built-in 'default' animation so later animations are explicit (optional default_animation creates one empty animation immediately); 'add_animation' appends a named animation with optional fps (default 5) and loop (default true) and must run before add_frame targets it; 'add_frame' adds one or more frames to an existing animation (requires animation and texture path; optional duration default 1.0, and hframes/vframes default 1 split a sprite sheet into per-cell AtlasTextures). Returns create: class, name, path, object_id and default_animation_removed; add_animation: 'ok'; add_frame: 'ok', frames (total count) and added_frames. Example: {\"action\": \"create\", \"name\": \"hero_walk\"} or {\"action\": \"add_frame\", \"name\": \"hero_walk\", \"animation\": \"walk\", \"texture\": \"res://frame.png\"}.",
-      "SpriteFrames", {"spriteframes", "create", "animation", "frame", "atlas"},
-      SideEffect::None, tool_flags::kNone,
-      kUpdateSpriteframesParams, spriteframes_ops::handle_update_spriteframes,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("update_spriteframes")
+      .desc("Build a SpriteFrames resource in memory and register it as memory://<name>; nothing is written to disk. action selects the operation: 'create' registers a new resource and, as a side effect, removes the built-in 'default' animation so later animations are explicit (optional default_animation creates one empty animation immediately); 'add_animation' appends a named animation with optional fps (default 5) and loop (default true) and must run before add_frame targets it; 'add_frame' adds one or more frames to an existing animation (requires animation and texture path; optional duration default 1.0, and hframes/vframes default 1 split a sprite sheet into per-cell AtlasTextures). Returns create: class, name, path, object_id and default_animation_removed; add_animation: 'ok'; add_frame: 'ok', frames (total count) and added_frames. Example: {\"action\": \"create\", \"name\": \"hero_walk\"} or {\"action\": \"add_frame\", \"name\": \"hero_walk\", \"animation\": \"walk\", \"texture\": \"res://frame.png\"}.")
+      .category("SpriteFrames")
+      .tags({"spriteframes", "create", "animation", "frame", "atlas"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kUpdateSpriteframesParams)
+      .handler(spriteframes_ops::handle_update_spriteframes)
+      .raw_schema(schema::build_action_schema(
           kUpdateSpriteframesActions, kUpdateSpriteframesParams,
-          "create: register a new in-memory SpriteFrames; add_animation: append a named animation; add_frame: add texture frames to an animation"),
-      {},
-      {"update_spriteframes action=create name=hero_walk",
-       "update_spriteframes action=add_animation name=hero_walk animation=walk fps=8"}},
+          "create: register a new in-memory SpriteFrames; add_animation: append a named animation; add_frame: add texture frames to an animation"))
+      .aliases({})
+      .examples({"update_spriteframes action=create name=hero_walk",
+       "update_spriteframes action=add_animation name=hero_walk animation=walk fps=8"})
+      .build(),
       {
           ToolAlias{
               "create_spriteframes", "update_spriteframes",
               [](const godot_autopilot::util::JsonValue &args) {
                 return spriteframes_action_args(args, "create");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "add_spriteframes_animation", "update_spriteframes",
               [](const godot_autopilot::util::JsonValue &args) {
                 return spriteframes_action_args(args, "add_animation");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "add_spriteframes_frame", "update_spriteframes",
               [](const godot_autopilot::util::JsonValue &args) {
                 return spriteframes_action_args(args, "add_frame");
               },
-              {}, "0.4.0", "0.6.0"},
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
       })));
   return v;
 }

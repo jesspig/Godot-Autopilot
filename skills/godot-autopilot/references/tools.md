@@ -43,15 +43,14 @@ enum from the description rather than remembering separate one-operation names.
 ## 调用：单次与批量
 
 ```bash
-gda tool call <tool> --args '<json>'
-gda tool call <tool> --args-file <path>
-gda tool batch --args-file <path>
+gda call <tool> --args '<json>'
+gda call <tool> --args-file <path>
+
 ```
 
 Short arguments go in the inline flag; use the file flag for long JSON, and a
-single `-` as the path to read from stdin. Batch runs several calls in one
-process. High-risk calls require the confirmation gate described in the safety
-reference.
+single `-` as the path to read from stdin. High-risk calls require the confirmation
+gate described in the safety reference.
 
 ```json
 {"node_path": "Level", "type": "Sprite2D", "parent": "."}

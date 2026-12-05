@@ -7,13 +7,13 @@ tags:
   - 别名
   - 弃用
   - ToolSpec
-timestamp: "2026-11-23T17:28:29+08:00"
+timestamp: "2026-12-03T12:00:00+08:00"
 resource: src/tools/base/tool_spec.hpp
 ---
 
 # 工具面别名约定
 
-> 本文是工具面压缩期间旧工具名的兼容契约；别名不占 catalog、不进 `search_tools`，但经 `call_tool` 与 `batch_execute` 仍可调用。
+> 本文是隐藏旧工具名的兼容契约；别名不占 catalog、不进 `catalog.search`，但经 `call.start(tool, params, confirm)` 仍可调用。
 
 ## 定义
 
@@ -41,8 +41,8 @@ resource: src/tools/base/tool_spec.hpp
 
 ## 调用链
 
-1. `call_tool` / `batch_execute` 经 `dispatch::call_handler` 进入统一入口。
-2. [dispatch.cpp](../../src/tools/base/dispatch.cpp) 先用 `resolve_alias(name)` 命中别名，得到 canonical 工具名。
+1. CLI 以 `call.start(tool, params, confirm)` 发起调用；工具名可以是别名，经 `dispatch::call_handler` 进入统一入口。
+2. [dispatch.cpp](../../src/tools/base/dispatch.cpp) 先用 `resolve_alias_canonical(name)` 命中别名，得到 canonical 工具名；[ToolSurface](../../src/tools/base/tool_surface.hpp) 持有注册表、目录、索引与 handler 映射，供发现与调用共用。
 3. `apply_alias_args` 调用 `adapt_args`；若旧参数带 `confirm=true` 而适配结果丢失该字段，自动补回，保证 Destructive/GameRuntime 的确认门不被别名绕过。
 4. canonical `SpecTool::execute` 执行原有的 confirm、主线程派发、后处理与撤销逻辑。
 5. `apply_alias_result` 先调用 `project_result`，再在响应顶层追加：
@@ -50,15 +50,15 @@ resource: src/tools/base/tool_spec.hpp
    - `canonical_name`
    - `alias_removal_version`
    - `deprecated_since`（非空时）
-6. 异步结果（`__gda_pending`、`__gda_wait`、`__gda_job`）先带弃用字段返回 pending；`resolve_deferred_wait` 在等待完成后对最终结果再做一次投影与字段追加。
+6. 长任务由 `call.start` 返回 `task_id`，CLI 再以 `call.get(task_id)` 拉取结果；结果顶层同样追加上述别名字段。
 
-2026-11-23：`dispatch::resolve_alias_canonical(name)`（`dispatch.hpp`）对外暴露别名→canonical 解析；`register_all.cpp` 的 `call_tool` elicitation 也经该链按 `args.name` 取目标工具（含别名）的有效 `side_effect`，故别名指向的高风险工具不会被 `call_tool` 代理绕过 elicitation（见 [工具注册表](modules/tools_registry.md)）。`ToolRegistry::all_aliases()` 已删除，别名计数走 `alias_count()`。
+2026-11-23：`dispatch::resolve_alias_canonical(name)`（[dispatch.hpp](../../src/tools/base/dispatch.hpp)）对外暴露别名→canonical 解析；`call.start` 入口经该链按工具名取目标工具（含别名）的 `side_effect`，别名指向的高风险工具同样受 `confirm=true` 门禁约束（见 [工具注册表](modules/tools_registry.md)）。别名计数走 `alias_count()`。
 
 ## 目录与搜索
 
 - `ToolRegistry::all()` / `all_any()` 只遍历真实工具；别名不计入 `catalog_total`、`tool_count` 或 `size()`。
 - `ToolCatalog::replace_aliases` 只建立旧名到 canonical 的查询回退；`get_all_tools()`、`get_categories()`、`size()` 仍只含真实工具。
-- `search_tools` 的 BM25 索引由 `registry->all_any()` 构建，因此不会索引别名。
+- `catalog.search` 的 BM25 索引由 `registry->all_any()` 构建，因此不会索引别名。
 - `get_tool_detail(alias)` 返回 canonical 工具详情，并在顶层附加 `deprecated_alias`、`canonical_name`、`alias_removal_version`、`deprecated_since`。
 
 ## 冲突与保留
@@ -71,5 +71,5 @@ resource: src/tools/base/tool_spec.hpp
 ## 验证
 
 - 单元测试：[alias_resolution_test.cpp](../../tests/unit/alias_resolution_test.cpp)，覆盖改名、参数改名、单值到数组、结果投影、confirm 透传、冲突拒绝、catalog/search 排除与 `get_tool_detail` 元数据。
-- 静态基线：[tool_surface_baseline.md](tool_surface_baseline.md) 的 `alias_count`；当前生产别名 **325**（统一 `deprecated_since="0.4.0"`、`removal_version="0.6.0"`），旧名到 canonical 的完整映射见 [capability_matrix.json](../../tests/data/capability_matrix.json)。
+- 静态基线：[tool_surface_baseline.md](tool_surface_baseline.md) 的 `alias_count`；当前生产别名 **317**（统一 `deprecated_since="0.4.0"`、`removal_version="0.6.0"`），旧名到 canonical 的完整映射见 [capability_matrix.json](../../tests/data/capability_matrix.json)。
 - 执行命令：`bun run gda-dev-tools audit-tools --json`、`bun run gda-dev-tools test --single AliasResolution`。

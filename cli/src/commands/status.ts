@@ -1,8 +1,9 @@
 import type { GlobalOptions } from "../args";
 import { fnv1a32 } from "../hash";
+import { ENVELOPE_SCHEMA_VERSION, PROTOCOL_VERSION } from "../protocol-version";
 import { CLI_VERSION } from "../version";
 import { CliError, ExitCode } from "../errors";
-import { callTool } from "../rpc/client";
+import { nativeInvokeForTarget } from "../discovery";
 import { assertCallFamilyUsage, callTimeoutSec, extractPayload } from "../payload";
 import { findById, findLiveByProject } from "../registry";
 import { resolveTarget, type ResolvedTarget, type TargetContext } from "../target";
@@ -17,13 +18,13 @@ function asRecord(value: unknown): Record<string, unknown> {
   return {};
 }
 
-function buildStatus(target: ResolvedTarget, payload: Record<string, unknown>): Record<string, unknown> {
+export function buildStatus(target: ResolvedTarget, payload: Record<string, unknown>): Record<string, unknown> {
   const pluginVersion =
     typeof payload.version === "string" ? payload.version : target.pluginVersion;
   const toolCount =
     typeof payload.tool_count === "number" ? payload.tool_count : 0;
   return {
-    schema_version: 1,
+    schema_version: ENVELOPE_SCHEMA_VERSION,
     ok: true,
     command: "editor.status",
     project:
@@ -35,9 +36,8 @@ function buildStatus(target: ResolvedTarget, payload: Record<string, unknown>): 
     instance_id: target.pluginRecord?.instanceId ?? target.instance?.id ?? "",
     plugin_version: pluginVersion,
     cli_version: CLI_VERSION,
-    protocol_version: "1",
+    protocol_version: String(PROTOCOL_VERSION),
     port: target.port,
-    port_source: target.portSource,
     ipc_kind: target.ipcEndpoint?.kind ?? "",
     toolset_hash: fnv1a32(`${pluginVersion}:${toolCount}`),
     server: payload,
@@ -48,13 +48,10 @@ export async function run(_positional: string[], opts: GlobalOptions): Promise<n
   assertCallFamilyUsage("status", opts);
   try {
     const target = resolveTarget(opts, TARGET_CONTEXT);
-    const envelope = await callTool("system_status", {}, {
-      port: target.port,
-      timeoutSec: callTimeoutSec(opts),
-      ipcEndpoint: target.ipcEndpoint,
-      traceparent: undefined,
+    const outcome = await nativeInvokeForTarget(target, "system_status", {}, {
+      timeoutMs: callTimeoutSec(opts) * 1000,
     });
-    const extracted = extractPayload(envelope, { saveImages: opts.saveImages, raw: opts.raw });
+    const extracted = extractPayload(outcome, { saveImages: opts.saveImages, raw: opts.raw });
     const payload = asRecord(extracted.display);
     const status = buildStatus(target, payload);
     writeJson(status, opts, "editor.status", !extracted.toolFailed);
@@ -69,7 +66,6 @@ export async function run(_positional: string[], opts: GlobalOptions): Promise<n
           cli_version: CLI_VERSION,
           error: error.message,
           port: null,
-          port_source: "",
           ipc_kind: "",
           toolset_hash: "",
         },

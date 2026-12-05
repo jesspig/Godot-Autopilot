@@ -6,14 +6,17 @@ namespace control {
 ControlService::ControlService()
     : risk_probe_(&catalog_),
       invocation_(InvocationDeps{&clock_, &export_probe_, &risk_probe_, nullptr,
-                                 nullptr, &confirmation_, &catalog_, &jobs_,
-                                 true, 60000}) {}
-
-ConfirmationService &ControlService::confirmation() { return confirmation_; }
-
-const ConfirmationService &ControlService::confirmation() const {
-  return confirmation_;
+                                 &catalog_, &jobs_, true}) {
+  previous_jobs_ = active_job_service_slot();
+  active_job_service_slot() = &jobs_;
+  events_.set_ledger(&ledger_);
+  invocation_.set_ledger(&ledger_);
 }
+
+
+RequestLedger &ControlService::ledger() { return ledger_; }
+
+const RequestLedger &ControlService::ledger() const { return ledger_; }
 
 CatalogService &ControlService::catalog() { return catalog_; }
 
