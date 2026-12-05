@@ -300,6 +300,144 @@ function checkReadmeNumbers(root: string, violations: Violation[]): void {
   }
 }
 
+type ToolRecord = { name: string; domain: string; side_effect: string };
+type ToolPageRow = { domain: string; declared: number; tools: Array<{ name: string; effect?: string; aliases: string[] }> };
+
+function parseToolPage(text: string): { rows: ToolPageRow[]; headingTotal?: { domains: number; tools: number } } {
+  const lines = text.split("\n");
+  const rows: ToolPageRow[] = [];
+  let current: ToolPageRow | null = null;
+  let cols: string[] | null = null;
+  let headingTotal: { domains: number; tools: number } | undefined;
+  for (const line of lines) {
+    if (headingTotal === undefined && /^# /.test(line)) {
+      const match = line.match(/(\d+) 域 (\d+) 工具/);
+      if (match !== null) headingTotal = { domains: Number(match[1]), tools: Number(match[2]) };
+      continue;
+    }
+    const heading = line.match(/^## (.+?)（(\d+)[^）]*）\s*$/);
+    if (heading !== null) {
+      current = { domain: heading[1].trim(), declared: Number(heading[2]), tools: [] };
+      rows.push(current);
+      cols = null;
+      continue;
+    }
+    if (/^## /.test(line)) {
+      current = null;
+      cols = null;
+      continue;
+    }
+    if (current === null) continue;
+    if (/^\|\s*工具\s*\|/.test(line)) {
+      cols = line.split("|").map((cell) => cell.trim());
+      continue;
+    }
+    if (cols === null || !/^\|/.test(line) || /^\|\s*[-: ]+\|/.test(line)) continue;
+    const cells = line.split("|").map((cell) => cell.trim());
+    const toolCell = cells[cols.indexOf("工具")] ?? "";
+    const names = [...toolCell.matchAll(/`([a-z0-9_]+)`/g)].map((match) => match[1]);
+    if (names.length === 0) continue;
+    const effectIndex = cols.indexOf("副作用");
+    const effectCell = effectIndex >= 0 ? (cells[effectIndex] ?? "").trim() : "";
+    const parts = effectCell.split("/").map((part) => part.trim()).filter((part) => part !== "");
+    const aliasIndex = cols.findIndex((cell) => cell.includes("旧名") || cell.includes("别名"));
+    const aliasCell = aliasIndex > 0 ? (cells[aliasIndex] ?? "") : "";
+    const aliases = [...aliasCell.matchAll(/`([a-z0-9_]+)`/g)].map((match) => match[1]);
+    names.forEach((name, index) => {
+      const effect = effectIndex < 0 ? undefined : parts.length === names.length ? parts[index] : parts.length === 1 ? parts[0] : undefined;
+      current!.tools.push({ name, effect, aliases });
+    });
+  }
+  return { rows, headingTotal };
+}
+
+function checkToolPages(root: string, violations: Violation[]): void {
+  const baselineFile = path.join(root, "tests", "data", "tool_catalog_baseline.json");
+  const matrixFile = path.join(root, "tests", "data", "capability_matrix.json");
+  if (!fs.existsSync(baselineFile) || !fs.existsSync(matrixFile)) return;
+  const baseline = readJson(baselineFile);
+  const toolList = baseline.tools;
+  const rawByDomain = baseline.by_domain;
+  if (!Array.isArray(toolList) || rawByDomain === null || typeof rawByDomain !== "object") return;
+  const tools = toolList as ToolRecord[];
+  const byDomain = rawByDomain as Record<string, number>;
+  const aliasMappings = Array.isArray(baseline.alias_mappings) ? (baseline.alias_mappings as Array<{ name: string; canonical: string }>) : [];
+  const aliasToCanon = new Map(aliasMappings.map((mapping) => [mapping.name, mapping.canonical]));
+  const baselineNames = new Set(tools.map((tool) => tool.name));
+  const domainTotal = typeof baseline.domain_total === "number" ? baseline.domain_total : tools.length;
+  const expectedDomains = Object.keys(byDomain).sort();
+  for (const page of ["docs/wiki/modules/tools_ops_a.md", "docs/wiki/modules/tools_ops_b.md"]) {
+    const file = path.join(root, page);
+    if (!fs.existsSync(file)) continue;
+    const parsed = parseToolPage(readUtf8(file));
+    const covered: string[] = [];
+    let listedTotal = 0;
+    const declaredTotal = parsed.rows.reduce((sum, row) => sum + row.declared, 0);
+    for (const row of parsed.rows) {
+      covered.push(row.domain);
+      const expected = byDomain[row.domain];
+      if (expected === undefined) {
+        violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `未知域 ${row.domain}（不在基线 by_domain 内）` });
+        continue;
+      }
+      if (row.declared !== expected) {
+        violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `${row.domain}: 标题声明 ${row.declared}，基线 ${expected}` });
+      }
+      const expectedTools = new Map(tools.filter((tool) => tool.domain === row.domain).map((tool) => [tool.name, tool]));
+      const listed = new Set(row.tools.map((tool) => tool.name));
+      listedTotal += listed.size;
+      for (const name of expectedTools.keys()) {
+        if (!listed.has(name)) violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `${row.domain}: 漏列 ${name}` });
+      }
+      for (const entry of row.tools) {
+        const tool = expectedTools.get(entry.name);
+        if (tool === undefined) {
+          violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `${row.domain}: 基线无此工具 ${entry.name}` });
+          continue;
+        }
+        if (entry.effect !== undefined && entry.effect !== tool.side_effect) {
+          violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `${entry.name}: 表内副作用[${entry.effect}]，基线 ${tool.side_effect}` });
+        }
+        for (const alias of entry.aliases) {
+          const canonical = aliasToCanon.get(alias);
+          if (canonical === undefined) {
+            violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `${entry.name}: 别名 ${alias} 不在基线 alias_mappings` });
+          } else if (baselineNames.has(canonical) && canonical !== entry.name) {
+            violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `${entry.name}: 别名 ${alias} 实指 ${canonical}` });
+          }
+        }
+      }
+    }
+    if (parsed.headingTotal !== undefined) {
+      if (parsed.headingTotal.domains !== covered.length || parsed.headingTotal.tools !== listedTotal) {
+        violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `标题合计 ${parsed.headingTotal.domains} 域 ${parsed.headingTotal.tools} 工具，表内 ${covered.length} 域 ${listedTotal} 工具` });
+      }
+    }
+    if (declaredTotal !== listedTotal) {
+      violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `分节声明合计 ${declaredTotal}，表内实际 ${listedTotal}` });
+    }
+    const duplicated = covered.filter((domain, index) => covered.indexOf(domain) !== index);
+    if (duplicated.length > 0) violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `重复域 ${[...new Set(duplicated)].join(",")}` });
+  }
+  const allPages = ["docs/wiki/modules/tools_ops_a.md", "docs/wiki/modules/tools_ops_b.md"]
+    .map((page) => path.join(root, page))
+    .filter((file) => fs.existsSync(file));
+  if (allPages.length === 2) {
+    const covered: string[] = [];
+    for (const file of allPages) {
+      for (const row of parseToolPage(readUtf8(file)).rows) covered.push(row.domain);
+    }
+    const missing = expectedDomains.filter((domain) => !covered.includes(domain));
+    if (missing.length > 0) violations.push({ file: "docs/wiki/modules", line: 1, rule: "tool-page-drift", message: `A/B 两组未覆盖域 ${missing.join(",")}` });
+    const listed = new Set(covered);
+    const extra = covered.filter((domain) => byDomain[domain] === undefined);
+    if (extra.length > 0) violations.push({ file: "docs/wiki/modules", line: 1, rule: "tool-page-drift", message: `不在基线的域 ${[...new Set(extra)].join(",")}` });
+    if (listed.size !== expectedDomains.length || covered.length !== expectedDomains.length) {
+      violations.push({ file: "docs/wiki/modules", line: 1, rule: "tool-page-drift", message: `域覆盖数 ${covered.length}（去重 ${listed.size}），基线 ${expectedDomains.length}（域工具 ${domainTotal}）` });
+    }
+  }
+}
+
 function tableRows(content: string): Array<{ label: string; value: string; line: number }> {
   const rows: Array<{ label: string; value: string; line: number }> = [];
   const lines = content.split("\n");
@@ -365,6 +503,7 @@ function scan(root: string): ScanResult {
   const references = checkReferences(root, violations);
   const releaseLinks = checkReleaseNoteLinks(root, violations);
   checkReadmeNumbers(root, violations);
+  checkToolPages(root, violations);
   const numeric = checkNumbers(root, violations);
   return { violations, references, releaseLinks, ...numeric };
 }
@@ -386,6 +525,8 @@ type Fixture = {
   skills?: Record<string, string>;
   readmes?: Record<string, string>;
   releaseNotes?: Record<string, string>;
+  toolPages?: Record<string, string>;
+  toolBaseline?: Record<string, unknown>;
   catalogTotal?: number;
   metaTotal?: number;
   skillFileCount?: number;
@@ -427,7 +568,9 @@ function writeFixture(root: string, fixture: Fixture): void {
   for (const [relative, content] of Object.entries(fixture.skills ?? {})) write(`.agents/skills/${relative}`, content);
   for (const [relative, content] of Object.entries(fixture.readmes ?? {})) write(relative, content);
   for (const [relative, content] of Object.entries(fixture.releaseNotes ?? {})) write(`docs/release-notes/${relative}`, content);
-  write("tests/data/tool_catalog_baseline.json", JSON.stringify({ alias_count: aliasValue, catalog_total: fixture.catalogTotal ?? EXPECTED.catalogTotal, meta_total: fixture.metaTotal ?? EXPECTED.metaTotal }));
+  for (const [relative, content] of Object.entries(fixture.toolPages ?? {})) write(`docs/wiki/modules/${relative}`, content);
+  const defaultBaseline = { alias_count: aliasValue, catalog_total: fixture.catalogTotal ?? EXPECTED.catalogTotal, meta_total: fixture.metaTotal ?? EXPECTED.metaTotal };
+  write("tests/data/tool_catalog_baseline.json", JSON.stringify(fixture.toolBaseline === undefined ? defaultBaseline : { ...defaultBaseline, ...fixture.toolBaseline }));
   write("cli/assets/skills.json", JSON.stringify({ file_count: fixture.skillFileCount ?? EXPECTED.skillFileCount }));
   write("tests/data/capability_matrix.json", JSON.stringify({ row_count: matrixValue, catalog_row_count: catalogValue, rows: new Array(matrixValue).fill({}) }));
   for (let i = 0; i < srcValue; i += 1) write(`src/probe_${i}.cpp`, "");
@@ -500,6 +643,65 @@ function selfTest(): number {
         },
       },
       expected: [],
+    },
+    {
+      name: "tool pages aligned",
+      fixture: {
+        toolBaseline: {
+          domain_total: 3,
+          by_domain: { Scene: 2, Debug: 1 },
+          tools: [
+            { name: "create_scene", domain: "Scene", side_effect: "WritesScene" },
+            { name: "get_scene", domain: "Scene", side_effect: "None" },
+            { name: "print_debug_log", domain: "Debug", side_effect: "None" },
+          ],
+          alias_mappings: [],
+        },
+        toolPages: {
+          "tools_ops_a.md":
+            "# 领域工具模块（A 组 1 域 2 工具）\n\n## Scene（2）\n\n| 工具 | 说明 | 副作用 | 旧名（别名） |\n|---|---|---|---|\n| `create_scene` | 建场景 | WritesScene | — |\n| `get_scene` | 读场景 | None | — |\n",
+          "tools_ops_b.md":
+            "# 工具实现模块 B（1 域 1 工具）\n\n## Debug（1）\n\n| 工具 | 说明 | 副作用 | 旧名（别名） |\n|---|---|---|---|\n| `print_debug_log` | 日志 | None | — |\n",
+        },
+      },
+      expected: [],
+    },
+    {
+      name: "tool page side effect drift",
+      fixture: {
+        toolBaseline: {
+          domain_total: 2,
+          by_domain: { Scene: 1 },
+          tools: [{ name: "create_scene", domain: "Scene", side_effect: "WritesScene" }],
+          alias_mappings: [],
+        },
+        toolPages: {
+          "tools_ops_a.md":
+            "# 领域工具模块（A 组 1 域 1 工具）\n\n## Scene（1）\n\n| 工具 | 说明 | 副作用 | 旧名（别名） |\n|---|---|---|---|\n| `create_scene` | 建场景 | None | — |\n",
+          "tools_ops_b.md": "# 工具实现模块 B（0 域 0 工具）\n",
+        },
+      },
+      expected: ["tool-page-drift"],
+    },
+    {
+      name: "tool page missing domain",
+      fixture: {
+        toolBaseline: {
+          domain_total: 2,
+          by_domain: { Scene: 1, Debug: 1 },
+          tools: [
+            { name: "create_scene", domain: "Scene", side_effect: "WritesScene" },
+            { name: "print_debug_log", domain: "Debug", side_effect: "None" },
+          ],
+          alias_mappings: [],
+        },
+        toolPages: {
+          "tools_ops_a.md":
+            "# 领域工具模块（A 组 1 域 1 工具）\n\n## Scene（1）\n\n| 工具 | 说明 | 副作用 | 旧名（别名） |\n|---|---|---|---|\n| `create_scene` | 建场景 | WritesScene | — |\n",
+          "tools_ops_b.md": "# 工具实现模块 B（0 域 0 工具）\n",
+        },
+      },
+      expected: ["tool-page-drift"],
     },
   ];
   for (const testCase of cases) {
