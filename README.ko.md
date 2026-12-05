@@ -7,7 +7,7 @@
 ![Godot](https://img.shields.io/badge/Godot-4.7%2B-478CBF?logo=godotengine&logoColor=white)
 ![플랫폼](https://img.shields.io/badge/platform-Windows%7CLinux%7CmacOS-lightgrey)
 [![CLI](https://img.shields.io/badge/CLI-gda-네이티브-blue)](docs/wiki/modules/cli.md)
-![도구](https://img.shields.io/badge/tools-252-brightgreen)
+![도구](https://img.shields.io/badge/tools-251-brightgreen)
 
 > **AI 에이전트가 에디터 안에서 Godot 게임을 빌드하고, 플레이테스트하고, 디버깅하게 하세요.**
 
@@ -19,7 +19,7 @@ Godot Autopilot(GDA)은 **Godot 에디터 내부**에 플러그인으로 상주�
 
 ![Demo 001](assets/demo-001.gif)
 
-**252개의 도구**가 에디터에서 게임까지 이어지는 전체 루프를 아우릅니다: 도메인 도구 246개, 메타 도구 5개, `system_status`(정확한 개수는 버전마다 늘어나므로 `gda tool list`로 확인하세요). 325개의 이전 도구 이름 별칭은 0.6.0까지 `gda tool describe`로 확인하고 `gda tool call`로 호출할 수 있습니다(실제 도구와 이름이 겹치면 실제 도구가 우선). 스킬북은 **진입 카드 1장과 references 9편**으로 CLI 호출 프로토콜을 가르칩니다. 참고: [도구 면](docs/wiki/tool_surface_baseline.md), [스킬](docs/wiki/modules/skills.md), [CLI](docs/wiki/modules/cli.md).
+**251개의 도구**가 에디터에서 게임까지 이어지는 전체 루프를 아우릅니다: 도메인 도구 247개, 메타 도구 3개, `system_status`(정확한 개수는 버전마다 달라지므로 `gda tool list`로 확인하세요). 317개의 이전 도구 이름 별칭은 0.6.0까지 `gda tool describe`로 확인하고 `gda tool call`로 호출할 수 있습니다(실제 도구와 이름이 겹치면 실제 도구가 우선). 스킬북은 **Markdown 24편(진입 카드 1장과 references/레시피 23편)**으로 CLI 호출 프로토콜을 가르칩니다. 참고: [도구 면](docs/wiki/tool_surface_baseline.md), [스킬](docs/wiki/modules/skills.md), [CLI](docs/wiki/modules/cli.md).
 
 ## 빠른 시작
 

@@ -7,7 +7,7 @@
 ![Godot](https://img.shields.io/badge/Godot-4.7%2B-478CBF?logo=godotengine&logoColor=white)
 ![プラットフォーム](https://img.shields.io/badge/platform-Windows%7CLinux%7CmacOS-lightgrey)
 [![CLI](https://img.shields.io/badge/CLI-gda-ネイティブ-blue)](docs/wiki/modules/cli.md)
-![ツール](https://img.shields.io/badge/tools-252-brightgreen)
+![ツール](https://img.shields.io/badge/tools-251-brightgreen)
 
 > **AIエージェントがGodotゲームのビルド、プレイテスト、デバッグをエディターの内部から行います。**
 
@@ -19,7 +19,7 @@ Godot Autopilot (GDA) は、プラグインとして**Godot エディターの�
 
 ![デモ 001](assets/demo-001.gif)
 
-**252 個のツール**がエディターからゲーム実行までのループ全体をカバーします：246 個のドメインツール、5 個のメタツール、`system_status`（正確な数はバージョンごとに増えます。`gda tool list` で確認してください）。325 個の旧ツール名エイリアスは 0.6.0 まで `gda tool describe` で解決し、`gda tool call` で呼び出せます（実名ツールと重複する場合は実名ツールが優先）。スキルブックは **入口カード 1 枚と references 9 篇**で、CLI の呼び出しプロトコルをエージェントに教えます。参考：[ツール面](docs/wiki/tool_surface_baseline.md)、[スキル](docs/wiki/modules/skills.md)、[CLI](docs/wiki/modules/cli.md)。
+**251 個のツール**がエディターからゲーム実行までのループ全体をカバーします：247 個のドメインツール、3 個のメタツール、`system_status`（正確な数はバージョンごとに変わります。`gda tool list` で確認してください）。317 個の旧ツール名エイリアスは 0.6.0 まで `gda tool describe` で解決し、`gda tool call` で呼び出せます（実名ツールと重複する場合は実名ツールが優先）。スキルブックは **Markdown 24 篇（入口カード 1 枚と references / レシピ 23 篇）**で、CLI の呼び出しプロトコルをエージェントに教えます。参考：[ツール面](docs/wiki/tool_surface_baseline.md)、[スキル](docs/wiki/modules/skills.md)、[CLI](docs/wiki/modules/cli.md)。
 
 ## クイックスタート
 

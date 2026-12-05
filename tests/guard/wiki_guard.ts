@@ -20,6 +20,8 @@ type Violation = {
 
 type Baseline = {
   aliasCount: number;
+  catalogTotal: number;
+  metaTotal: number;
   catalogRowCount: number;
   matrixRowCount: number;
   rowsLength: number;
@@ -28,6 +30,7 @@ type Baseline = {
 type ScanResult = {
   violations: Violation[];
   references: number;
+  releaseLinks: number;
   baseline: Baseline;
   srcCppCount: number;
 };
@@ -43,6 +46,9 @@ const EXPECTED = {
   catalogRowCount: 566,
   matrixRowCount: 562,
   srcCppCount: 111,
+  catalogTotal: 251,
+  metaTotal: 3,
+  skillFileCount: 24,
 } as const;
 const HISTORICAL_REFERENCES: Array<{ path: string; reason: string }> = [
   { path: ".handoff/evidence/T-01/callpath-finding.md", reason: "历史证据页引用" },
@@ -128,6 +134,8 @@ function collectBaseline(root: string): Baseline {
   const rows = matrix.rows;
   return {
     aliasCount: numberField(catalog, "alias_count", catalogFile),
+    catalogTotal: numberField(catalog, "catalog_total", catalogFile),
+    metaTotal: numberField(catalog, "meta_total", catalogFile),
     catalogRowCount: numberField(matrix, "catalog_row_count", matrixFile),
     matrixRowCount: numberField(matrix, "row_count", matrixFile),
     rowsLength: Array.isArray(rows) ? rows.length : -1,
@@ -179,6 +187,117 @@ function checkReferences(root: string, violations: Violation[]): number {
     }
   }
   return count;
+}
+
+const README_SPECS: ReadmeSpec[] = [
+  {
+    file: "README.md",
+    toolCount: /\*\*(\d+) tools\*\*/,
+    metaTools: /(\d+) meta tools/,
+    aliases: /(\d+) deprecated tool-name aliases/,
+    skillFiles: /(\d+) Markdown files/,
+  },
+  {
+    file: "README.zh-CN.md",
+    toolCount: /\*\*(\d+) 个工具\*\*/,
+    metaTools: /(\d+) 个元工具/,
+    aliases: /(\d+) 条旧工具名别名/,
+    skillFiles: /(\d+) 篇 Markdown/,
+  },
+  {
+    file: "README.zh-TW.md",
+    toolCount: /\*\*(\d+) 個工具\*\*/,
+    metaTools: /(\d+) 個元工具/,
+    aliases: /(\d+) 條舊工具名別名/,
+    skillFiles: /(\d+) 篇 Markdown/,
+  },
+  {
+    file: "README.ja.md",
+    toolCount: /\*\*(\d+) 個のツール\*\*/,
+    metaTools: /(\d+) 個のメタツール/,
+    aliases: /(\d+) 個の旧ツール名エイリアス/,
+    skillFiles: /Markdown (\d+) 篇/,
+  },
+  {
+    file: "README.ko.md",
+    toolCount: /\*\*(\d+)개의 도구\*\*/,
+    metaTools: /메타 도구 (\d+)개/,
+    aliases: /(\d+)개의 이전 도구 이름 별칭/,
+    skillFiles: /Markdown (\d+)편/,
+  },
+];
+
+function checkReleaseNoteLinks(root: string, violations: Violation[]): number {
+  const dir = path.join(root, "docs", "release-notes");
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return 0;
+  let count = 0;
+  for (const file of walkFiles(dir)) {
+    if (!file.endsWith(".md")) continue;
+    const relative = path.relative(root, file).split(path.sep).join("/");
+    const lines = readUtf8(file).split("\n");
+    for (let index = 0; index < lines.length; index += 1) {
+      for (const match of lines[index].matchAll(/\[[^\]\n]*\]\(([^)\s]+)\)/g)) {
+        const target = match[1];
+        if (/^(?:[a-z][a-z0-9+.-]*:|#)/i.test(target)) continue;
+        count += 1;
+        const clean = target.replace(/#.*$/, "");
+        if (clean === "") continue;
+        if (!fs.existsSync(path.resolve(path.dirname(file), clean))) {
+          violations.push({
+            file: relative,
+            line: index + 1,
+            rule: "missing-relative-link",
+            message: `相对链接目标不存在 ${target}`,
+          });
+        }
+      }
+    }
+  }
+  return count;
+}
+
+type ReadmeSpec = {
+  file: string;
+  toolCount: RegExp;
+  metaTools: RegExp;
+  aliases: RegExp;
+  skillFiles: RegExp;
+};
+
+function checkReadmeNumbers(root: string, violations: Violation[]): void {
+  const catalogFile = path.join(root, "tests", "data", "tool_catalog_baseline.json");
+  const skillsFile = path.join(root, "cli", "assets", "skills.json");
+  if (!fs.existsSync(catalogFile) || !fs.existsSync(skillsFile)) return;
+  const catalog = readJson(catalogFile);
+  const skills = readJson(skillsFile);
+  const catalogTotal = numberField(catalog, "catalog_total", catalogFile);
+  const metaTotal = numberField(catalog, "meta_total", catalogFile);
+  const aliasCount = numberField(catalog, "alias_count", catalogFile);
+  const skillFileCount = numberField(skills, "file_count", skillsFile);
+  for (const spec of README_SPECS) {
+    const file = path.join(root, spec.file);
+    if (!fs.existsSync(file)) continue;
+    const content = readUtf8(file);
+    const checks: Array<[string, RegExp, number, string]> = [
+      ["徽章工具数", /tools-(\d+)-brightgreen/, catalogTotal, "tool_catalog_baseline.json 的 catalog_total"],
+      ["正文工具数", spec.toolCount, catalogTotal, "catalog_total"],
+      ["元工具数", spec.metaTools, metaTotal, "meta_total"],
+      ["生产别名数", spec.aliases, aliasCount, "alias_count"],
+      ["技能书文件数", spec.skillFiles, skillFileCount, "skills.json 的 file_count"],
+    ];
+    for (const [label, pattern, value, source] of checks) {
+      const match = pattern.exec(content);
+      if (match === null) {
+        violations.push({ file: spec.file, line: 1, rule: "readme-drift", message: `README 缺少可核对的${label}（期望 ${value}，来源 ${source}）` });
+        continue;
+      }
+      const actual = Number(match[1]);
+      if (actual !== value) {
+        const line = content.slice(0, match.index).split("\n").length;
+        violations.push({ file: spec.file, line, rule: "readme-drift", message: `README ${label}=${actual}，期望 ${value}（来源 ${source}）` });
+      }
+    }
+  }
 }
 
 function tableRows(content: string): Array<{ label: string; value: string; line: number }> {
@@ -244,8 +363,10 @@ function checkNumbers(root: string, violations: Violation[]): { baseline: Baseli
 function scan(root: string): ScanResult {
   const violations: Violation[] = [];
   const references = checkReferences(root, violations);
+  const releaseLinks = checkReleaseNoteLinks(root, violations);
+  checkReadmeNumbers(root, violations);
   const numeric = checkNumbers(root, violations);
-  return { violations, references, ...numeric };
+  return { violations, references, releaseLinks, ...numeric };
 }
 
 function report(result: ScanResult): number {
@@ -257,12 +378,17 @@ function report(result: ScanResult): number {
     process.stderr.write(`wiki-guard FAILED with ${result.violations.length} violation(s)\n`);
     return 1;
   }
-  process.stdout.write(`wiki-guard OK (${result.references} path references, alias=${result.baseline.aliasCount}, catalog_rows=${result.baseline.catalogRowCount}, src_cpp=${result.srcCppCount})\n`);
+  process.stdout.write(`wiki-guard OK (${result.references} path references, ${result.releaseLinks} release-note links, alias=${result.baseline.aliasCount}, catalog=${result.baseline.catalogTotal}, catalog_rows=${result.baseline.catalogRowCount}, src_cpp=${result.srcCppCount})\n`);
   return 0;
 }
 type Fixture = {
   wikiPages?: Record<string, string>;
   skills?: Record<string, string>;
+  readmes?: Record<string, string>;
+  releaseNotes?: Record<string, string>;
+  catalogTotal?: number;
+  metaTotal?: number;
+  skillFileCount?: number;
   aliasCount?: number;
   wikiAliasCount?: number;
   catalogRowCount?: number;
@@ -299,7 +425,10 @@ function writeFixture(root: string, fixture: Fixture): void {
   if (!fixture.omitWiki) write("docs/wiki/tests.md", table);
   for (const [relative, content] of Object.entries(fixture.wikiPages ?? {})) write(`docs/wiki/${relative}`, content);
   for (const [relative, content] of Object.entries(fixture.skills ?? {})) write(`.agents/skills/${relative}`, content);
-  write("tests/data/tool_catalog_baseline.json", JSON.stringify({ alias_count: aliasValue }));
+  for (const [relative, content] of Object.entries(fixture.readmes ?? {})) write(relative, content);
+  for (const [relative, content] of Object.entries(fixture.releaseNotes ?? {})) write(`docs/release-notes/${relative}`, content);
+  write("tests/data/tool_catalog_baseline.json", JSON.stringify({ alias_count: aliasValue, catalog_total: fixture.catalogTotal ?? EXPECTED.catalogTotal, meta_total: fixture.metaTotal ?? EXPECTED.metaTotal }));
+  write("cli/assets/skills.json", JSON.stringify({ file_count: fixture.skillFileCount ?? EXPECTED.skillFileCount }));
   write("tests/data/capability_matrix.json", JSON.stringify({ row_count: matrixValue, catalog_row_count: catalogValue, rows: new Array(matrixValue).fill({}) }));
   for (let i = 0; i < srcValue; i += 1) write(`src/probe_${i}.cpp`, "");
 }
@@ -342,6 +471,34 @@ function selfTest(): number {
     {
       name: "glob and placeholder ignored",
       fixture: { wikiPages: { "globs.md": `${String.fromCharCode(96)}src/*/missing.cpp${String.fromCharCode(96)} ${String.fromCharCode(96)}tests/<name>_test.cpp${String.fromCharCode(96)}` } },
+      expected: [],
+    },
+    {
+      name: "release note missing relative link",
+      fixture: { releaseNotes: { "broken.md": "[x](../../missing/absent.cpp)" } },
+      expected: ["missing-relative-link"],
+    },
+    {
+      name: "release note valid relative link",
+      fixture: { releaseNotes: { "ok.md": "[tests](../wiki/tests.md)" } },
+      expected: [],
+    },
+    {
+      name: "readme numbers drift",
+      fixture: {
+        readmes: {
+          "README.md": "![Tools](https://img.shields.io/badge/tools-999-brightgreen)\n\n**999 tools** with 9 meta tools, 999 deprecated tool-name aliases and 9 Markdown files.",
+        },
+      },
+      expected: ["readme-drift"],
+    },
+    {
+      name: "readme numbers aligned",
+      fixture: {
+        readmes: {
+          "README.md": `![Tools](https://img.shields.io/badge/tools-${EXPECTED.catalogTotal}-brightgreen)\n\n**${EXPECTED.catalogTotal} tools** with ${EXPECTED.metaTotal} meta tools, ${EXPECTED.aliasCount} deprecated tool-name aliases and ${EXPECTED.skillFileCount} Markdown files.`,
+        },
+      },
       expected: [],
     },
   ];
