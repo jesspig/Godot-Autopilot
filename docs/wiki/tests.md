@@ -19,7 +19,7 @@ resource: tests/
 
 测试由根 `CMakeLists.txt` 的 `GDA_ENABLE_TESTS` 引入（`CMakeLists.txt:100`）。该开关固化在 `CMakePresets.json` 的 `base-debug`/`base-release` 基座（cacheVariables 默认 `ON`），经 `inherits` 下发给全部 4 个可执行 configure 预设（`debug`/`debug-portable`/`release`/`release-portable`）：重建 `build/` 后重新配置（`bun run gda-dev-tools build` 或 `cmake --preset debug`）自动恢复测试目标，无需手动传参；裸 `cmake`（不带 preset）配置仍默认 OFF。
 
-**三层 + gcp_contract + 守卫与脚本项**（全部零引擎、零 Godot 进程；当前源码静态核算 **1356 = 823 + 378 + 94 + 18 + 43**，复算命令见「数值核算总表」；该数为 Linux 注册点，Windows 实测 `ctest -N` 为 1351，差额来自 4 条平台条件 gtest 用例与 1 条 `engine_smoke` 脚本项不在该配置注册）：
+**三层 + gcp_contract + 守卫与脚本项**（全部零引擎、零 Godot 进程；当前源码静态核算 **1356 = 823 + 378 + 94 + 18 + 43**，复算命令见「数值核算总表」；该数为静态注册点，Linux `ctest -N` 为 1356、Windows 实测 1351，差额来自平台条件编译的 gtest 用例，以及 `engine_smoke` / `engine_smoke_manual` 的 if/else 互斥（`GDA_GODOT_BIN` 未设时只注册后者）；具体构成以运行期 `ctest -N` 为准）：
 
 | 层 | ctest 载体 | 数量 | 标签 | 判定方式 | 验证对象 |
 |---|---|---|---|---|---|
@@ -311,7 +311,17 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 - `zip_layout_guard`（`zip_layout_guard.ts`）：**ZIP 布局守卫**——用大于 64 KiB 的随机载荷调用 `writeZip`，断言 `validateZipLayout` 接受合法 EOCD/中央目录偏移且 `readZip` 读回原文；再篡改 EOCD 中央目录偏移，断言校验器拒绝。防 `writeZip` 写坏偏移导致标准解压器（Windows `Expand-Archive` / bsdtar）拒绝发布包。
 - `skills_guard`（`guard/skills_guard.ts`；Bun 缺失即 configure 失败，无 SKIP 降级）：扫描 `skills/` 全部文本，失败逐条输出 `文件:行号: [规则] 说明`。规则包括旧版本钉、`bunx`、`9527`、`gda serve`、`gda api`、`Allow write`、REST、配置面板与 allow-list；提取 `gda` 命令与参数并对照 `cli/src/command-spec.ts`、`cli/src/args.ts`；校验 `gda status --json` 示例字段来自 `cli/src/commands/status.ts`；校验 frontmatter 与文件数量一致。
 - `skills_guard_self_test`（同一脚本 `--self-test`）：注入未知册、旧关键词、未知命令、未知 status 字段、多文件与缺册反例，验证护栏本身能报错；与 `skills_guard` 一起注册。
-- 守卫自测项：`migration_guard_self_test` / `comment_guard_self_test` / `no_python_guard_self_test` / `main_thread_guard_self_test` / `tool_domain_guard_self_test` / `skills_guard_self_test`——以注入违规样本的方式验证源码/技能守卫自身能报出违规（守卫的守卫）；`migration_guard_self_test` 带 `RESOURCE_LOCK` 防与其他守卫并发。
+- `layering_guard`（`layering_guard.ts`）：层间依赖方向——`core` 不得依赖 `tools`（规则 `core-not-tools`）、`base` 不得依赖域实现（规则 `base-not-domains`），逐行输出 `规则:文件:行号:片段`。
+- `no_mcp_guard`（`no_mcp_guard.ts`，`--strict`）：已删除的 MCP 传输/服务文件零残留，扫描树缺目录即报错而非跳过。
+- `no_mcp_json_guard`（`no_mcp_json_guard.ts`，`--strict`）：禁止旧协议 `JsonValue` 类型与 `JsonValue.hpp` 头文件引用回退（规则 `mcp-json-value-type` / `mcp-json-value-include`）。
+- `tool_domain_guard`（`tool_domain_guard.ts`）：`src/tools/<X>_tools.hpp` 必须有同前缀 `<X>_ops.cpp` / `<X>_*_ops.cpp`，且规格引用的每个 `<ns>::handle_*` 都有定义（无悬空引用）。
+- `tool_metadata_guard`（`tool_metadata_guard.ts`）：`ToolSpec` 禁止位置初始化、`flags` 不得显式声明派生位 `kMutating`/`kUndoable`、版本字面量用 `tool_lifecycle` 常量、基线中 `side_effect=None` 的行不得带派生位。
+- `install_script_guard`（`install_script_guard.ts`）：两个安装脚本保留 `--version` / `--dry-run` 并委托 `gda install plugin|skills`。
+- `cross_language_contract_guard`（`cross_language_contract_guard.ts`）：C++ `kErrorCodeTable`、CLI `GCP_EXIT_CODES`、契约 fixture 错误码与协议版本四方一致。
+- `contract_fixture_guard`（`contract_fixture_guard.ts`，`gcp_contract` 标签）：契约 fixture 文件存在、可解析、被 C++ 与 CLI 双侧消费，信封版本与 `protocol.json` 一致。
+- `test_inventory_guard`（`test_inventory_guard.ts`）：ctest 注册点不低于运行期基线、各分层计数不低于基线、分层之和等于 ctest 总数（守恒断言）。
+- `wiki_guard`（`wiki_guard.ts`）：知识库路径引用可解析、`tests.md` 数值核算总表与基线一致、发布说明相对链接可达、工具页与 `tool_catalog_baseline.json` 口径一致；`--self-test` 注入违规样本验证守卫自身能报错。
+- 守卫自测项（18 个）：`<主题>_guard_self_test`，与对应守卫成对注册，以注入违规样本验证守卫自身能报出违规（守卫的守卫）；`migration_guard_self_test` 带 `RESOURCE_LOCK` 防与其他守卫并发。
 - `cli_contract`（`cli/tests/contract.test.ts`）：CLI 契约 mock conformance，详见「回归属性清单」的 CLI wire 形状行；仓库内不写盘（图片落临时目录）。
 - `cli_unit`（`tests/CMakeLists.txt` 直接执行 `bun test cli/tests`，cwd 为仓库根，TIMEOUT 900）：`cmake -E env` 注入 `GDA_TEST_TMPDIR` 与 `TMP`/`TEMP`/`TMPDIR`；Bun 在 configure 期即校验为必需（`tests/CMakeLists.txt:19-24` 的 `FATAL_ERROR`），无 SKIP 降级。TS 用例文件数与 `test()`/`it()` 静态声明数见「数值核算总表」；通过/跳过项以实测输出为准。
 - 上述守卫与脚本项与两层 gtest 目标合为默认门：`ctest --preset debug`（或 `bun run gda-dev-tools test`）**无过滤全跑**——引擎轨删除后不再需要 `-E "^gda_runner_|^pool_"` 之类的排除模式。

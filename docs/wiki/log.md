@@ -12,6 +12,8 @@
 
 - **撤销 README 数值守卫并前置文档守卫**：`wiki_guard` 删除 `readme-drift` 规则（`README_SPECS`、`checkReadmeNumbers` 与 2 条自测用例），原因是五语 README 已重写为不承载随版本漂移的计数，强制数值存在会让每次文案重写变成假红灯；[conventions.md](conventions.md) 补「数值单一来源」约定，[tests.md](tests.md) 标注 1356 为 Linux 注册点（Windows 实测 1351）。CI 新增 `docs-guards` 早期作业（wiki / source-manifest / install-docs 守卫，不需要编译），`build` 矩阵 `needs` 它，文档类违规不再等 10~20 分钟构建后暴露。验证：自测 17/17、实扫 `331 path references, 35 release-note links, alias=317, catalog=251`、`ctest --preset debug -L guard` 36/36。详见 [changelog/2026-12-05-log.md](changelog/2026-12-05-log.md)。
 
+- **发布前遗留问题收口**：[release.yml](../../.github/workflows/release.yml) 的 `test` 作业把文档守卫（`wiki_guard` 含自测、`source_manifest_guard`、`install_docs_guard`）提到 Configure/Build 之前；[conventions.md](conventions.md) 守卫表按实测重写为 18 个常规守卫 + 18 个自测项（补齐 layering / no_mcp / no_mcp_json / tool_metadata / install_script / cross_language_contract / test_inventory / wiki 等），[tests.md](tests.md) 守卫清单同步补全并标注 1356 为静态注册点，[build.md](build.md) 的 CI/Release 作业描述按实际流水线重写（Linux 1356 / Windows 1351，差额含 `engine_smoke` 与 `engine_smoke_manual` 的 if/else 互斥）；`cli/tests/contract-interrupted.test.ts` 的固定临时目录改为 `afterAll` 清理，`.gitignore` 增加兜底。验证：自测 17/17、实扫 OK、`ctest --preset debug -L guard` 36/36。详见 [changelog/2026-12-05-log.md](changelog/2026-12-05-log.md)。
+
 ## 2026-11-30
 
 - **0.3.7-dev 开发周期启动**：根 `VERSION` / `CLI_VERSION` 由 `0.3.6` 升为 `0.3.7-dev`，`cli/assets/skills.json` 由官方脚本重建（仅 `version` 与 `content_digest` 变化）；`build.md` / `modules/cli.md` / `modules/tools_ops_a.md` / `tool_surface_report.md` 的“当前版本”表述同步为开发版并更新 `timestamp`。`cmake --preset debug` 重新 configure 成功，`GDA_VERSION` 为 `0.3.7-dev`，守卫 ctest 12/12 通过。未打 tag / 推送 / 发布。详见 [changelog/2026-11-30-log.md](changelog/2026-11-30-log.md)。
