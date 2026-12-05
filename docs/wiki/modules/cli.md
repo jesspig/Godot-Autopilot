@@ -9,7 +9,7 @@ tags:
   - TypeScript
   - CLI-only
   - IPC
-timestamp: "2026-12-05T14:39:16+08:00"
+timestamp: "2026-12-05T15:25:00+08:00"
 resource:
   - cli/
   - package.json
@@ -18,7 +18,7 @@ resource:
 
 # CLI 载体（`cli/`，命令 `gda`）
 
-> 审计日期：2026-12-03（GCP 原生 IPC 鉴权帧与 9 个现役方法、四级寻址链与退役 `--port`、CLI 自有 `cli-instances.json`、插件 per-instance 登记；命令与测试数值以命令参考表与 [tests.md](../tests.md) 为准）
+> 审计日期：2026-12-05（GCP 原生 IPC 鉴权帧与 9 个现役方法、四级寻址链与退役 `--port`、CLI 自有 `cli-instances.json`、插件 per-instance 登记；命令与测试数值以命令参考表与 [tests.md](../tests.md) 为准；退出码与 flag 迁移以 `gda commands --json` 运行时输出为准，退出码共六态）
 
 ## 定位与分发
 
@@ -184,7 +184,7 @@ resource:
 选项支持 `--opt=value` 与 `--opt value` 两种形式；`--` 之后全为位置参数。`--id`/`--project` 互斥；`--port` 已退役，传入报用法错误。
 ### 退出码（[`src/errors.ts`](../../../cli/src/errors.ts)）
 
-与 `gda --help`、`cli/src/errors.ts` 的 `ExitCode` 及 manifest 的 `exit_codes` 一致，共七态；`可重试` 列只给出通用策略，业务载荷的 `retryable` 字段优先。
+与 `gda --help`、`cli/src/errors.ts` 的 `ExitCode` 及 `gda commands --json` 的 `exit_codes` 一致，共六态；`可重试` 列只给出通用策略，业务载荷的 `retryable` 字段优先。
 
 | 码 | 名称 | 语义（与 help 文案一致） | 可重试性 |
 |---|---|---|---|

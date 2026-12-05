@@ -7,7 +7,7 @@
 ![Godot](https://img.shields.io/badge/Godot-4.7%2B-478CBF?logo=godotengine&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-Windows%7CLinux%7CmacOS-lightgrey)
 [![CLI](https://img.shields.io/badge/CLI-gda-native-blue)](docs/wiki/modules/cli.md)
-![Tools](https://img.shields.io/badge/tools-253-brightgreen)
+![Tools](https://img.shields.io/badge/tools-251-brightgreen)
 
 > **Let an AI agent build, playtest, and debug your Godot game — from inside the editor.**
 
@@ -17,7 +17,7 @@ Godot Autopilot (GDA) is a plugin that lives **inside the Godot editor** and exp
 
 ![Demo 001](assets/demo-001.gif)
 
-**253 tools** cover the editor-to-game loop: 247 domain tools, 5 meta tools, and `system_status` (the exact count grows with each version; ask the agent to check with `gda tool list`). 317 deprecated tool-name aliases stay resolvable with `gda tool describe` and callable with `gda tool call` until 0.6.0 (names still exposed as real tools win). Skill books (**24 Markdown files: 1 entry card + 23 references/recipes**) teach the CLI calling protocol. References: [tool surface](docs/wiki/tool_surface_baseline.md), [skills](docs/wiki/modules/skills.md), [CLI](docs/wiki/modules/cli.md).
+**251 tools** cover the editor-to-game loop: 247 domain tools, 3 meta tools, and `system_status` (the exact count changes between versions; ask the agent to check with `gda tool list`). 317 deprecated tool-name aliases stay resolvable with `gda tool describe` and callable with `gda tool call` until 0.6.0 (names still exposed as real tools win). Skill books (**24 Markdown files: 1 entry card + 23 references/recipes**) teach the CLI calling protocol. References: [tool surface](docs/wiki/tool_surface_baseline.md), [skills](docs/wiki/modules/skills.md), [CLI](docs/wiki/modules/cli.md).
 
 ## Quick start
 
@@ -40,7 +40,7 @@ Requires **Godot 4.7+** and a graphical editor session.
 
    The script installs the `gda` CLI, detects `project.godot`, installs the plugin, and optionally installs skill books.
 2. **Open your project** — in a graphical editor session the plugin registers the project with the CLI automatically and starts a local IPC endpoint (loopback TCP or a Unix socket) with a token. The registration may also carry a legacy port field, but no HTTP service listens on it. Headless/cmdline editor sessions do not make the project available.
-3. **Connect through the CLI** — run `gda ping` and `gda status --format json`; the JSON connection record confirms the live project and its local `ipc_kind` / `ipc_endpoint`. No client configuration or port number is needed: every operation is a `gda` command that prints a JSON envelope. Claude Code, Codex, Cursor, OpenCode, and Copilot can all drive the CLI.
+3. **Connect through the CLI** — run `gda ping` and `gda status --format json`; the JSON record confirms the live project and its `ipc_kind`; the full endpoint lives in the per-instance registration file under `<gda_home>/projects/<project>/instances/*.json` (`endpoints.ipc`). No client configuration or port number is needed: every operation is a `gda` command that prints a JSON envelope. Claude Code, Codex, Cursor, OpenCode, and Copilot can all drive the CLI.
 4. **Ask for something** — e.g. “create a player character that can run and jump, then playtest it and fix what looks wrong.”
 
 ## Safety notes

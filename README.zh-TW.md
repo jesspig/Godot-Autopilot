@@ -7,7 +7,7 @@
 ![Godot 版本](https://img.shields.io/badge/Godot-4.7%2B-478CBF?logo=godotengine&logoColor=white)
 ![支援平台](https://img.shields.io/badge/platform-Windows%7CLinux%7CmacOS-lightgrey)
 [![CLI](https://img.shields.io/badge/CLI-gda-原生-blue)](docs/wiki/modules/cli.md)
-![工具數](https://img.shields.io/badge/tools-252-brightgreen)
+![工具數](https://img.shields.io/badge/tools-251-brightgreen)
 
 > **讓 AI 代理在編輯器內部建置、試玩與除錯你的 Godot 遊戲。**
 
@@ -19,7 +19,7 @@ Godot Autopilot（GDA）是以插件形式**常駐於 Godot 編輯器內部**，
 
 ![Demo 001](assets/demo-001.gif)
 
-**252 個工具**涵蓋從編輯器到遊戲的完整閉環：246 個領域工具 + 5 個元工具 + `system_status`（實際數量隨版本成長，以 `gda tool list` 查詢為準）。325 條舊工具名別名在 0.6.0 前可用 `gda tool describe` 解析、用 `gda tool call` 呼叫（與實名工具重名者以實名工具優先）。外掛內建 **1 張入口技能卡與 9 篇 references**，教代理依 CLI 呼叫協定執行。參考：[工具面](docs/wiki/tool_surface_baseline.md)、[技能](docs/wiki/modules/skills.md)、[CLI](docs/wiki/modules/cli.md)。
+**251 個工具**涵蓋從編輯器到遊戲的完整閉環：247 個領域工具 + 3 個元工具 + `system_status`（實際數量隨版本變化，以 `gda tool list` 查詢為準）。317 條舊工具名別名在 0.6.0 前可用 `gda tool describe` 解析、用 `gda tool call` 呼叫（與實名工具重名者以實名工具優先）。外掛內建 **24 篇 Markdown（1 張入口技能卡與 23 篇 references/配方）**，教代理依 CLI 呼叫協定執行。參考：[工具面](docs/wiki/tool_surface_baseline.md)、[技能](docs/wiki/modules/skills.md)、[CLI](docs/wiki/modules/cli.md)。
 
 ## 快速開始
 
