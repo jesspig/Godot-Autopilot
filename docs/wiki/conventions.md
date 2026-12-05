@@ -69,22 +69,28 @@ resource: src/
 
 ## 守卫（guards）
 
-守卫是「不靠人自觉」的静态门禁，全部在 ctest 阶段判定（**编译通过不等于守住**）。当前常规项 12 个，另有 `*_guard_self_test` 自测项（以注入违规样本验证守卫自身能报错）；完整清单与判定细节见 [tests.md](tests.md)「守卫与脚本项」：
+守卫是「不靠人自觉」的静态门禁，全部在 ctest 阶段判定（**编译通过不等于守住**）。`-L guard` 标签下当前 **36 项 = 18 个常规守卫 + 18 个自测项**（`*_guard_self_test` 以注入违规样本验证守卫自身能报错）；另有 `cli_contract` / `cli_unit`（`cli` 标签）与 `contract_fixture_guard` 及其自测（`gcp_contract` 标签）。完整判定细节见 [tests.md](tests.md)「守卫与脚本项」：
 
-| 守卫/脚本项 | 载体 | 守住什么 |
+| 守卫 | 载体 | 守住什么 |
 |---|---|---|
 | `migration_guard` | `tests/guard/migration_guard.cmake` | 旧宏 / 旧 schema 文件零残留 |
-| `comment_guard` | `tests/guard/comment_guard.ts` | `src/` 与 `tests/` 下源码无注释 |
+| `comment_guard` | `tests/guard/comment_guard.ts` | `src/` 与 `tests/` 下 C++ 源码无注释 |
 | `no_python_guard` | `tests/guard/no_python_guard.ts` | 全仓无 Python 回退（脚本、CI、配置） |
 | `main_thread_guard` | `tests/guard/main_thread_guard.ts` | 外线程文件不直接调用 Godot API |
+| `layering_guard` | `tests/guard/layering_guard.ts` | 层间依赖方向：`core` 不依赖 `tools`、`base` 不依赖域实现 |
 | `version_sync_guard` | `tests/guard/version_sync_guard.ts` | 版本号单一来源（根 `VERSION`）在各载体间一致 |
 | `source_manifest_guard` | `tests/guard/source_manifest_guard.ts` | 测试源清单引用的 `src/` 源 ⊆ 插件源并集 |
-| `tool_domain_guard` | `tests/guard/tool_domain_guard.ts` | 各域 `handle_*` 回调定义在对应 `<域>_ops.cpp` / `<域>_*_ops.cpp` |
+| `no_mcp_guard` | `tests/guard/no_mcp_guard.ts` | 已删除的 MCP 传输/服务文件零残留 |
+| `no_mcp_json_guard` | `tests/guard/no_mcp_json_guard.ts` | 已删除的旧协议 `JsonValue` 类型与 `JsonValue.hpp` 头文件引用零残留 |
+| `tool_domain_guard` | `tests/guard/tool_domain_guard.ts` | 各域 `handle_*` 回调定义在对应 `<域>_ops.cpp` / `<域>_*_ops.cpp`，且无悬空引用 |
+| `tool_metadata_guard` | `tests/guard/tool_metadata_guard.ts` | `ToolSpec` 禁止位置初始化、`flags` 不显式声明派生位、版本用 `tool_lifecycle` 常量、基线 `side_effect` 与派生位一致 |
 | `install_docs_guard` | `tests/guard/install_docs_guard.ts` | 安装文档与两个安装脚本的关键要素齐全 |
+| `install_script_guard` | `tests/guard/install_script_guard.ts` | 两个安装脚本保留 `--version` / `--dry-run` 并委托 `gda install` |
 | `zip_layout_guard` | `tests/guard/zip_layout_guard.ts` | `writeZip` 产物的 EOCD/中央目录布局可校验 |
 | `skills_guard` | `tests/guard/skills_guard.ts` | 技能书内容与 CLI 命令面一致 |
-| `cli_contract` | `cli/tests/contract.test.ts` | CLI 载体与插件原生 IPC 的调用契约一致 |
-| `cli_unit` | `tests/CMakeLists.txt`（直接执行 `bun test cli/tests`） | CLI 单测 |
+| `cross_language_contract_guard` | `tests/guard/cross_language_contract_guard.ts` | C++ 错误码表 / CLI 退出码 / fixture 错误码 / 协议版本跨语言一致 |
+| `test_inventory_guard` | `tests/guard/test_inventory_guard.ts` | ctest 注册点不下降、分层计数之和等于总数 |
+| `wiki_guard` | `tests/guard/wiki_guard.ts` | 知识库路径引用、数值核算总表、发布说明相对链接与工具页口径 |
 
 **新增守卫的命名与登记约定**：
 
