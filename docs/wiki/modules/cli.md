@@ -9,7 +9,7 @@ tags:
   - TypeScript
   - CLI-only
   - IPC
-timestamp: "2026-12-05T15:25:00+08:00"
+timestamp: "2026-12-05T16:22:00+08:00"
 resource:
   - cli/
   - package.json
@@ -50,11 +50,11 @@ resource:
 
 ## 命令参考
 
-命令面唯一事实源是 `gda --help` 与 `gda commands --json`（均由 `cli/src/command-spec.ts` 在运行时生成，无提交型 manifest 文件）。`gda --help` 列 **38 个顶层入口**（含别名与 CLI 原生命令），注册表共 **20 组 / 112 条**（`GROUP_RUNNERS` + `COMMAND_SPECS` 的可达集合）。下表先逐条列出 help 顶层入口，再按 manifest 的 20 组列出全部 112 条；组内省略的别名一律以 `gda --help` 与 manifest 为准。
+命令面唯一事实源是 `gda --help` 与 `gda commands --json`（均由 `cli/src/command-spec.ts` 在运行时生成，无提交型 manifest 文件）。`gda --help` 的 Commands 段列 **21 个顶层入口**（20 个 legacy 别名 + CLI 原生 `batch`），Domains 段列 **20 个命令组**；注册表共 **20 组 / 112 条**（`GROUP_RUNNERS` + `COMMAND_SPECS` 的可达集合）。下表先按常用入口列出 38 条（顶层入口与子命令组合），再按 20 组列出全部 112 条；组内省略的别名一律以 `gda --help` 与 manifest 为准。
 
-### help 顶层入口（40 条，逐条对齐 `gda --help`）
+### 常用入口（38 条，逐条对齐 `gda --help` 与 `gda commands --json`）
 
-| 顶层入口 | 注册路径 / 来源 | 用途 |
+| 入口 | 注册路径 / 来源 | 用途 |
 |---|---|---|
 | `ping` | `editor.ping` | Check native control-plane connectivity |
 | `status` | `editor.status` | Show instance status and project info |

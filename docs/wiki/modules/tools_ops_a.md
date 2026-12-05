@@ -7,13 +7,13 @@ tags:
   - 领域工具
   - A组
   - action
-timestamp: "2026-12-03T12:00:00+08:00"
+timestamp: "2026-12-05T16:22:00+08:00"
 resource: src/tools/domains/
 ---
 
 # 领域工具模块（src/tools/domains/，A 组 15 域 133 工具）
 
-> 审计日期：2026-12-03（当前 catalog 251 = 247 域工具 + 3 元工具 + `system_status`，36 个域文件、29 个 category；生产别名 317、schema 234 非空 / 17 空、能力矩阵 562 域行 / 566 catalog 行，mapped 315 / kept 251 / missing 0。全局数值以 [测试体系](../tests.md)「数值核算总表」为准；本页覆盖其中 15 个域的 canonical 工具与 action 表。）
+> 审计日期：2026-12-05（按当前源码与 `tests/data/tool_catalog_baseline.json` 复算）。本页覆盖 15 个域、133 个 canonical 工具的 action 表与别名归属；catalog 总数、生产别名、schema 与能力矩阵等全局数值以 [测试体系](../tests.md)「数值核算总表」为唯一口径，副作用列按源码 `side_effect` 声明复算。
 
 ## 口径与别名窗口
 
@@ -132,12 +132,12 @@ resource: src/tools/domains/
 | `resource_load` | load / reload / threaded_start / threaded_status / threaded_get | 资源加载、强制重载与线程化加载三件套 | None | `load_resource`、`reload_resource`、`load_script`、`load_resource_threaded`、`get_resource_load_threaded_status`、`get_resource_load_threaded` |
 | `resource_query` | type / exists / types / extensions / dir / uid / deps / references / property / curve_baked | 只读资源查询：类型、存在性、目录、UID、依赖/反查、属性、曲线烘焙点 | None | `get_resource_type`、`has_resource`、`get_resource_types`、`get_resource_extensions`、`get_resource_dir_files`、`get_resource_uid`、`get_resource_dependencies`、`has_resource_dependency`、`get_resource_references`、`get_curve_baked_points` |
 | `resource_create` | create / duplicate / curve / curve_points / primitive / array | 创建内存资源、复制、曲线/控制点、PrimitiveMesh、ArrayMesh | None | `create_resource`、`duplicate_resource`、`create_curve_resource`、`set_curve_points`、`create_primitive_mesh`、`create_array_mesh` |
-| `resource_mesh` | surface_material | 给网格表面指派材质 | None | `set_mesh_surface_material` |
-| `resource_property` | get / set | 读写内存资源属性（写后 readback） | None | `get_resource_property`、`set_resource_property` |
+| `resource_mesh` | surface_material | 给网格表面指派材质 | WritesFile | `set_mesh_surface_material` |
+| `resource_property` | get / set | 读写内存资源属性（写后 readback） | WritesFile | `get_resource_property`、`set_resource_property` |
 | `resource_file` | copy / rename / move / remove / create_dir | 资源文件复制、改名、移动、删除、建目录；rename/move 事务化改写引用，sidecar 逆序回滚、重导入/重载并把引用绑回受影响场景属性 | WritesFile | `copy_resource_file`、`rename_resource_file`、`move_resource_file`、`remove_resource_file`、`create_directory` |
 | `resource_save` | save | 保存资源到磁盘（支持 copy-on-write 与落盘校验）；按 object_id 保存时保留 `memory://` 别名 | WritesFile | `save_resource` |
 | `resource_uid_set` | set_uid | 写入资源 UID：显式非正数拒绝、已占用需 `overwrite=true`，写入后复核注册状态 | WritesFile | `set_resource_uid` |
-| `resource_import` | reimport / import_options | 排队重导入、写 `.import` 白名单选项；reimport 参数畸形（缺 files/path、空数组或非字符串）直接报错不假成功 | WritesFile | `reimport_resource_files`、`set_resource_import_options` |
+| `resource_import` | reimport / import_status / import_options | 排队重导入、查询导入终态、写 `.import` 白名单选项；reimport 参数畸形（缺 files/path、空数组或非字符串）直接报错不假成功 | WritesFile | `reimport_resource_files`、`set_resource_import_options` |
 | `assign_mesh_to_instance` | — | 把网格挂到 MeshInstance2D/3D 节点 | WritesScene | — |
 
 ## Scripts（10）

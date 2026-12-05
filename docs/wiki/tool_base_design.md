@@ -7,7 +7,7 @@ tags:
   - 工具架构
   - ToolSpec
   - 数据化
-timestamp: "2026-12-03T12:00:00+08:00"
+timestamp: "2026-12-05T16:22:00+08:00"
 resource: src/tools/
 ---
 
@@ -15,7 +15,7 @@ resource: src/tools/
 
 # ToolSpec 工具数据层与执行管线（设计定稿 + 全量迁移）
 
-> **当前 API 面（2026-12-03 静态复算：注册共 36 域 247 工具 + 3 元 + `system_status`，catalog 共 251；`SideEffect` 10 值；高风险工具要求 `confirm=true`，`main_thread_timeout` 的 `retryable` 为 false）**
+> **当前 API 面（2026-12-05 复核：注册共 36 域 247 工具 + 3 元 + `system_status`，catalog 共 251；`SideEffect` 10 值；高风险工具要求 `confirm=true`，`main_thread_timeout` 的 `retryable` 为 false）**
 > 管线分层：`tool_spec.hpp`（`ToolSpec`/`ParamSpec`/`tool_flags`/`SpecTool`/`make_spec_tool`）→ `dispatch.hpp/cpp`（主线程路由与预算）→ `tool_args.hpp/cpp`（`Args`/`ToolArgError`）→ `tool_pipeline.hpp/cpp`（`pipeline::run_post`）；注册见 `register_all.hpp/cpp`（`build_registry`/`refresh_derived`/`refresh_dynamic_tools`/`get_active_registry`）；动态工具见 `dynamic_spec_store.hpp` + `autopilot_tools.{hpp,cpp}`；对外调用经 GCP 原生 IPC 的 `catalog.*` / `call.start` / `call.get`，trace 见 `monitor.hpp/cpp`。下文分节展开。
 
 ## 目录布局
@@ -113,9 +113,9 @@ class SpecTool : public ToolBase, public ISideEffect {
 ## traits 收编终态（kCaptureImage/kSceneTarget/kUndoable）
 
 - **`kCaptureImage`（7 工具，图片附件单一来源；2026-11-23 按基线 `tools` 数组重算）**：`register_all.cpp` 的调用回调按 flag 判定——registry 已知工具含该 flag 时经 `util::try_attach_image_data` 附加截图 image content；另有 `is_image_capture_tool` 白名单兜底（`src/util/tool_image_content.hpp`）。
-- **`kSceneTarget`（42 工具，成功响应幂等补全）**：见上节 `run_post` 第 3 步；仅补缺失的 `scene_path`/`scene_unsaved`，不做脏标记。
-- **`kUndoable`（24 工具，纯标记）**：各 handler 自管 undo，`run_post` 无动作。
-- 计数口径（2026-11-23 重算）：以 `src/tools/domains/*/*_tools.hpp` 中每个 `make_spec_tool(ToolSpec{ ... })` **块**为单位，统计该块 flags 表达式是否出现该 flag——即「多少工具声明了该 flag」，非 grep 文本出现次数。247 个域工具块统计得：`kSceneTarget` 27 / `kUndoable` 17 / `kMutating` 79 / `kNone` 159 / `kCaptureImage` 7 / `kObserve` 4 / `kLongBlocking` 3（`kMutating`+1、`kNone`−1 来自 `run_gdscript_tests` 改为 `kMutating`）（`kMeta`/`kDynamic`/`kHealthProbe` 只出现在元工具与动态工具上，不在域工具块内）。运行时以 `get_tool_detail` 回显为准。
+- **`kSceneTarget`（27 工具，成功响应幂等补全；2026-12-05 按基线 `tools` 数组复算）**：见上节 `run_post` 第 3 步；仅补缺失的 `scene_path`/`scene_unsaved`，不做脏标记。
+- **`kUndoable`（29 工具，纯标记；`WritesScene` 派生）**：各 handler 自管 undo，`run_post` 无动作。
+- 计数口径（2026-12-05 复算，取自 `tests/data/tool_catalog_baseline.json` 的有效 `flags`）：0.3.7 起 `ToolSpec::Builder` 依 `side_effect` 派生 `kMutating`（`side_effect != None`）与 `kUndoable`（`WritesScene`），并拒绝显式传入派生位；显式 `.flags(...)` 只允许 `kMeta` / `kDynamic` / `kObserve` / `kCaptureImage` / `kSceneTarget` / `kHealthProbe` / `kLongBlocking`（`src/tools/base/tool_spec.hpp` 的 `Builder::flags` / `build`）。247 个域工具的有效计数为 `kMutating` 105 / `kUndoable` 29 / `kSceneTarget` 27 / `kCaptureImage` 7 / `kObserve` 4 / `kLongBlocking` 3，其余以 `kNone` 基线记录（显式 `tool_flags::kNone` 与派生位可并存，审计按位输出）。运行时以 `get_tool_detail` 回显为准。
 
 - **线程契约**：handler 经 `dispatch::call_handler` →（非主线程时）`run_on_main_thread_with_budget`（09-29 起，含等待预算与超时取消，见上节）路由到 Godot 主线程；transport 线程只做 IPC 帧收发与响应关联、不触碰 Godot API。类内部不得另起线程触碰 Godot API。
 - 错误直接返回 `{"error": msg}` JSON 对象（构造用 `util::error_json`/`util::ok_result` 助手）。
