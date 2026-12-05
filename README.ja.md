@@ -7,7 +7,6 @@
 ![Godot](https://img.shields.io/badge/Godot-4.7%2B-478CBF?logo=godotengine&logoColor=white)
 ![プラットフォーム](https://img.shields.io/badge/platform-Windows%7CLinux%7CmacOS-lightgrey)
 [![CLI](https://img.shields.io/badge/CLI-gda-ネイティブ-blue)](docs/wiki/modules/cli.md)
-![ツール](https://img.shields.io/badge/tools-252-brightgreen)
 
 > **AIエージェントがGodotゲームのビルド、プレイテスト、デバッグをエディターの内部から行います。**
 
@@ -15,11 +14,17 @@
 
 > 本翻訳は英語版 [README.md](README.md) を正とします。
 
-Godot Autopilot (GDA) は、プラグインとして**Godot エディターの内部**に常駐し、単一のローカル `gda` CLI を通じて実行中のプロジェクトを公開します。設定が必要なプロトコルやエンドポイントはありません。AI コーディングアシスタント（Claude Code、Cursor、Codex、OpenCode など）は CLI コマンドでユーザーと同じようにプロジェクトを操作します。シーンの構築、プロパティの調整、ゲームの実行、ボタンの押下、スクリーンショットの撮影、ログの読み取りを行い、その結果を見ながら反復改善します。ブリッジプロセスも、エラーをチャット欄にコピー＆ペーストする手間も不要です。グラフィカルなエディターセッションでは、プロジェクトを開くとインスタンスが自動登録され、閉じると登録が解除されます。
+Godot Autopilot (GDA) は、Godot エディター内で動作する **GDExtension プラグイン**で、単一のローカル `gda` CLI を通じて実行中のプロジェクトを AI エージェントに公開します。エージェントは UI のクリックだけに頼らず、エンジンレベルで操作します。シーンとノード、プロパティ、スクリプト、リソース、物理、レンダリング、オーディオ、ナビゲーション、実行中のゲームが対象です。プロトコルやエンドポイントの設定は不要です。プラグインがプロジェクトをローカルに登録し、グラフィカルなエディターを開いている間、CLI がそれを検出します。ブリッジプロセスも HTTP サーバーもなく、エラーをチャット欄にコピー＆ペーストする必要もありません。
 
 ![デモ 001](assets/demo-001.gif)
 
-**252 個のツール**がエディターからゲーム実行までのループ全体をカバーします：246 個のドメインツール、5 個のメタツール、`system_status`（正確な数はバージョンごとに増えます。`gda tool list` で確認してください）。325 個の旧ツール名エイリアスは 0.6.0 まで `gda tool describe` で解決し、`gda tool call` で呼び出せます（実名ツールと重複する場合は実名ツールが優先）。スキルブックは **入口カード 1 枚と references 9 篇**で、CLI の呼び出しプロトコルをエージェントに教えます。参考：[ツール面](docs/wiki/tool_surface_baseline.md)、[スキル](docs/wiki/modules/skills.md)、[CLI](docs/wiki/modules/cli.md)。
+## GDA を選ぶ理由
+
+- **エンジンレベル制御。脆い UI 自動化に依存しません。** ネイティブ API でシーンとノードの編集、プロパティ変更、リソースとスクリプトの管理、エディター状態の検査を行います。
+- **実行中のゲームをプレイテストしてデバッグ。** 入力送信、スクリーンショット、GDScript 評価、ゲームプロセスのログ読み取りが可能です。
+- **クライアント設定はゼロ。** プラグインがプロジェクトをローカルに登録し、単一のローカル `gda` CLI が検出します。ポート、プロトコル、エンドポイント、サーバーの設定は不要です。
+- **既定で安全。** ループバック/Unix ソケットのみ、インスタンスごとのトークン認証、高リスクツールの `--confirm`、ログのマスク、エクスポート中のガード。
+- **エージェント向け。** `gda tool list` でツールを探し、エンジンドキュメントをオフライン検索し、`gda tool call` で呼び出します。結果は JSON エンベロープです。同梱のスキルブックがあり、Claude Code、Cursor、Codex、OpenCode、Copilot など CLI を実行できるエージェントに対応します。
 
 ## クイックスタート
 
@@ -41,23 +46,25 @@ Godot Autopilot (GDA) は、プラグインとして**Godot エディターの�
      ```
 
    スクリプトは `gda` CLI をインストールし、`project.godot` を検出してプラグインをインストールし、必要に応じてスキルブックもインストールします。
-2. **プロジェクトを開く** — グラフィカルなエディターセッションでは、プラグインがインスタンスを CLI に自動登録し、初回起動時に空いているループバックポートをバインドします（プロジェクトごとに永続化され、`20000–29999` から選択）。ヘッドレス／コマンドラインのエディターセッションではインスタンスは提供されません。
-3. **CLI で接続する** — `gda ping` と `gda status --format json` を実行し、JSON の接続記録で稼働中のインスタンスとローカル端点を確認します。クライアント設定は不要です。すべての操作は JSON エンベロープを出力する `gda` コマンドです。Claude Code、Codex、Cursor、OpenCode、Copilot などから CLI を直接操作できます。
+2. **プロジェクトを開く** — グラフィカルなエディターセッションでは、プラグインがプロジェクトを登録し、ローカル IPC エンドポイント（Windows はループバック TCP、POSIX は Unix ソケット）を起動します。ヘッドレス／コマンドラインのエディターセッションではプロジェクトは公開されません。
+3. **CLI で接続する** — `gda ping` と `gda status --format json` を実行して、プロジェクトが稼働中であることを確認します。ポートやクライアントの設定は不要で、すべてのコマンドは JSON エンベロープを出力します。[CLI リファレンス](docs/wiki/modules/cli.md)を参照してください。
 4. **何かを作ってもらう** — 例：「走ってジャンプできるプレイヤーキャラクターを作って、プレイテストして、おかしいところを直して」。
 
 ## 安全上の注意
 
-CLI はループバック上のインスタンスにのみ接続し（ポートはプラグインがプロジェクトごとに選択し、CLI が自動的に接続先を特定し）、ローカル以外のアドレスを拒否します。高リスクツール（`destructive`、`process`、`code_execute`、`game_runtime`）には `--confirm` が必要です。グローバルな許可リストはありません。詳細：[docs/wiki/security_contract.md](docs/wiki/security_contract.md)。
+プラグインはループバックまたはローカルの Unix ソケットでのみ待ち受け、各接続はインスタンスごとのトークンで認証されます。ローカル以外のアドレスは拒否され、HTTP サービスはありません。高リスクツール（`destructive`、`process`、`code_execute`、`game_runtime`）には `--confirm` が必要で、グローバルな許可リストはありません。ログと trace は既定でマスクされ、エディターのエクスポート中はツール呼び出しが拒否されます。[セキュリティ契約](docs/wiki/security_contract.md)を参照してください。
 
 ## ドキュメント
 
-- [INSTALL.md](INSTALL.md) — ワンクリックスクリプト、手動でのリリースインストール、ソースビルド、エージェント向けの手順。
-- [docs/wiki/index.md](docs/wiki/index.md) — プロジェクトの知識ベース：アーキテクチャ、モジュール、テスト、規約。
-- [docs/wiki/tool_surface_baseline.md](docs/wiki/tool_surface_baseline.md) — ツール面、エイリアス、schema、ケイパビリティ行列のベースライン。
-- [docs/wiki/build.md](docs/wiki/build.md) — ビルド、デプロイ、パッケージング。
-- [docs/wiki/modules/cli.md](docs/wiki/modules/cli.md) — CLI の完全なリファレンス。
-- [docs/wiki/modules/skills.md](docs/wiki/modules/skills.md) — スキルブックと `gda install skills`。
-- [tests/README.md](tests/README.md) — テストの構成とコマンド。
+- [INSTALL.md](INSTALL.md) — インストール、手動リリースインストール、ソースビルド。
+- [docs/wiki/](docs/wiki/index.md) — アーキテクチャ、モジュール、テスト、規約。
+- [CLI リファレンス](docs/wiki/modules/cli.md) — コマンド、エンベロープ、終了コード。
+- [ツール面](docs/wiki/tool_surface_baseline.md) — ツール、エイリアス、schema。
+- [スキル](docs/wiki/modules/skills.md) — 同梱スキルブックと `gda install skills`。
+
+## 開発
+
+プラグインは godot-cpp に対して CMake でビルドし、CLI は Bun で TypeScript を直接実行します。リポジトリの devtools でビルド、テスト、パッケージングを行います。[docs/wiki/build.md](docs/wiki/build.md) と [tests/README.md](tests/README.md) を参照してください。エージェント向けのリポジトリルールは [AGENTS.md](AGENTS.md) にあります。
 
 ## ライセンス
 
