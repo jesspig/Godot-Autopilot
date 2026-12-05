@@ -14,6 +14,20 @@ inline std::filesystem::path test_temp_root() {
   return root;
 }
 
+inline std::filesystem::path short_temp_root() {
+  std::error_code ec;
+  const std::filesystem::path preferred("/tmp/gda_test_tmp");
+  std::filesystem::create_directories(preferred, ec);
+  if (!ec) {
+    return preferred;
+  }
+  ec.clear();
+  const std::filesystem::path fallback =
+      std::filesystem::temp_directory_path(ec) / "gda_test_tmp";
+  std::filesystem::create_directories(fallback, ec);
+  return fallback;
+}
+
 } // namespace gda_test
 
 #endif

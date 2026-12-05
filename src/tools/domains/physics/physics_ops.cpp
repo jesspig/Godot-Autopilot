@@ -66,6 +66,12 @@ using JV = godot_autopilot::util::JsonValue;
 
 namespace {
 
+int64_t clamped_max_results(const JV &args) {
+  const JV *mr = args.Find("max_results");
+  const int64_t value = mr && mr->IsInt() ? mr->GetInt() : 32;
+  return value < 1 ? 1 : (value > 4096 ? 4096 : value);
+}
+
 godot::Transform2D parse_t2d(const JV &j) {
   godot::Transform2D t;
   if (j.Contains("origin"))
@@ -376,8 +382,7 @@ JV handle_2d_intersect_shape(const JV &args) {
     p->set_collide_with_bodies(args["collide_with_bodies"].GetBool());
   if (args.Contains("collide_with_areas"))
     p->set_collide_with_areas(args["collide_with_areas"].GetBool());
-  auto *mr = args.Find("max_results");
-  int64_t mrv = mr ? mr->GetInt() : 32;
+  const int64_t mrv = clamped_max_results(args);
   auto hits = state->intersect_shape(p, mrv);
   JV arr(JV::array_tag);
   for (int64_t i = 0; i < hits.size(); i++)
@@ -428,8 +433,7 @@ JV handle_2d_intersect_point(const JV &args) {
     p->set_collide_with_bodies(args["collide_with_bodies"].GetBool());
   if (args.Contains("collide_with_areas"))
     p->set_collide_with_areas(args["collide_with_areas"].GetBool());
-  auto *mr = args.Find("max_results");
-  int64_t mrv = mr ? mr->GetInt() : 32;
+  const int64_t mrv = clamped_max_results(args);
   auto hits = state->intersect_point(p, mrv);
   JV arr(JV::array_tag);
   for (int64_t i = 0; i < hits.size(); i++)
@@ -867,8 +871,7 @@ JV handle_3d_intersect_shape(const JV &args) {
     p->set_collide_with_bodies(args["collide_with_bodies"].GetBool());
   if (args.Contains("collide_with_areas"))
     p->set_collide_with_areas(args["collide_with_areas"].GetBool());
-  auto *mr = args.Find("max_results");
-  int64_t mrv = mr ? mr->GetInt() : 32;
+  const int64_t mrv = clamped_max_results(args);
   auto hits = state->intersect_shape(p, mrv);
   JV arr(JV::array_tag);
   for (int64_t i = 0; i < hits.size(); i++)
@@ -919,8 +922,7 @@ JV handle_3d_intersect_point(const JV &args) {
     p->set_collide_with_bodies(args["collide_with_bodies"].GetBool());
   if (args.Contains("collide_with_areas"))
     p->set_collide_with_areas(args["collide_with_areas"].GetBool());
-  auto *mr = args.Find("max_results");
-  int64_t mrv = mr ? mr->GetInt() : 32;
+  const int64_t mrv = clamped_max_results(args);
   auto hits = state->intersect_point(p, mrv);
   JV arr(JV::array_tag);
   for (int64_t i = 0; i < hits.size(); i++)
@@ -2361,8 +2363,7 @@ JV handle_query_shape_modes(const JV &args, int dimension,
       value["unsafe"] = JV(static_cast<double>(fractions[1]));
       payload = std::move(value);
     } else if (mode == "collide_shape") {
-      auto *max_value = args.Find("max_results");
-      const int64_t max_results = max_value ? max_value->GetInt() : 32;
+      const int64_t max_results = clamped_max_results(args);
       auto points =
           state->collide_shape(params, static_cast<int32_t>(max_results));
       JV values(JV::array_tag);

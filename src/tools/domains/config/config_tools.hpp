@@ -11,6 +11,7 @@
 
 #include "tools/domains/config/config_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace config_tools {
@@ -129,8 +130,8 @@ inline ToolAlias config_alias(const char *name, const char *canonical,
   alias.adapt_args = [action](const godot_autopilot::util::JsonValue &args) {
     return config_args_with_action(args, action);
   };
-  alias.deprecated_since = "0.4.0";
-  alias.removal_version = "0.6.0";
+  alias.deprecated_since = tool_lifecycle::kDeprecatedSince;
+  alias.removal_version = tool_lifecycle::kRemovalVersion;
   return alias;
 }
 
@@ -153,16 +154,17 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   v.reserve(8);
   v.push_back(make_spec_tool(with_aliases(
       config_optional_action_spec(
-          ToolSpec{
-              "get_project_settings",
-              "Read project configuration (project.godot), actions: get (default, serialized value of one setting; the optional default is returned when it does not exist) and has (boolean existence check reported as result, with found; use it to distinguish a missing setting from a stored default value). name is the setting key, e.g. display/window/size/viewport_width. Deprecated alias: has_project_settings.",
-              "Config",
-              {"config", "project", "settings", "get", "has",
-               "has_project_settings"},
-              SideEffect::None,
-              tool_flags::kNone,
-              kGetProjectSettingsParams,
-              config_ops::handle_get_project_settings},
+          ToolSpec::builder()
+              .name("get_project_settings")
+              .desc("Read project configuration (project.godot), actions: get (default, serialized value of one setting; the optional default is returned when it does not exist) and has (boolean existence check reported as result, with found; use it to distinguish a missing setting from a stored default value). name is the setting key, e.g. display/window/size/viewport_width. Deprecated alias: has_project_settings.")
+              .category("Config")
+              .tags({"config", "project", "settings", "get", "has",
+               "has_project_settings"})
+              .side_effect(SideEffect::None)
+              .flags(tool_flags::kNone)
+              .params(kGetProjectSettingsParams)
+              .handler(config_ops::handle_get_project_settings)
+              .build(),
           {"get", "has"},
           {"{\"action\":\"get\",\"name\":\"application/config/name\"}",
            "{\"action\":\"has\",\"name\":\"application/config/name\"}"}),
@@ -175,16 +177,17 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       config_action_spec(
-          ToolSpec{
-              "update_project_settings",
-              "Change project configuration (project.godot), actions: set (write one setting in memory; value is a serialized JSON value and the engine keeps the existing type when known) and save (persist all in-memory project settings to project.godot; required after set or the change is lost when the editor closes). Returns ok; saving failures carry the engine error code. Deprecated aliases: set_project_settings, save_project_settings.",
-              "Config",
-              {"config", "project", "settings", "set", "save",
-               "set_project_settings", "save_project_settings"},
-              SideEffect::WritesConfig,
-              tool_flags::kMutating,
-              kUpdateProjectSettingsParams,
-              config_ops::handle_update_project_settings},
+          ToolSpec::builder()
+              .name("update_project_settings")
+              .desc("Change project configuration (project.godot), actions: set (write one setting in memory; value is a serialized JSON value and the engine keeps the existing type when known) and save (persist all in-memory project settings to project.godot; required after set or the change is lost when the editor closes). Returns ok; saving failures carry the engine error code. Deprecated aliases: set_project_settings, save_project_settings.")
+              .category("Config")
+              .tags({"config", "project", "settings", "set", "save",
+               "set_project_settings", "save_project_settings"})
+              .side_effect(SideEffect::WritesConfig)
+              .flags(tool_flags::kNone)
+              .params(kUpdateProjectSettingsParams)
+              .handler(config_ops::handle_update_project_settings)
+              .build(),
           {"set", "save"},
           {"{\"action\":\"set\",\"name\":\"application/config/name\",\"value\":\"Demo\"}",
            "{\"action\":\"save\"}"}),
@@ -196,16 +199,17 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       config_optional_action_spec(
-          ToolSpec{
-              "get_editor_settings",
-              "Read editor preferences (the editor's own settings store, persisted across sessions), actions: get (default, serialized value of one preference; the response also carries hint, hint_string and enum_options when available) and has (boolean existence check reported as result, with found). name is the preference key, e.g. interface/theme/base_color. Deprecated alias: has_editor_settings.",
-              "Config",
-              {"config", "editor", "settings", "get", "has",
-               "has_editor_settings"},
-              SideEffect::None,
-              tool_flags::kNone,
-              kGetEditorSettingsParams,
-              config_ops::handle_get_editor_settings},
+          ToolSpec::builder()
+              .name("get_editor_settings")
+              .desc("Read editor preferences (the editor's own settings store, persisted across sessions), actions: get (default, serialized value of one preference; the response also carries hint, hint_string and enum_options when available) and has (boolean existence check reported as result, with found). name is the preference key, e.g. interface/theme/base_color. Deprecated alias: has_editor_settings.")
+              .category("Config")
+              .tags({"config", "editor", "settings", "get", "has",
+               "has_editor_settings"})
+              .side_effect(SideEffect::None)
+              .flags(tool_flags::kNone)
+              .params(kGetEditorSettingsParams)
+              .handler(config_ops::handle_get_editor_settings)
+              .build(),
           {"get", "has"},
           {"{\"action\":\"get\",\"name\":\"interface/theme/base_color\"}",
            "{\"action\":\"has\",\"name\":\"interface/theme/base_color\"}"}),
@@ -218,16 +222,17 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       config_action_spec(
-          ToolSpec{
-              "update_editor_settings",
-              "Change an editor preference by name, e.g. interface or plugin options, actions: set (store the serialized value; editor settings persist automatically, no explicit save step is required, and the value survives editor restarts). Returns ok; verify the applied value with get_editor_settings action='get'. Deprecated alias: set_editor_settings.",
-              "Config",
-              {"config", "editor", "settings", "set",
-               "set_editor_settings"},
-              SideEffect::WritesConfig,
-              tool_flags::kMutating,
-              kUpdateEditorSettingsParams,
-              config_ops::handle_update_editor_settings},
+          ToolSpec::builder()
+              .name("update_editor_settings")
+              .desc("Change an editor preference by name, e.g. interface or plugin options, actions: set (store the serialized value; editor settings persist automatically, no explicit save step is required, and the value survives editor restarts). Returns ok; verify the applied value with get_editor_settings action='get'. Deprecated alias: set_editor_settings.")
+              .category("Config")
+              .tags({"config", "editor", "settings", "set",
+               "set_editor_settings"})
+              .side_effect(SideEffect::WritesConfig)
+              .flags(tool_flags::kNone)
+              .params(kUpdateEditorSettingsParams)
+              .handler(config_ops::handle_update_editor_settings)
+              .build(),
           {"set"},
           {"{\"action\":\"set\",\"name\":\"interface/theme/base_color\",\"value\":\"#202020\"}"}),
       {
@@ -236,17 +241,18 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       config_action_spec(
-          ToolSpec{
-              "get_engine_state",
-              "Read live engine state, actions: version (major, minor, patch and the full string such as '4.7.1-stable'), fps (measured real-time frame rate), frames_drawn (cumulative frames since startup, resets only on restart), time_scale (current global time scale, default 1.0). All actions return their value in result. Deprecated aliases: get_engine_version, get_engine_fps, get_engine_frames_drawn, get_engine_time_scale.",
-              "Config",
-              {"config", "engine", "version", "fps", "frames", "time_scale",
+          ToolSpec::builder()
+              .name("get_engine_state")
+              .desc("Read live engine state, actions: version (major, minor, patch and the full string such as '4.7.1-stable'), fps (measured real-time frame rate), frames_drawn (cumulative frames since startup, resets only on restart), time_scale (current global time scale, default 1.0). All actions return their value in result. Deprecated aliases: get_engine_version, get_engine_fps, get_engine_frames_drawn, get_engine_time_scale.")
+              .category("Config")
+              .tags({"config", "engine", "version", "fps", "frames", "time_scale",
                "get_engine_version", "get_engine_fps",
-               "get_engine_frames_drawn", "get_engine_time_scale"},
-              SideEffect::None,
-              tool_flags::kNone,
-              kGetEngineStateParams,
-              config_ops::handle_get_engine_state},
+               "get_engine_frames_drawn", "get_engine_time_scale"})
+              .side_effect(SideEffect::None)
+              .flags(tool_flags::kNone)
+              .params(kGetEngineStateParams)
+              .handler(config_ops::handle_get_engine_state)
+              .build(),
           {"version", "fps", "frames_drawn", "time_scale"},
           {"{\"action\":\"version\"}",
            "{\"action\":\"fps\"}",
@@ -262,16 +268,17 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       config_action_spec(
-          ToolSpec{
-              "update_engine_state",
-              "Change live engine state, actions: time_scale (global multiplier for the game loop: 1.0 real time, 0.5 half speed, 2.0 double speed, 0.0 stops gameplay; affects process and physics timing) and max_fps (frame rate cap; 0 disables the cap and lets the engine run uncapped). Returns ok; read the applied value with get_engine_state. Deprecated aliases: set_engine_time_scale, set_engine_max_fps.",
-              "Config",
-              {"config", "engine", "time_scale", "max_fps",
-               "set_engine_time_scale", "set_engine_max_fps"},
-              SideEffect::ModifiesWindow,
-              tool_flags::kMutating,
-              kUpdateEngineStateParams,
-              config_ops::handle_update_engine_state},
+          ToolSpec::builder()
+              .name("update_engine_state")
+              .desc("Change live engine state, actions: time_scale (global multiplier for the game loop: 1.0 real time, 0.5 half speed, 2.0 double speed, 0.0 stops gameplay; affects process and physics timing) and max_fps (frame rate cap; 0 disables the cap and lets the engine run uncapped). Returns ok; read the applied value with get_engine_state. Deprecated aliases: set_engine_time_scale, set_engine_max_fps.")
+              .category("Config")
+              .tags({"config", "engine", "time_scale", "max_fps",
+               "set_engine_time_scale", "set_engine_max_fps"})
+              .side_effect(SideEffect::ModifiesWindow)
+              .flags(tool_flags::kNone)
+              .params(kUpdateEngineStateParams)
+              .handler(config_ops::handle_update_engine_state)
+              .build(),
           {"time_scale", "max_fps"},
           {"{\"action\":\"time_scale\",\"scale\":0.5}",
            "{\"action\":\"max_fps\",\"fps\":60}"}),
@@ -283,15 +290,16 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       config_action_spec(
-          ToolSpec{
-              "get_autoloads",
-              "List all autoload singletons registered in project.godot in load order, actions: list (each entry carries name, path with the leading * singleton marker stripped, enabled and order; the response also reports count). Read-only; change the list with update_autoloads. Deprecated alias: get_autoload_list.",
-              "Config",
-              {"config", "autoload", "list", "get_autoload_list"},
-              SideEffect::None,
-              tool_flags::kNone,
-              kGetAutoloadsParams,
-              config_ops::handle_get_autoloads},
+          ToolSpec::builder()
+              .name("get_autoloads")
+              .desc("List all autoload singletons registered in project.godot in load order, actions: list (each entry carries name, path with the leading * singleton marker stripped, enabled and order; the response also reports count). Read-only; change the list with update_autoloads. Deprecated alias: get_autoload_list.")
+              .category("Config")
+              .tags({"config", "autoload", "list", "get_autoload_list"})
+              .side_effect(SideEffect::None)
+              .flags(tool_flags::kNone)
+              .params(kGetAutoloadsParams)
+              .handler(config_ops::handle_get_autoloads)
+              .build(),
           {"list"},
           {"{\"action\":\"list\"}"}),
       {
@@ -299,16 +307,17 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       config_action_spec(
-          ToolSpec{
-              "update_autoloads",
-              "Change the project autoload singletons in project.godot and save immediately, actions: add (name must be unique and must not contain '/', path must be a res:// scene or script that loads and can be instantiated, enabled defaults to true and controls the leading * marker), remove (clears the autoload/Name setting and reports removed, updated_files, stale_references {file, token} and scan_truncated when the reference scan was cut) and move (new_index is zero-based within the current list; every entry is renumbered 0..n-1). Returns ok plus the action-specific fields. Deprecated aliases: add_autoload, remove_autoload, move_autoload.",
-              "Config",
-              {"config", "autoload", "add", "remove", "move", "add_autoload",
-               "remove_autoload", "move_autoload"},
-              SideEffect::WritesConfig,
-              tool_flags::kMutating,
-              kUpdateAutoloadsParams,
-              config_ops::handle_update_autoloads},
+          ToolSpec::builder()
+              .name("update_autoloads")
+              .desc("Change the project autoload singletons in project.godot and save immediately, actions: add (name must be unique and must not contain '/', path must be a res:// scene or script that loads and can be instantiated, enabled defaults to true and controls the leading * marker), remove (clears the autoload/Name setting and reports removed, updated_files, stale_references {file, token} and scan_truncated when the reference scan was cut) and move (new_index is zero-based within the current list; every entry is renumbered 0..n-1). Returns ok plus the action-specific fields. Deprecated aliases: add_autoload, remove_autoload, move_autoload.")
+              .category("Config")
+              .tags({"config", "autoload", "add", "remove", "move", "add_autoload",
+               "remove_autoload", "move_autoload"})
+              .side_effect(SideEffect::WritesConfig)
+              .flags(tool_flags::kNone)
+              .params(kUpdateAutoloadsParams)
+              .handler(config_ops::handle_update_autoloads)
+              .build(),
           {"add", "remove", "move"},
           {"{\"action\":\"add\",\"name\":\"Global\",\"path\":\"res://global.gd\"}",
            "{\"action\":\"remove\",\"name\":\"Global\"}",

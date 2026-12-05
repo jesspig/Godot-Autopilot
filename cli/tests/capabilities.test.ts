@@ -4,7 +4,7 @@ import type { GlobalOptions } from "../src/args";
 import { run as call } from "../src/commands/call";
 import { run as status } from "../src/commands/status";
 import { ConfirmationRequiredError, ExitCode } from "../src/errors";
-import { rpcResult, startNativeServer, sendHandshake } from "./support/native-ipc";
+import { gcpStatusResponse, rpcResult, startNativeServer, sendHandshake } from "./support/native-ipc";
 
 function capture(): { stdout(): string; stderr(): string; restore(): void } {
   const out = process.stdout.write;
@@ -32,18 +32,18 @@ function capture(): { stdout(): string; stderr(): string; restore(): void } {
 describe("native capabilities", () => {
   test("status 输出统一 envelope（协议专属字段已删除）", async () => {
     const server = await startNativeServer((message, _socket, send) => {
-      if (message.method === "initialize") {
+      if (message.kind === "auth") {
         sendHandshake(message, send, "1");
         return;
       }
-      if (message.method === "notifications/initialized") return;
+      if (message.kind === "notifications/initialized") return;
       send(rpcResult(message.id, {
         content: [{ type: "text", text: JSON.stringify({ version: "0.3.3", tool_count: 459 }) }],
       }));
     });
     try {
       const cap = capture();
-      const code = await status([], { portText: String(server.port) });
+      const code = await status([], { id: "gda-test-native-" + String(server.port) });
       cap.restore();
       expect(code).toBe(ExitCode.Success);
       const envelope = JSON.parse(cap.stdout()) as {
@@ -62,24 +62,22 @@ describe("native capabilities", () => {
     }
   });
 
-  test("input_required 抛 ConfirmationRequiredError（exit 4，提示 --confirm）且不重发", async () => {
+  test("needs_confirmation 抛 ConfirmationRequiredError（exit 4，提示 --confirm）且不重发", async () => {
     let calls = 0;
     const server = await startNativeServer((message, _socket, send) => {
-      if (message.method === "initialize") {
+      if (message.kind === "auth") {
         sendHandshake(message, send);
         return;
       }
-      if (message.method === "notifications/initialized") return;
+      if (message.kind === "notifications/initialized") return;
       calls += 1;
-      send(rpcResult(message.id, {
-        input_required: { input_requests: { confirm: { method: "elicitation/create", params: {} } } },
-      }));
+      send(gcpStatusResponse(message.id, "needs_confirmation"));
     });
     try {
       const cap = capture();
       let caught: unknown;
       try {
-        await call(["do_risky_thing"], { portText: String(server.port) });
+        await call(["do_risky_thing"], { id: "gda-test-native-" + String(server.port) });
       } catch (error) {
         caught = error;
       } finally {
@@ -96,25 +94,23 @@ describe("native capabilities", () => {
     }
   });
 
-  test("input_required 下旧 --input 不再触发重试（calls 保持 1）", async () => {
+  test("needs_confirmation 下旧 --input 不再触发重试（calls 保持 1）", async () => {
     let calls = 0;
     const server = await startNativeServer((message, _socket, send) => {
-      if (message.method === "initialize") {
+      if (message.kind === "auth") {
         sendHandshake(message, send);
         return;
       }
-      if (message.method === "notifications/initialized") return;
+      if (message.kind === "notifications/initialized") return;
       calls += 1;
-      send(rpcResult(message.id, {
-        input_required: { input_requests: { confirm: { method: "elicitation/create", params: {} } } },
-      }));
+      send(gcpStatusResponse(message.id, "needs_confirmation"));
     });
     try {
       const cap = capture();
       let caught: unknown;
       try {
         await call(["do_risky_thing"], {
-          portText: String(server.port),
+          id: "gda-test-native-" + String(server.port),
           inputText: '{"confirm":{"action":"accept"}}',
         } as unknown as GlobalOptions);
       } catch (error) {
@@ -131,24 +127,22 @@ describe("native capabilities", () => {
     }
   });
 
-  test("input_required 带 --confirm 仍不重发，确认摘要写入 stderr", async () => {
+  test("needs_confirmation 带 --confirm 仍不重发，确认摘要写入 stderr", async () => {
     let calls = 0;
     const server = await startNativeServer((message, _socket, send) => {
-      if (message.method === "initialize") {
+      if (message.kind === "auth") {
         sendHandshake(message, send);
         return;
       }
-      if (message.method === "notifications/initialized") return;
+      if (message.kind === "notifications/initialized") return;
       calls += 1;
-      send(rpcResult(message.id, {
-        input_required: { input_requests: { confirm: { method: "elicitation/create", params: {} } } },
-      }));
+      send(gcpStatusResponse(message.id, "needs_confirmation"));
     });
     try {
       const cap = capture();
       let caught: unknown;
       try {
-        await call(["do_risky_thing"], { portText: String(server.port), confirm: true });
+        await call(["do_risky_thing"], { id: "gda-test-native-" + String(server.port), confirm: true });
       } catch (error) {
         caught = error;
       } finally {
@@ -166,33 +160,29 @@ describe("native capabilities", () => {
 
   test("call --progress 写 stderr，stdout 保持 JSON", async () => {
     const server = await startNativeServer((message, _socket, send) => {
-      if (message.method === "initialize") {
+      if (message.kind === "auth") {
         sendHandshake(message, send);
         return;
       }
-      if (message.method === "notifications/initialized") return;
-      send({
-        jsonrpc: "2.0",
-        method: "notifications/progress",
-        params: { progressToken: "p-1", progress: 2, total: 5, message: "step" },
-      });
+      if (message.kind === "notifications/initialized") return;
       send(rpcResult(message.id, {
         content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
       }));
     });
     try {
       const cap = capture();
-      const code = await call(["batch_execute"], {
-        portText: String(server.port),
+      const code = await call(["ping"], {
+        id: "gda-test-native-" + String(server.port),
         progress: true,
         argsJson: '{"operations":[]}',
       });
       cap.restore();
       expect(code).toBe(ExitCode.Success);
-      expect(cap.stderr()).toContain("progress 2/5 step");
+      expect(cap.stderr()).toContain("progress is not available on the native call path");
       expect(JSON.parse(cap.stdout()).data).toEqual({ ok: true });
     } finally {
       await server.close();
     }
   });
 });
+

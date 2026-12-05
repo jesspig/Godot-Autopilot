@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import type { Dirent } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -87,15 +88,37 @@ function scanRoot(root: string): ScanResult {
   return { violations, files: matchedFiles, byRule, errors };
 }
 
-function parseArgs(args: string[]): { root: string; strict: boolean; json: boolean } | null {
+function runSelfTest(): number {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gda-no-mcp-json-self-"));
+  try {
+    fs.mkdirSync(path.join(dir, "src"), { recursive: true });
+    const sample = path.join(dir, "src", "self_sample.cpp");
+    fs.writeFileSync(sample, "#include <mcp/JsonValue.hpp>\r\n", "utf8");
+    const dirty = report(scanRoot(dir), true, true);
+    fs.writeFileSync(sample, "#include <util/json_value.hpp>\r\n", "utf8");
+    const clean = report(scanRoot(dir), true, true);
+    if (dirty !== 1 || clean !== 0) {
+      console.error(`no-mcp-json-guard self-test FAIL: clean=${clean} dirty=${dirty}`);
+      return 1;
+    }
+    console.log("no-mcp-json-guard self-test OK: clean pass / mcp JsonValue rejected");
+    return 0;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+function parseArgs(args: string[]): { root: string; strict: boolean; json: boolean; selfTest: boolean } | null {
   let root = SELF_ROOT;
   let strict = false;
   let json = false;
+  let selfTest = false;
   let rootSeen = false;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     const value = args[index + 1];
-    if (arg === "--strict") {
+    if (arg === "--self-test") {
+      selfTest = true;
+    } else if (arg === "--strict") {
       strict = true;
     } else if (arg === "--json") {
       json = true;
@@ -107,7 +130,7 @@ function parseArgs(args: string[]): { root: string; strict: boolean; json: boole
       return null;
     }
   }
-  return { root, strict, json };
+  return { root, strict, json, selfTest };
 }
 
 function report(result: ScanResult, strict: boolean, json: boolean): number {
@@ -150,9 +173,10 @@ function report(result: ScanResult, strict: boolean, json: boolean): number {
 function main(): number {
   const parsed = parseArgs(process.argv.slice(2));
   if (parsed === null) {
-    console.error("usage: no_mcp_json_guard.ts [--root <dir>] [--strict] [--json]");
+    console.error("usage: no_mcp_json_guard.ts [--root <dir>] [--strict] [--json] [--self-test]");
     return 2;
   }
+  if (parsed.selfTest) return runSelfTest();
   if (!fs.existsSync(parsed.root) || !fs.statSync(parsed.root).isDirectory()) {
     console.error(`no-mcp-json-guard: root is not a directory: ${parsed.root}`);
     return 2;

@@ -1,11 +1,9 @@
 #include <cstdlib>
 #include <exception>
-#include <functional>
+#include <memory>
 #include <new>
 #include <string>
 #include <typeinfo>
-#include <utility>
-#include <vector>
 
 #include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/editor_interface.hpp>
@@ -27,13 +25,11 @@
 #include "core/editor_readiness.hpp"
 #include "core/export_guard.hpp"
 #include "core/storage/gda_home.hpp"
-#include "core/transport/http_transport_ext.hpp"
 #include "core/observability/log_persist.hpp"
 #include "core/observability/log_system.hpp"
 #include "core/mode_detector.hpp"
 #include "core/observability/monitor.hpp"
 #include "core/observability/perf_sampler.hpp"
-#include "core/plugin_hooks.hpp"
 #include "core/observability/sanitize_policy.hpp"
 #include "core/scene_dirty_tracker.hpp"
 #include "core/server_context.hpp"
@@ -41,6 +37,7 @@
 #include "tools/base/autopilot_tools.hpp"
 #include "tools/domains/debugger/debugger_ops.hpp"
 #include "tools/base/runtime_ops.hpp"
+#include "tools/base/tool_runtime_adapter.hpp"
 #include "ui/gda_log_dock.hpp"
 
 static godot_autopilot::LogSystem &get_log_system() {
@@ -62,75 +59,9 @@ static void log_setup_failure(const char *step) {
 }
 
 static godot_autopilot::ServerContext *g_server_ctx = nullptr;
+static std::shared_ptr<godot_autopilot::RegisteredToolRuntime> g_tool_runtime;
 
 namespace godot_autopilot {
-
-namespace {
-
-std::vector<std::function<void()>> &startup_hook_list() {
-  static std::vector<std::function<void()>> hooks;
-  return hooks;
-}
-
-std::vector<std::function<void()>> &shutdown_hook_list() {
-  static std::vector<std::function<void()>> hooks;
-  return hooks;
-}
-
-bool &startup_hooks_ran() {
-  static bool ran = false;
-  return ran;
-}
-
-void log_hook_failure(const char *phase, const std::exception &e) {
-  get_log_system().log(LogLevel::Error, LogCategory::System,
-                        std::string(phase) + " hook failed: " + e.what());
-}
-
-void log_hook_failure(const char *phase) {
-  get_log_system().log(LogLevel::Error, LogCategory::System,
-                        std::string(phase) + " hook failed: unknown exception");
-}
-
-} // namespace
-
-void register_startup_hook(std::function<void()> hook) {
-  startup_hook_list().push_back(std::move(hook));
-}
-
-void register_shutdown_hook(std::function<void()> hook) {
-  shutdown_hook_list().push_back(std::move(hook));
-}
-
-void run_startup_hooks() {
-  startup_hooks_ran() = true;
-  for (const std::function<void()> &hook : startup_hook_list()) {
-    try {
-      hook();
-    } catch (const std::exception &e) {
-      log_hook_failure("startup", e);
-    } catch (...) {
-      log_hook_failure("startup");
-    }
-  }
-}
-
-void run_shutdown_hooks() {
-  if (!startup_hooks_ran()) {
-    return;
-  }
-  startup_hooks_ran() = false;
-  const std::vector<std::function<void()>> &hooks = shutdown_hook_list();
-  for (auto cursor = hooks.rbegin(); cursor != hooks.rend(); ++cursor) {
-    try {
-      (*cursor)();
-    } catch (const std::exception &e) {
-      log_hook_failure("shutdown", e);
-    } catch (...) {
-      log_hook_failure("shutdown");
-    }
-  }
-}
 
 } // namespace godot_autopilot
 
@@ -293,9 +224,11 @@ void GodotAutopilotPlugin::_enter_tree() {
     log_setup_failure("debugger plugin");
   }
 
+  g_tool_runtime = std::make_shared<godot_autopilot::RegisteredToolRuntime>();
   g_server_ctx = new (std::nothrow)
       godot_autopilot::ServerContext(GodotAutopilotPlugin::queue());
   if (g_server_ctx) {
+    g_server_ctx->set_tool_runtime(g_tool_runtime);
     bool started = g_server_ctx->start();
     if (started) {
       auto port = g_server_ctx->get_port();
@@ -329,7 +262,6 @@ void GodotAutopilotPlugin::_enter_tree() {
   export_guard_.instantiate();
   add_export_plugin(export_guard_);
 
-  godot_autopilot::run_startup_hooks();
 
   get_log_system().log(LogLevel::Info, LogCategory::System, "Plugin ready");
   godot_autopilot::monitor::lifecycle("plugin_ready");
@@ -339,7 +271,6 @@ void GodotAutopilotPlugin::_process(double delta) {
   godot_autopilot::perf_sampler::tick(delta);
   godot_autopilot::LogPersist::instance().flush_on_main_thread();
   s_queue.drain();
-  godot_autopilot::http_transport_instance().pump();
   godot_autopilot::ipc_transport::ipc_transport_instance().pump();
   if (log_dock) {
     log_dock->poll_new_entries();
@@ -348,7 +279,6 @@ void GodotAutopilotPlugin::_process(double delta) {
 
 void GodotAutopilotPlugin::_exit_tree() {
   try {
-    godot_autopilot::run_shutdown_hooks();
     s_queue.close();
     godot_autopilot::runtime_ops::set_editor_queue(nullptr);
     if (g_server_ctx) {
@@ -356,14 +286,7 @@ void GodotAutopilotPlugin::_exit_tree() {
       delete g_server_ctx;
       g_server_ctx = nullptr;
     }
-
-    const size_t rejoined = godot_autopilot::http_transport_reap_parked_workers();
-    if (rejoined > 0) {
-      get_log_system().log(godot_autopilot::LogLevel::Info,
-                           godot_autopilot::LogCategory::Transport,
-                           "rejoined " + std::to_string(rejoined) +
-                               " parked transport worker thread(s)");
-    }
+    g_tool_runtime.reset();
 
     if (tools_singleton) {
       auto *engine = godot::Engine::get_singleton();

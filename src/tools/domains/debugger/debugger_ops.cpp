@@ -104,6 +104,17 @@ public:
     return log_buffer_.size();
   }
 
+  size_t error_count(size_t limit) {
+    std::lock_guard<std::mutex> lock(mtx_);
+    size_t start = (limit >= log_buffer_.size()) ? 0 : log_buffer_.size() - limit;
+    size_t count = 0;
+    for (size_t i = start; i < log_buffer_.size(); i++) {
+      if (log_buffer_[i].is_error)
+        ++count;
+    }
+    return count;
+  }
+
   std::string get_log_text_since(size_t since_count, bool errors_only) {
     std::lock_guard<std::mutex> lock(mtx_);
     std::ostringstream oss;
@@ -696,7 +707,7 @@ bool DebugCapturePlugin::_capture(const godot::String &p_message,
     if (p_data.size() >= 1) {
       godot::String payload = p_data[0];
       godot_autopilot::runtime_ops::handle_game_response(
-          std::string(payload.utf8().ptr()));
+          std::string(payload.utf8().ptr()), p_session_id);
     }
     return true;
   }
@@ -782,6 +793,12 @@ godot_autopilot::util::JsonValue handle_output_get_log(const godot_autopilot::ut
   }
   godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
   r["result"] = godot_autopilot::util::JsonValue(DebuggerCapture::instance().get_log_text(limit));
+  r["error_count"] = godot_autopilot::util::JsonValue(
+      static_cast<int64_t>(DebuggerCapture::instance().error_count(limit)));
+  r["log_count"] = godot_autopilot::util::JsonValue(
+      static_cast<int64_t>(DebuggerCapture::instance().log_count()));
+  r["watermark"] = godot_autopilot::util::JsonValue(
+      r["error_count"].GetInt() > 0 ? "errors_present" : "clean");
   LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                             "get_debugger_log completed");
   return r;

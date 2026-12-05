@@ -19,9 +19,11 @@ class IpcWaiterSet {
 public:
   using CancellationToken = std::shared_ptr<std::atomic<bool>>;
   using Task = std::function<void(const CancellationToken &)>;
+  using ExceptionHandler = std::function<void()>;
 
   void open();
-  bool spawn(Task task);
+  void set_exception_handler(ExceptionHandler handler);
+  bool spawn(Task task, ExceptionHandler on_exception = ExceptionHandler());
   void cancel();
   void join();
   std::size_t size() const;
@@ -35,11 +37,17 @@ private:
 
   void reap_finished();
 
+  ExceptionHandler exception_handler_;
   mutable std::mutex mutex_;
   std::unordered_map<std::uint64_t, Waiter> waiters_;
   std::uint64_t next_id_{1};
   bool stopping_{true};
 };
+
+inline void IpcWaiterSet::set_exception_handler(ExceptionHandler handler) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  exception_handler_ = std::move(handler);
+}
 
 inline void IpcWaiterSet::open() {
   std::lock_guard<std::mutex> lock(mutex_);
@@ -49,7 +57,7 @@ inline void IpcWaiterSet::open() {
   stopping_ = false;
 }
 
-inline bool IpcWaiterSet::spawn(Task task) {
+inline bool IpcWaiterSet::spawn(Task task, ExceptionHandler on_exception) {
   if (!task) {
     throw std::invalid_argument("IPC waiter task must not be empty");
   }
@@ -64,15 +72,38 @@ inline bool IpcWaiterSet::spawn(Task task) {
   auto it = waiters_.find(id);
   try {
     it->second.thread = std::thread(
-        [this, id, cancelled, task = std::move(task)]() mutable {
+        [this, id, cancelled, task = std::move(task),
+         on_exception = std::move(on_exception)]() mutable {
+          struct Completion {
+            IpcWaiterSet *owner;
+            std::uint64_t waiter_id;
+            bool failed = true;
+            ExceptionHandler fallback;
+            ~Completion() {
+              if (failed) {
+                ExceptionHandler handler;
+                {
+                  std::lock_guard<std::mutex> lock(owner->mutex_);
+                  handler = owner->exception_handler_;
+                }
+                if (!handler) {
+                  handler = fallback;
+                }
+                if (handler) {
+                  handler();
+                }
+              }
+              std::lock_guard<std::mutex> lock(owner->mutex_);
+              const auto entry = owner->waiters_.find(waiter_id);
+              if (entry != owner->waiters_.end()) {
+                entry->second.done = true;
+              }
+            }
+          } completion{this, id, true, std::move(on_exception)};
           try {
             task(cancelled);
+            completion.failed = false;
           } catch (...) {
-          }
-          std::lock_guard<std::mutex> lock(mutex_);
-          const auto entry = waiters_.find(id);
-          if (entry != waiters_.end()) {
-            entry->second.done = true;
           }
         });
   } catch (...) {

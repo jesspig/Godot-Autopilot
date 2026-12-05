@@ -3,11 +3,17 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 
 import type { GlobalOptions } from "./args";
-import { CliError, ExitCode } from "./errors";
-import type { JsonRpcResponse } from "./rpc/client";
+import type { NativeCallOutcome } from "./discovery";
+import { CliError, exitCodeForGcpError, ExitCode } from "./errors";
 import { activeCommandName, err, writeJson } from "./output";
 
 const DEFAULT_TIMEOUT_SEC = 60;
+
+export interface CliToolResult {
+  id: number;
+  result?: unknown;
+  error?: { code: number; message?: string; data?: unknown };
+}
 
 export interface ExtractOptions {
   saveImages?: string;
@@ -52,7 +58,7 @@ function readRpcError(envelope: unknown): RpcErrorInfo | null {
 
 function formatRpcError(info: RpcErrorInfo): string {
   const text = info.message.trim();
-  const body = text === "" ? "the server returned a JSON-RPC error envelope" : text;
+  const body = text === "" ? "the response carried an error envelope" : text;
   const structured =
     info.data !== null && typeof info.data === "object" && !Array.isArray(info.data)
       ? (info.data as Record<string, unknown>).structured_error
@@ -126,11 +132,80 @@ function redactedEnvelope(envelope: unknown): unknown {
   return clone;
 }
 
-export function extractPayload(envelope: JsonRpcResponse, opts: ExtractOptions = {}): ExtractedPayload {
-  const rpcError = readRpcError(envelope);
+export function isNativeOutcome(value: unknown): value is NativeCallOutcome {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return "status" in record && "payload" in record && !("result" in record);
+}
+
+export interface ToolOutcomeLike {
+  ok: boolean;
+  code: number;
+  message: string;
+  retryable: boolean;
+  payload?: unknown;
+}
+
+function errorEnvelope(code: number, message: string): CliToolResult {
+  return { id: 1, error: { code: code === 0 ? -32000 : code, message } };
+}
+
+export function toolOutcomeExitCode(outcome: ToolOutcomeLike): number {
+  if (outcome.ok) return ExitCode.Success;
+  return outcome.code === 0 ? ExitCode.ToolFailure : exitCodeForGcpError(outcome.code);
+}
+
+export function toolOutcomeEnvelope(outcome: ToolOutcomeLike): CliToolResult {
+  if (!outcome.ok) {
+    return errorEnvelope(outcome.code, outcome.message === "" ? `tool failure (code ${String(outcome.code)})` : outcome.message);
+  }
+  const native: NativeCallOutcome = {
+    ok: true,
+    status: "ok",
+    payload: outcome.payload ?? null,
+    task_id: "",
+    request_id: "",
+    artifact_id: "",
+    digest: "",
+    error_code: 0,
+    error_message: "",
+  };
+  return nativeResultEnvelope(native);
+}
+
+export function nativeResultEnvelope(outcome: NativeCallOutcome): CliToolResult {
+  if (outcome.ok) {
+    const payload = outcome.payload;
+    if (payload !== null && typeof payload === "object" && !Array.isArray(payload) &&
+        Array.isArray((payload as { content?: unknown }).content)) {
+      return { id: 1, result: { content: (payload as { content: unknown[] }).content } };
+    }
+    return {
+      id: 1,
+      result: {
+        content: [{ type: "text", text: JSON.stringify(payload ?? null) }],
+      },
+    };
+  }
+  const message = outcome.error_message === ""
+    ? `native call failed (code ${String(outcome.error_code)})`
+    : outcome.error_message;
+  return errorEnvelope(outcome.error_code, message);
+}
+
+export function nativeExitCode(outcome: NativeCallOutcome): number {
+  return outcome.error_code === 0 ? ExitCode.Success : exitCodeForGcpError(outcome.error_code);
+}
+
+export function extractPayload(
+  envelope: CliToolResult | NativeCallOutcome,
+  opts: ExtractOptions = {},
+): ExtractedPayload {
+  const rpc: CliToolResult = isNativeOutcome(envelope) ? nativeResultEnvelope(envelope) : envelope;
+  const rpcError = readRpcError(rpc);
   if (rpcError !== null) {
     const display = opts.raw === true
-      ? redactedEnvelope(envelope)
+      ? redactedEnvelope(rpc)
       : {
           error: {
             code: rpcError.code,
@@ -141,7 +216,7 @@ export function extractPayload(envelope: JsonRpcResponse, opts: ExtractOptions =
     return { display, toolFailed: true, failureMessage: formatRpcError(rpcError) };
   }
 
-  const result = (envelope as { result?: { content?: unknown; isError?: unknown } }).result;
+  const result = (rpc as { result?: { content?: unknown; isError?: unknown } }).result;
   const content = result?.content;
   if (!Array.isArray(content) || content.length === 0) {
     throw new CliError(ExitCode.Transport, "the response has no result.content entries.");
@@ -227,6 +302,22 @@ export function extractPayload(envelope: JsonRpcResponse, opts: ExtractOptions =
   return { display, toolFailed };
 }
 
+export function attachTerminalState(
+  display: unknown,
+  outcome: NativeCallOutcome,
+): unknown {
+  if (outcome.terminal_state === undefined || outcome.terminal_state === "") return display;
+  if (display === null || typeof display !== "object" || Array.isArray(display)) return display;
+  const record = display as Record<string, unknown>;
+  const terminal: Record<string, unknown> = {
+    terminal_state: outcome.terminal_state,
+  };
+  if (outcome.error_symbol !== undefined && outcome.error_symbol !== "") {
+    terminal.error_symbol = outcome.error_symbol;
+  }
+  return { ...record, ...terminal };
+}
+
 export function taskResultFailed(result: unknown): boolean {
   if (result === null || typeof result !== "object" || Array.isArray(result)) return false;
   const record = result as { isError?: unknown; content?: unknown };
@@ -298,6 +389,15 @@ export function loadToolArguments(opts: GlobalOptions): Record<string, unknown> 
     throw new CliError(ExitCode.Usage, "tool arguments must be a JSON object.");
   }
   return args as Record<string, unknown>;
+}
+
+export function authTimeoutMs(opts: GlobalOptions): number | undefined {
+  if (opts.authTimeoutText === undefined) return undefined;
+  const value = Number(opts.authTimeoutText);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new CliError(ExitCode.Usage, `--auth-timeout must be a positive number of milliseconds, got: ${opts.authTimeoutText}`);
+  }
+  return Math.round(value);
 }
 
 export function callTimeoutSec(opts: GlobalOptions): number {

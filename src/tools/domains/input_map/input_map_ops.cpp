@@ -263,6 +263,51 @@ int64_t resolve_key_name_code(const std::string &name) {
   return 0;
 }
 
+namespace {
+
+bool apply_key_name_fields(JV &event_obj, std::string &error_message) {
+  for (const char *field : {"physical_keycode", "keycode"}) {
+    const std::string alias = std::string(field) + "_key";
+    auto *alias_field = event_obj.Find(alias);
+    if (alias_field == nullptr || !alias_field->IsString()) {
+      continue;
+    }
+    const std::string raw = alias_field->GetString();
+    auto it = KEY_NAME_TO_CODE.find(raw);
+    const int64_t code = it != KEY_NAME_TO_CODE.end() ? it->second
+                                                      : resolve_key_name_code(raw);
+    if (code == 0) {
+      error_message = "unknown key name in " + alias +
+                      " — use a KEY_* name (e.g. KEY_LEFT)";
+      return false;
+    }
+    event_obj[std::string(field)] = JV(code);
+  }
+  return true;
+}
+
+bool normalize_key_fields(JV &event_obj, std::string &error_message) {
+  for (const char *field : {"physical_keycode", "keycode"}) {
+    auto *fp = event_obj.Find(field);
+    if (fp && fp->IsString()) {
+      const std::string raw = fp->GetString();
+      auto it = KEY_NAME_TO_CODE.find(raw);
+      const int64_t code = (it != KEY_NAME_TO_CODE.end())
+                               ? it->second
+                               : resolve_key_name_code(raw);
+      if (code == 0) {
+        error_message = "unknown key name: " + raw +
+                        " — use a bare letter/digit (e.g. P, 0), a KEY_* name (e.g. "
+                        "KEY_P, KEY_SPACE) or a numeric keycode (e.g. 65)";
+        return false;
+      }
+      event_obj[field] = JV(code);
+    }
+  }
+  return apply_key_name_fields(event_obj, error_message);
+}
+} // namespace
+
 godot::Key resolve_input_key(const std::string &name) {
   std::string u = name;
   for (char &c : u)
@@ -334,24 +379,11 @@ JV handle_action_add_event(const JV &args) {
   }
   JV event_obj = *ep;
   if (event_class == "InputEventKey") {
-    for (const char *field : {"physical_keycode", "keycode"}) {
-      auto *fp = event_obj.Find(field);
-      if (fp && fp->IsString()) {
-        const std::string raw = fp->GetString();
-        auto it = KEY_NAME_TO_CODE.find(raw);
-        const int64_t code = (it != KEY_NAME_TO_CODE.end())
-                                 ? it->second
-                                 : resolve_key_name_code(raw);
-        if (code == 0) {
-          JV e(JV::object_tag);
-          e["error"] =
-              JV("unknown key name: " + raw +
-                 " — use a bare letter/digit (e.g. P, 0), a KEY_* name (e.g. "
-                 "KEY_P, KEY_SPACE) or a numeric keycode (e.g. 65)");
-          return e;
-        }
-        event_obj[field] = JV(code);
-      }
+    std::string key_error;
+    if (!normalize_key_fields(event_obj, key_error)) {
+      JV e(JV::object_tag);
+      e["error"] = JV(key_error);
+      return e;
     }
   }
   godot::Variant event_var = VariantJson::deserialize(event_obj, event_class);
@@ -600,23 +632,11 @@ JV handle_set_action_bundle(const JV &args) {
     }
     std::string event_class = class_field->GetString();
     if (event_class == "InputEventKey") {
-      for (const char *field : {"physical_keycode", "keycode"}) {
-        auto *fp = event_obj.Find(field);
-        if (fp && fp->IsString()) {
-          const std::string raw = fp->GetString();
-          auto it = KEY_NAME_TO_CODE.find(raw);
-          const int64_t code = (it != KEY_NAME_TO_CODE.end())
-                                   ? it->second
-                                   : resolve_key_name_code(raw);
-          if (code == 0) {
-            JV e(JV::object_tag);
-            e["error"] = JV(
-                "unknown key name: " + raw +
-                " — use a bare letter/digit (e.g. P, 0), a KEY_* name (e.g. KEY_P, KEY_SPACE) or a numeric keycode (e.g. 65)");
-            return e;
-          }
-          event_obj[field] = JV(code);
-        }
+      std::string key_error;
+      if (!normalize_key_fields(event_obj, key_error)) {
+        JV e(JV::object_tag);
+        e["error"] = JV(key_error);
+        return e;
       }
     }
   }

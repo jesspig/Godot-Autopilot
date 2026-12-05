@@ -7,6 +7,7 @@ import {
   findSpec,
   groupHelpText,
   leafHelpText,
+  rootHelpText,
 } from "../src/command-spec";
 
 function spec(path: string) {
@@ -28,6 +29,7 @@ describe("帮助输出快照", () => {
     expect(help).toContain("Action: gcp.editor.stop");
     expect(help).toContain("Flags for editor.stop:");
     expect(help).toContain("--force-stop");
+    expect(help).not.toContain("--port");
     expect(help).not.toContain("\n  --force  ");
     expect(help).toContain("Output: gda.result.v1 (envelope)");
     expect(help).toContain("Risk: high");
@@ -59,6 +61,12 @@ describe("帮助输出快照", () => {
     expect(groupHelpText("filter")).toBeUndefined();
   });
 
+  test("logs.show 帮助不再声明 --port", () => {
+    const help = leafHelpText(spec("logs.show"));
+    expect(help).toContain("--id");
+    expect(help).not.toContain("--port");
+  });
+
   test("gda commands --help 列出所有一级领域", () => {
     const help = commandsHelpText();
     expect(help).toContain("Usage:\n  gda commands --json");
@@ -66,4 +74,20 @@ describe("帮助输出快照", () => {
       expect(help).toContain(group.name);
     }
   });
+
+  test("根帮助由命令组与规格生成，覆盖全部命令组", () => {
+    const help = rootHelpText();
+    expect(help).toContain("Usage:\n  gda [global options] <command> [args...]");
+    for (const group of COMMAND_GROUPS) {
+      expect(help).toContain(`  ${group.name}`);
+    }
+    for (const alias of ["ping", "status", "call", "list", "docs", "install", "update"]) {
+      expect(help).toContain(`  ${alias}`);
+    }
+    expect(help).toContain("Exit codes:");
+    expect(help).toContain("130  interrupted");
+    expect(help).not.toContain("--quiet");
+    expect(help).not.toContain("--port");
+  });
+
 });

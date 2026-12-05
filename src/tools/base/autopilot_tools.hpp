@@ -29,8 +29,6 @@ public:
   bool has_tool(const godot::String &name) const;
   godot::Array list_tools() const;
   godot::Dictionary get_tool(const godot::String &name) const;
-  godot::Dictionary call_tool(const godot::String &name,
-                              const godot::Dictionary &args);
   godot::Dictionary rescan(const godot::String &directory);
 
   bool is_enabled() const;

@@ -65,22 +65,19 @@ include(skill_gen)
 # godot-autopilot — SHARED (GDExtension)
 # ====================================================================
 configure_file(src/core/version.hpp.in "${CMAKE_BINARY_DIR}/generated/version.hpp" @ONLY)
+configure_file(cli/src/version.ts.in "${CMAKE_CURRENT_SOURCE_DIR}/cli/src/version.ts" @ONLY)
 
 include(cmake/sources/gda_core.cmake)
-include(cmake/sources/api_core.cmake)
 include(cmake/sources/api_contract.cmake)
 include(cmake/sources/api_storage.cmake)
 include(cmake/sources/api_transport.cmake)
-include(cmake/sources/api_cli.cmake)
 include(cmake/sources/api_instance_guard.cmake)
 
 add_library(godot-autopilot SHARED
     ${GDA_CORE_SOURCES}
-    ${GDA_API_CORE_SOURCES}
     ${GDA_API_CONTRACT_SOURCES}
     ${GDA_API_STORAGE_SOURCES}
     ${GDA_API_TRANSPORT_SOURCES}
-    ${GDA_API_CLI_SOURCES}
     ${GDA_API_INSTANCE_GUARD_SOURCES}
     src/tools/domains/image/image_ops.cpp
     src/tools/domains/mesh/mesh_ops.cpp)
@@ -90,6 +87,8 @@ add_dependencies(godot-autopilot gda_skill_embed_header)
 set_target_properties(godot-autopilot PROPERTIES
     UNITY_BUILD ${GDA_UNITY_ENABLED}
     UNITY_BUILD_BATCH_SIZE ${GDA_UNITY_BATCH})
+
+gda_apply_job_pools(godot-autopilot)
 
 target_include_directories(godot-autopilot PRIVATE
     ${CMAKE_SOURCE_DIR}/src

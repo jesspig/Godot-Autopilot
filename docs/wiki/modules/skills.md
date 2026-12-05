@@ -1,14 +1,14 @@
 ---
 type: 模块文档
 title: 技能卡与 references
-description: CLI-only 技能书目录、入口卡契约、8 个 recipe 的八段结构、加载预算、构建管线与守卫规则
+description: CLI-only 技能书目录（24 个 .md：1 张入口卡 + 23 篇 references）、入口卡契约、8 个 recipe 的八段结构、加载预算、构建管线与守卫规则
 tags:
   - 模块
   - 技能
   - references
   - CLI
   - 守卫
-timestamp: "2026-11-26T09:00:00+08:00"
+timestamp: "2026-12-03T12:00:00+08:00"
 resource:
   - skills/
   - cli/scripts/build-skills-asset.ts
@@ -18,7 +18,7 @@ resource:
 
 # 技能卡与 references（`skills/`）
 
-> 当前状态：守卫检查结构、命令、flag、JSON 与预算，不描述 MCP 协议。
+> 当前状态：CLI 经 GCP 原生 IPC 与插件通信；守卫检查结构、命令、flag、JSON 与预算，不固化协议细节。
 
 ## 目录结构
 
@@ -33,8 +33,8 @@ resource:
 
 `SKILL.md` 必须同时满足：
 
-- CLI-only 词表（守卫 token 表见 `tests/guard/skills_guard.ts`）：不出现 `MCP`、`Model Context Protocol` 等旧协议词、旧端点配置 token 与 `godot://skills`、`search_tools`、`get_tool_detail`、`call_tool`、`list_categories`、`resources/list`、`resources/read`、`prompts/list`、`prompts/get`、`tasks/get`、`tasks/cancel`、`resultType`、`taskId` 与 `--direct`、`--transport`、`--no-fallback`、`--input`、`--async`。
-- CLI-only 健康探测：`gda ping`（或 `gda tool ping`），只描述为健康探测，不是 handshake。
+- CLI-only 词表（守卫 token 表见 `tests/guard/skills_guard.ts`）：不出现旧协议词、旧端点配置 token 与旧协议方法名、旧任务字段名，以及 `--direct`、`--transport`、`--no-fallback`、`--input`、`--async` 等退役 flag；工具名与命令一律以现役 CLI 契约为准。
+- CLI-only 健康探测：`gda ping`（或 `gda tool ping`），只描述为健康探测；底层为 GCP 原生 `hello` 请求。
 - 动态发现：`gda tool list`、`gda tool search`、`gda tool describe`；通用逃生口 `gda tool call`。工具名、数量与 schema 一律现场查询，不写死。
 - 确认：`--confirm` 与 `confirmation_required`；结果未知不重发。
 - 错误恢复：`gda doctor`、`gda job`。
@@ -51,9 +51,9 @@ resource:
 ## 命令、flag 与 JSON 契约
 
 - 命令与局部 flag 由 `cli/src/command-spec.ts`（`COMMAND_GROUPS`、`COMMAND_SPECS`、`LEGACY_ALIASES`、`FLAG_MIGRATIONS`）与 `cli/src/args.ts` 派生；守卫校验完整 `gda <group> <subcommand>` 与命令局部 flag，不再只校验顶层 `gda`。
-- 已迁移 flag（`--all`、`--force`、`--file`、`--probe` 等）分类为 `migrated-flag`，并给出替代 flag 提示；MCP 时代 flag 分类为 `mcp`。`skills_contract.test.ts` 暂过滤这两类，T-13 重写后移除过滤恢复严格断言。
+- 已迁移 flag（`--all`、`--force`、`--file`、`--probe` 等）分类为 `migrated-flag`，并给出替代 flag 提示；带旧协议迁移 token 的违规由守卫分类键 `mcp` 标记。`skills_contract.test.ts` 暂过滤这两类，T-13 重写后移除过滤恢复严格断言。
 - fenced JSON 必须可解析且为对象；key 限定为 `cli/src/output.ts` 的 envelope 控制键与工具参数 schema 键；含 `action` 时必须是非空字符串且在 CLI/工具 action 集合内。
-- 禁止易漂移事实：工具数量 `252`/`253`、别名数量 `325`、版本窗口 `0.4.x`/`0.6.x`/`0.4.0`/`0.6.0`，以及完整旧名→canonical 迁移表（表头含 alias/old/legacy/deprecated/canonical/migration 且带 Markdown 分隔行即命中）。
+- 禁止易漂移事实：工具数量、别名数量、版本窗口与完整旧名→canonical 迁移表（表头含 alias/old/legacy/deprecated/canonical/migration 且带 Markdown 分隔行即命中）；数值统一引用 [测试体系](../tests.md)「数值核算总表」。
 
 
 ## 加载预算
@@ -72,7 +72,7 @@ resource:
 - `bun run build:skills-asset` 执行 [`cli/scripts/build-skills-asset.ts`](../../../cli/scripts/build-skills-asset.ts)，生成 `cli/assets/skills.json`：`{schema_version, version, file_count, content_digest, files, retired}`。
 - `schema_version` 固定为 1；`file_count` 是文件数；`content_digest` 是版本与规范化文件树的 SHA-256，安装前复算，不匹配即拒绝安装。
 - `retired` 是退役目录名数组，供安装器精确清理；不参与内容嵌入。
-- 构建期 [`cmake/skill_gen.cmake`](../../../cmake/skill_gen.cmake) 调用 [`tools/embed_skills.ts`](../../../tools/embed_skills.ts)，把 `skills/` 嵌入 `build/generated/skill_content_embedded.h`；`SKILL_COUNT=1`。
+- 构建期 [`cmake/skill_gen.cmake`](../../../cmake/skill_gen.cmake) 调用 [`tools/embed_skills.ts`](../../../tools/embed_skills.ts)，把 `skills/` 嵌入 `build/generated/skill_content_embedded.h`；`SKILL_COUNT=1` 指技能书册数（1 张入口卡），当前 `skills/` 下共 24 个 `.md`（1 + 23 篇 references，含 8 个 recipe），文件数由 `file_count` 记录。
 - 两个生成物都由脚本产出，禁止手工编辑；改内容后重新运行构建脚本或重新 configure。
 
 ## 安装、升级同步与回滚
@@ -89,8 +89,8 @@ resource:
 
 - [`tests/guard/skills_guard.ts`](../../../tests/guard/skills_guard.ts)：`--self-test` 验证负例样本逐条被拒；普通模式对 `skills/` 全量检查并校验 asset 漂移。
 - [`cli/tests/skills_contract.test.ts`](../../../cli/tests/skills_contract.test.ts)：临时过滤已迁移 flag 的 `migrated-flag` 与带迁移 token 的 `mcp` 违规，其余违规必须为空。
-- [`tests/unit/skill_gen_test.cpp`](../../../tests/unit/skill_gen_test.cpp)：纯 `ToolCatalog`/ToolSpec 构造 fixture，不依赖 MCP SDK；校验零 MCP、零漂移事实、入口卡 CLI-only、recipe 八段与反引号 action 回验。
-- [`tests/unit/skill_resources_test.cpp`](../../../tests/unit/skill_resources_test.cpp)：仅测试 `godot://skills` URI 解析与内容解析，不使用 MCP SDK fixture。
+- [`tests/unit/skill_gen_test.cpp`](../../../tests/unit/skill_gen_test.cpp)：纯 `ToolCatalog`/ToolSpec 构造 fixture，不依赖协议 SDK；校验零旧协议词、零漂移事实、入口卡 CLI-only、recipe 八段与反引号 action 回验。
+- [`tests/unit/skill_resources_test.cpp`](../../../tests/unit/skill_resources_test.cpp)：仅测试技能书嵌入清单与内容解析，不使用协议 SDK fixture。
 - 常用验证：`bun tests/guard/skills_guard.ts --self-test`、`bun tests/guard/skills_guard.ts`、`ctest --preset debug -R "Skill|skills_guard"`、`bun test cli/tests`。
 
 ## 维护步骤（改结构时）
@@ -104,7 +104,7 @@ resource:
 
 | 症状 | 原因 | 首步动作 |
 |---|---|---|
-| `mcp` / `migrated-flag` | 正文仍含旧协议词或已迁移 flag | 已改为 CLI-only 写法（守卫保留历史分类键） |
+| `mcp` / `migrated-flag` | 正文仍含旧协议词或已迁移 flag | 改为 CLI-only 写法（守卫保留分类键） |
 | `drift-count` / `drift-version` / `drift-alias-table` | 固化数量、版本窗口或迁移表 | 改为动态发现规则 |
 | `entry-cli-only` / `entry-routing` | 入口卡缺启动/发现/确认/恢复/路由 | 补齐入口卡契约 |
 | `recipe-missing` / `recipe-id` / `recipe-sections` | recipe 缺失、ID 不匹配或少段 | 按八段结构重排 |

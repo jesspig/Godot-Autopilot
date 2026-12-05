@@ -5,8 +5,8 @@
 #include "core/export_guard.hpp"
 #include "core/observability/log_system.hpp"
 #include "core/resource_registry.hpp"
-#include "tools/domains/debugger/debugger_ops.hpp"
 #include "tools/base/dispatch.hpp"
+#include "tools/base/domain_hooks.hpp"
 #include "tools/base/runtime_ops.hpp"
 #include "tools/base/tool_invoke.hpp"
 #include "util/error_util.hpp"
@@ -260,7 +260,7 @@ bool compile_and_map_errors(ExecContext &ctx, std::string &error_out) {
 
   ctx.script->set_source_code(godot::String::utf8(ctx.wrapped.c_str()));
 
-  size_t compile_log_before = godot_autopilot::debugger_ops::capture_log_count();
+  size_t compile_log_before = godot_autopilot::domain_hooks::debugger_log_count();
   godot::Error parse_err = ctx.script->reload();
   if (parse_err != godot::OK) {
     int code = static_cast<int>(parse_err);
@@ -270,7 +270,7 @@ bool compile_and_map_errors(ExecContext &ctx, std::string &error_out) {
     std::string message = gdscript_wrap::compose_compile_failure_message(
         "GDScript compilation failed: " + err_name +
             " (code " + std::to_string(code) + ")",
-        godot_autopilot::debugger_ops::capture_new_error_text(
+        godot_autopilot::domain_hooks::debugger_new_error_text(
             compile_log_before),
         ctx.wrapped,
         [&](const std::string &captured) {
@@ -287,7 +287,7 @@ bool compile_and_map_errors(ExecContext &ctx, std::string &error_out) {
 }
 
 bool run_with_timeout(ExecContext &ctx, std::string &error_out) {
-  size_t log_before = godot_autopilot::debugger_ops::capture_log_count();
+  size_t log_before = godot_autopilot::domain_hooks::debugger_log_count();
 
   ctx.child_count_before = 0;
   ctx.scene_root_for_leak = nullptr;
@@ -353,9 +353,9 @@ bool run_with_timeout(ExecContext &ctx, std::string &error_out) {
 
     ctx.result = temp_node->call(fn_name);
     ctx.new_error_text =
-        godot_autopilot::debugger_ops::capture_new_error_text(log_before);
+        godot_autopilot::domain_hooks::debugger_new_error_text(log_before);
     ctx.new_output_text =
-        godot_autopilot::debugger_ops::capture_new_output_text(log_before);
+        godot_autopilot::domain_hooks::debugger_new_output_text(log_before);
     ctx.execution_time_ms = elapsed_ms_since(ctx.start_time);
     if (is_timeout_sentinel(ctx.result) ||
         ctx.execution_time_ms >= ctx.timeout_ms) {
@@ -502,9 +502,9 @@ void batch_undo_snapshot(godot::UndoRedo *&history, uint64_t &version_before,
   }
   const tools::TraceContext ctx = tools::capture_trace_context();
   auto state = std::make_shared<UndoHistorySnapshot>();
-  dispatch::BoundedWaitOutcome outcome =
-      dispatch::run_bounded_on_main_thread(
-          get_editor_queue(), "batch_execute undo snapshot", state,
+  dispatch::SubmitOutcome outcome = dispatch::submit_with_budget(
+      get_editor_queue(), dispatch::make_submit_request("undo snapshot", GDA_DISPATCH_WAIT_DEFAULT_MS),
+      dispatch::bind_state_task(state,
           [state, ctx](UndoHistorySnapshot &snapshot) {
             tools::ScopedTraceContext restore(ctx);
             if (ExportGuard::is_exporting()) {
@@ -526,8 +526,7 @@ void batch_undo_snapshot(godot::UndoRedo *&history, uint64_t &version_before,
             snapshot.history = manager->get_history_undo_redo(history_id);
             if (snapshot.history)
               snapshot.version_before = snapshot.history->get_version();
-          },
-          GDA_DISPATCH_WAIT_DEFAULT_MS);
+          }));
   if (!outcome.ok) {
     error = outcome.error;
     return;
@@ -548,9 +547,9 @@ bool batch_rollback_undo(godot::UndoRedo *history, uint64_t version_before,
   }
   const tools::TraceContext ctx = tools::capture_trace_context();
   auto state = std::make_shared<BatchUndoRollback>();
-  dispatch::BoundedWaitOutcome outcome =
-      dispatch::run_bounded_on_main_thread(
-          get_editor_queue(), "batch_execute undo rollback", state,
+  dispatch::SubmitOutcome outcome = dispatch::submit_with_budget(
+      get_editor_queue(), dispatch::make_submit_request("undo rollback", GDA_DISPATCH_WAIT_DEFAULT_MS),
+      dispatch::bind_state_task(state,
           [state, history, version_before, ctx](BatchUndoRollback &result) {
             tools::ScopedTraceContext restore(ctx);
             if (ExportGuard::is_exporting()) {
@@ -564,468 +563,13 @@ bool batch_rollback_undo(godot::UndoRedo *history, uint64_t version_before,
                 break;
               ++result.rolled_back;
             }
-          },
-          GDA_DISPATCH_WAIT_DEFAULT_MS);
+          }));
   if (!outcome.ok) {
     return false;
   }
   rollback.actions_created = state->actions_created;
   rollback.rolled_back = state->rolled_back;
   return true;
-}
-
-godot_autopilot::util::JsonValue handle_batch_execute(const godot_autopilot::util::JsonValue &args) {
-  LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
-                            "batch_execute called");
-  if (ExportGuard::is_exporting()) {
-    return dispatch::export_blocked_json_result();
-  }
-
-  auto *ops = args.Find("operations");
-  if (!ops || !ops->IsArray()) {
-    godot_autopilot::util::JsonValue e(godot_autopilot::util::JsonValue::object_tag);
-    e["error"] =
-        godot_autopilot::util::JsonValue("missing required parameter: operations (array)");
-    return e;
-  }
-  constexpr size_t BATCH_MAX_OPERATIONS = 256;
-  if (ops->GetArray().size() > BATCH_MAX_OPERATIONS)
-    return util::error_json("operations exceeds maximum of 256 items");
-
-  bool stop_on_error = true;
-  auto *stop = args.Find("stop_on_error");
-  if (stop && !stop->IsBool())
-    return util::error_json("stop_on_error must be a boolean");
-  if (stop)
-    stop_on_error = stop->GetBool();
-
-  bool rollback_on_error = false;
-  auto *rollback = args.Find("rollback_on_error");
-  if (rollback && !rollback->IsBool())
-    return util::error_json("rollback_on_error must be a boolean");
-  if (rollback)
-    rollback_on_error = rollback->GetBool();
-
-  bool await_async = false;
-  auto *await_async_p = args.Find("await_async");
-  if (await_async_p && !await_async_p->IsBool())
-    return util::error_json("await_async must be a boolean");
-  if (await_async_p)
-    await_async = await_async_p->GetBool();
-
-  const bool can_wait_off_main_thread =
-      runtime_ops::has_editor_queue() &&
-      !get_editor_queue().is_main_thread();
-
-  godot::UndoRedo *history = nullptr;
-  uint64_t version_before = 0;
-  if (stop_on_error && rollback_on_error && runtime_ops::has_editor_queue()) {
-    std::string snapshot_error;
-    batch_undo_snapshot(history, version_before, snapshot_error);
-    if (snapshot_error == dispatch::export_blocked_error_text()) {
-      return dispatch::export_blocked_json_result();
-    }
-  }
-
-  godot_autopilot::util::JsonValue results(godot_autopilot::util::JsonValue::array_tag);
-  int succeeded = 0;
-  int failed = 0;
-  int pending_count = 0;
-  bool stopped = false;
-  size_t stopped_after = 0;
-  int64_t undoable_successes = 0;
-  auto note_undoable = [&](const godot_autopilot::util::JsonValue &value) {
-    const godot_autopilot::util::JsonValue *undoable = value.Find("undoable");
-    if (undoable != nullptr && undoable->IsBool() && undoable->GetBool())
-      ++undoable_successes;
-  };
-
-  const auto &arr = ops->GetArray();
-  std::vector<godot_autopilot::util::JsonValue> payloads;
-  std::vector<bool> op_ok;
-  payloads.reserve(arr.size());
-  op_ok.reserve(arr.size());
-  auto push_payload = [&](const godot_autopilot::util::JsonValue &item) {
-    const auto *st = item.Find("status");
-    const bool ok =
-        st != nullptr && st->IsString() && st->GetString() == "ok";
-    op_ok.push_back(ok);
-    const godot_autopilot::util::JsonValue *v = nullptr;
-    if (ok) {
-      v = item.Find("data");
-      if (v == nullptr)
-        v = item.Find("result");
-    } else {
-      v = item.Find("error");
-      if (v == nullptr)
-        v = item.Find("result");
-    }
-    if (v != nullptr) {
-      if (ok && v->IsObject() && v->Size() == 1u) {
-        if (const godot_autopilot::util::JsonValue *unwrapped = v->Find("result")) {
-          payloads.push_back(*unwrapped);
-          return;
-        }
-        if (const godot_autopilot::util::JsonValue *unwrapped = v->Find("data")) {
-          payloads.push_back(*unwrapped);
-          return;
-        }
-      }
-      payloads.push_back(*v);
-    } else
-      payloads.push_back(godot_autopilot::util::JsonValue());
-  };
-  std::function<bool(godot_autopilot::util::JsonValue &, size_t, std::string &)> resolve_refs =
-      [&](godot_autopilot::util::JsonValue &node, size_t cur, std::string &error_out) -> bool {
-    if (node.IsString()) {
-      const std::string s = node.GetString();
-      if (s == "$prev") {
-        if (cur == 0) {
-          error_out = "unresolvable reference '$prev': no previous operation";
-          return false;
-        }
-        node = payloads[cur - 1];
-        return true;
-      }
-      const std::string kPrefix = "$steps[";
-      if (s.compare(0, kPrefix.size(), kPrefix) == 0) {
-        const std::string kResultSuffix = "].result";
-        const std::string kErrorSuffix = "].error";
-        const std::string kDataSuffix = "].data";
-        int kind = 0;
-        std::string middle;
-        if (s.size() > kPrefix.size() + kResultSuffix.size() &&
-            s.compare(s.size() - kResultSuffix.size(), kResultSuffix.size(),
-                      kResultSuffix) == 0) {
-          kind = 1;
-          middle = s.substr(kPrefix.size(),
-                            s.size() - kPrefix.size() - kResultSuffix.size());
-        } else if (s.size() > kPrefix.size() + kErrorSuffix.size() &&
-                   s.compare(s.size() - kErrorSuffix.size(),
-                             kErrorSuffix.size(), kErrorSuffix) == 0) {
-          kind = 2;
-          middle = s.substr(kPrefix.size(),
-                            s.size() - kPrefix.size() - kErrorSuffix.size());
-        } else if (s.size() > kPrefix.size() + kDataSuffix.size() &&
-                   s.compare(s.size() - kDataSuffix.size(),
-                             kDataSuffix.size(), kDataSuffix) == 0) {
-          kind = 3;
-          middle = s.substr(kPrefix.size(),
-                            s.size() - kPrefix.size() - kDataSuffix.size());
-        } else {
-          return true;
-        }
-        int64_t parsed = 0;
-        const bool valid = util::parse_signed_decimal_int64(middle, parsed);
-        const long long n = static_cast<long long>(parsed);
-        if (!valid || n < 0 ||
-            n >= static_cast<long long>(arr.size())) {
-          error_out =
-              "unresolvable reference '" + s + "': index out of range";
-          return false;
-        }
-        if (n >= static_cast<long long>(cur)) {
-          error_out = "unresolvable reference '" + s +
-                      "': forward reference (operation " + middle +
-                      " has not executed yet)";
-          return false;
-        }
-        const size_t idx = static_cast<size_t>(n);
-        if ((kind == 1 || kind == 3) && !op_ok[idx]) {
-          error_out = "unresolvable reference '" + s +
-                      "': wrong status (operation " + middle +
-                      " did not succeed)";
-          return false;
-        }
-        if (kind == 2 && op_ok[idx]) {
-          error_out = "unresolvable reference '" + s +
-                      "': wrong status (operation " + middle +
-                      " did not fail)";
-          return false;
-        }
-        node = payloads[idx];
-        return true;
-      }
-      return true;
-    }
-    if (node.IsObject()) {
-      for (auto &kv : node.GetObject()) {
-        if (!resolve_refs(kv.second, cur, error_out))
-          return false;
-      }
-      return true;
-    }
-    if (node.IsArray()) {
-      for (auto &el : node.GetArray()) {
-        if (!resolve_refs(el, cur, error_out))
-          return false;
-      }
-      return true;
-    }
-    return true;
-  };
-  for (size_t i = 0; i < arr.size(); ++i) {
-    godot_autopilot::util::JsonValue result_item(godot_autopilot::util::JsonValue::object_tag);
-    result_item["index"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(i));
-    if (ExportGuard::is_exporting()) {
-      result_item["status"] = godot_autopilot::util::JsonValue("error");
-      result_item["error"] =
-          godot_autopilot::util::JsonValue(dispatch::export_blocked_error_text());
-      result_item["code"] = godot_autopilot::util::JsonValue("export_in_progress");
-      push_payload(result_item);
-      results.PushBack(std::move(result_item));
-      ++failed;
-      if (stop_on_error) {
-        stopped = true;
-        stopped_after = i + 1;
-        break;
-      }
-      continue;
-    }
-
-    const auto &op = arr[i];
-    if (!op.IsObject()) {
-      result_item["status"] = godot_autopilot::util::JsonValue("error");
-      result_item["error"] = godot_autopilot::util::JsonValue("operation is not an object");
-      push_payload(result_item);
-      results.PushBack(std::move(result_item));
-      ++failed;
-      if (stop_on_error) {
-        stopped = true;
-        stopped_after = i + 1;
-        break;
-      }
-      continue;
-    }
-
-    auto *tool = op.Find("tool");
-    if (!tool || !tool->IsString()) {
-      result_item["status"] = godot_autopilot::util::JsonValue("error");
-      result_item["error"] = godot_autopilot::util::JsonValue("missing required field: tool");
-      push_payload(result_item);
-      results.PushBack(std::move(result_item));
-      ++failed;
-      if (stop_on_error) {
-        stopped = true;
-        stopped_after = i + 1;
-        break;
-      }
-      continue;
-    }
-
-    std::string tool_name = tool->GetString();
-    result_item["tool"] = godot_autopilot::util::JsonValue(tool_name);
-
-    godot_autopilot::util::JsonValue tool_args(godot_autopilot::util::JsonValue::object_tag);
-    if (auto *a = op.Find("args")) {
-      if (!a->IsObject()) {
-        result_item["status"] = godot_autopilot::util::JsonValue("error");
-        result_item["error"] = godot_autopilot::util::JsonValue("operation args must be an object");
-        push_payload(result_item);
-        results.PushBack(std::move(result_item));
-        ++failed;
-        if (stop_on_error) {
-          stopped = true;
-          stopped_after = i + 1;
-          break;
-        }
-        continue;
-      }
-      tool_args = *a;
-    }
-
-    {
-      std::string ref_error;
-      if (!resolve_refs(tool_args, i, ref_error)) {
-        std::string reference;
-        const std::size_t quote_begin = ref_error.find('\'');
-        const std::size_t quote_end =
-            quote_begin == std::string::npos
-                ? std::string::npos
-                : ref_error.find('\'', quote_begin + 1);
-        if (quote_end != std::string::npos) {
-          reference =
-              ref_error.substr(quote_begin + 1, quote_end - quote_begin - 1);
-        }
-        LogSystem::instance().log_detailed(
-            LogLevel::Warning, LogCategory::Tools,
-            "batch_execute step " + std::to_string(i) + " reference error",
-            "step=" + std::to_string(i) + " tool=" + tool_name +
-                " variable=" + reference + " err=" + ref_error);
-        result_item["status"] = godot_autopilot::util::JsonValue("error");
-        result_item["error"] = godot_autopilot::util::JsonValue(ref_error);
-        push_payload(result_item);
-        results.PushBack(std::move(result_item));
-        ++failed;
-        if (stop_on_error) {
-          stopped = true;
-          stopped_after = i + 1;
-          break;
-        }
-        continue;
-      }
-    }
-
-    godot_autopilot::util::JsonValue handler_result = dispatch::call_handler(
-        tool_name, tool_args, dispatch::capture_depth_context());
-
-    int64_t pending_id = 0;
-    const bool has_pending_marker =
-        runtime_ops::payload_is_pending(handler_result, &pending_id);
-    int64_t job_id = 0;
-    const bool is_game_job =
-        runtime_ops::payload_is_game_job(handler_result, &job_id);
-    const bool is_deferred_wait = handler_result.Find("__gda_wait") != nullptr;
-    if (is_game_job || is_deferred_wait || has_pending_marker) {
-      if (!await_async && (is_game_job || has_pending_marker)) {
-        result_item["status"] = godot_autopilot::util::JsonValue("error");
-        result_item["error"] = godot_autopilot::util::JsonValue(
-            "async game op '" + tool_name +
-            "' is not awaited by batch_execute (await_async=false) — call it "
-            "via call_tool to receive the response, or set await_async=true to "
-            "wait inside the batch");
-        std::string discard_detail;
-        runtime_ops::discard_pending(pending_id, discard_detail);
-        result_item["detail"] = godot_autopilot::util::JsonValue(discard_detail);
-        push_payload(result_item);
-        results.PushBack(std::move(result_item));
-        ++failed;
-        if (stop_on_error) {
-          stopped = true;
-          stopped_after = i + 1;
-          break;
-        }
-        continue;
-      }
-      if (!can_wait_off_main_thread) {
-        std::string discard_detail;
-        if (has_pending_marker || is_game_job)
-          runtime_ops::discard_pending(pending_id, discard_detail);
-        result_item["status"] = godot_autopilot::util::JsonValue("error");
-        result_item["error"] = godot_autopilot::util::JsonValue(
-            "await_async cannot wait on the editor main thread — invoke "
-            "batch_execute directly (not through call_tool) so the wait runs "
-            "on the transport thread");
-        result_item["detail"] = godot_autopilot::util::JsonValue(discard_detail);
-        if (is_deferred_wait) {
-          const godot_autopilot::util::JsonValue released = dispatch::resolve_deferred_wait(
-              tool_name, std::move(handler_result));
-          if (released.Find("error") != nullptr)
-            result_item["detail"] = godot_autopilot::util::JsonValue(released.Dump());
-        }
-        push_payload(result_item);
-        results.PushBack(std::move(result_item));
-        ++failed;
-        if (stop_on_error) {
-          stopped = true;
-          stopped_after = i + 1;
-          break;
-        }
-        continue;
-      }
-      int64_t wait_ms = GDA_DEFAULT_TIMEOUT_MS;
-      if (auto *timeout_p = handler_result.Find("timeout_ms");
-          timeout_p && timeout_p->IsInt() && timeout_p->GetInt() > 0)
-        wait_ms = timeout_p->GetInt();
-      godot_autopilot::util::JsonValue awaited;
-      if (is_game_job || is_deferred_wait) {
-        awaited = dispatch::resolve_deferred_wait(tool_name,
-                                                  std::move(handler_result));
-      } else {
-        awaited = runtime_ops::wait_pending_response(pending_id, wait_ms);
-        if (!awaited.Contains("error") &&
-            (tool_name == "capture_game_viewport" ||
-             awaited.IsObject() && awaited.Contains("path")))
-          awaited = runtime_ops::finalize_capture_response(awaited,
-                                                           handler_result);
-      }
-      const bool awaited_error =
-          awaited.IsObject() && !batch_detail::op_succeeded(awaited);
-      result_item["status"] = godot_autopilot::util::JsonValue(awaited_error ? "error" : "ok");
-      if (awaited_error) {
-        if (auto *awaited_err = awaited.Find("error");
-            awaited_err && awaited_err->IsString())
-          result_item["error"] = *awaited_err;
-      }
-      result_item["data"] = awaited;
-      result_item["result"] = std::move(awaited);
-      push_payload(result_item);
-      results.PushBack(std::move(result_item));
-      if (awaited_error) {
-        ++failed;
-        if (stop_on_error) {
-          stopped = true;
-          stopped_after = i + 1;
-          break;
-        }
-      } else {
-        note_undoable(awaited);
-        ++succeeded;
-      }
-      continue;
-    }
-
-    const bool handler_failed = !batch_detail::op_succeeded(handler_result);
-    if (handler_failed) {
-      const godot_autopilot::util::JsonValue *err = handler_result.Find("error");
-      const godot_autopilot::util::JsonValue fallback_error(godot_autopilot::util::JsonValue(
-          err != nullptr && err->IsString()
-              ? err->GetString()
-              : std::string("tool returned a structured or runtime error")));
-      const godot_autopilot::util::JsonValue &error_value = (err != nullptr && err->IsString()) ? *err : fallback_error;
-      result_item["status"] = godot_autopilot::util::JsonValue("error");
-      result_item["error"] = error_value;
-      godot_autopilot::util::JsonValue error_body(godot_autopilot::util::JsonValue::object_tag);
-      error_body["error"] = error_value;
-      result_item["result"] = std::move(error_body);
-      push_payload(result_item);
-      results.PushBack(std::move(result_item));
-      ++failed;
-      if (stop_on_error) {
-        stopped = true;
-        stopped_after = i + 1;
-        break;
-      }
-    } else {
-      note_undoable(handler_result);
-      result_item["status"] = godot_autopilot::util::JsonValue("ok");
-      result_item["data"] = handler_result;
-      result_item["result"] = std::move(handler_result);
-      push_payload(result_item);
-      results.PushBack(std::move(result_item));
-      ++succeeded;
-    }
-  }
-
-  godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
-  r["results"] = std::move(results);
-  int64_t executed = succeeded + failed + pending_count;
-  int64_t skipped = static_cast<int64_t>(arr.size()) - executed;
-  r["total"] = godot_autopilot::util::JsonValue(executed);
-  r["succeeded"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(succeeded));
-  r["failed"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(failed));
-  r["pending"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(pending_count));
-  r["skipped"] = godot_autopilot::util::JsonValue(skipped);
-  if (stopped) {
-    r["note"] =
-        godot_autopilot::util::JsonValue("stopped at operation " + std::to_string(stopped_after) +
-                       "/" + std::to_string(arr.size()) +
-                       " (stop_on_error=true); " + std::to_string(skipped) +
-                       " remaining operations were not executed. Set "
-                       "stop_on_error=false to run all operations.");
-    if (history && runtime_ops::has_editor_queue()) {
-      BatchUndoRollback rollback;
-      if (batch_rollback_undo(history, version_before, rollback)) {
-        const BatchRollbackReport report = batch_rollback_report(
-            rollback.actions_created, undoable_successes, rollback.rolled_back);
-        r["rolled_back"] = godot_autopilot::util::JsonValue(rollback.rolled_back);
-        r["rollback_partial"] = godot_autopilot::util::JsonValue(report.partial);
-      }
-    }
-  }
-  LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
-                            "batch_execute completed");
-  return r;
 }
 
 godot_autopilot::util::JsonValue handle_code_execute(const godot_autopilot::util::JsonValue &args) {

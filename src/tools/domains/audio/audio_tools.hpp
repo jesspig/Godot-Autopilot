@@ -11,6 +11,7 @@
 
 #include "tools/domains/audio/audio_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace audio_tools {
@@ -111,8 +112,8 @@ inline ToolAlias audio_alias(const char *name, const char *canonical,
   alias.adapt_args = [action](const godot_autopilot::util::JsonValue &args) {
     return audio_args_with_action(args, action);
   };
-  alias.deprecated_since = "0.4.0";
-  alias.removal_version = "0.6.0";
+  alias.deprecated_since = tool_lifecycle::kDeprecatedSince;
+  alias.removal_version = tool_lifecycle::kRemovalVersion;
   return alias;
 }
 
@@ -240,20 +241,21 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   v.reserve(5);
   v.push_back(make_spec_tool(with_aliases(
       audio_action_spec(
-          ToolSpec{
-              "audio_bus",
-              "Audio bus management, actions: get_layout (default serialized AudioBusLayout with every effect chain), set_layout (replace the whole layout), get_info (bus count, all bus names and, with bus_index, one bus volume/mute/solo/bypass/effect count), info (acceptance metrics for one bus: peak_left_db/peak_right_db plus peaks_db per channel, effect_count and effects with their class names, send, channels, mix_rate, speaker_mode and driver_name; bus_index defaults to 0), set_volume (decibels), set_mute, set_solo, set_bypass (skip effects without removing them), add_effect (instantiate an AudioEffect subclass into a bus slot). Every change applies immediately to editor playback. Requires action plus the parameters named by that action; bus_index 0 is Master. Deprecated aliases: get_audio_bus_layout, get_audio_bus_count, get_audio_bus_name, set_audio_bus_layout, set_audio_bus_volume_db, set_audio_bus_mute, set_audio_bus_solo, set_audio_bus_bypass_effects, add_audio_bus_effect.",
-              "Audio",
-              {"audio", "bus", "layout", "get_audio_bus_layout",
+          ToolSpec::builder()
+              .name("audio_bus")
+              .desc("Audio bus management, actions: get_layout (default serialized AudioBusLayout with every effect chain), set_layout (replace the whole layout), get_info (bus count, all bus names and, with bus_index, one bus volume/mute/solo/bypass/effect count), info (acceptance metrics for one bus: peak_left_db/peak_right_db plus peaks_db per channel, effect_count and effects with their class names, send, channels, mix_rate, speaker_mode and driver_name; bus_index defaults to 0), set_volume (decibels), set_mute, set_solo, set_bypass (skip effects without removing them), add_effect (instantiate an AudioEffect subclass into a bus slot). Every change applies immediately to editor playback. Requires action plus the parameters named by that action; bus_index 0 is Master. Deprecated aliases: get_audio_bus_layout, get_audio_bus_count, get_audio_bus_name, set_audio_bus_layout, set_audio_bus_volume_db, set_audio_bus_mute, set_audio_bus_solo, set_audio_bus_bypass_effects, add_audio_bus_effect.")
+              .category("Audio")
+              .tags({"audio", "bus", "layout", "get_audio_bus_layout",
                "get_audio_bus_count", "get_audio_bus_name",
                "set_audio_bus_layout", "set_audio_bus_volume_db",
                "set_audio_bus_mute", "set_audio_bus_solo",
                "set_audio_bus_bypass_effects", "add_audio_bus_effect",
-               "volume", "mute", "solo", "bypass", "effect"},
-              SideEffect::None,
-              tool_flags::kNone,
-              kAudioBusParams,
-              audio_ops::handle_audio_bus},
+               "volume", "mute", "solo", "bypass", "effect"})
+              .side_effect(SideEffect::None)
+              .flags(tool_flags::kNone)
+              .params(kAudioBusParams)
+              .handler(audio_ops::handle_audio_bus)
+              .build(),
           {"get_layout", "set_layout", "get_info", "info", "set_volume",
            "set_mute", "set_solo", "set_bypass", "add_effect"},
           {"{\"action\":\"get_layout\"}",
@@ -310,19 +312,20 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       audio_action_spec(
-          ToolSpec{
-              "audio_player",
-              "Playback control for AudioStreamPlayer, AudioStreamPlayer2D and AudioStreamPlayer3D nodes, actions: play (optionally load stream_path first and start at from_position seconds), stop (keeps the stream assigned), set_volume (decibels on top of the bus volume), set_pitch (1.0 is normal speed), seek (to_position seconds, playing or stopped), get_position (current playback position in seconds). Requires node_path (scene-relative like 'Level1/Player' or absolute '/root/...') plus the parameters named by the action. Deprecated aliases: play_audio_player, stop_audio_player, set_audio_player_volume_db, set_audio_player_pitch_scale, seek_audio_player, get_audio_player_playback_position.",
-              "Audio",
-              {"audio", "stream", "player", "play_audio_player",
+          ToolSpec::builder()
+              .name("audio_player")
+              .desc("Playback control for AudioStreamPlayer, AudioStreamPlayer2D and AudioStreamPlayer3D nodes, actions: play (optionally load stream_path first and start at from_position seconds), stop (keeps the stream assigned), set_volume (decibels on top of the bus volume), set_pitch (1.0 is normal speed), seek (to_position seconds, playing or stopped), get_position (current playback position in seconds). Requires node_path (scene-relative like 'Level1/Player' or absolute '/root/...') plus the parameters named by the action. Deprecated aliases: play_audio_player, stop_audio_player, set_audio_player_volume_db, set_audio_player_pitch_scale, seek_audio_player, get_audio_player_playback_position.")
+              .category("Audio")
+              .tags({"audio", "stream", "player", "play_audio_player",
                "stop_audio_player", "set_audio_player_volume_db",
                "set_audio_player_pitch_scale", "seek_audio_player",
                "get_audio_player_playback_position", "volume", "pitch",
-               "seek", "position"},
-              SideEffect::None,
-              tool_flags::kNone,
-              kAudioPlayerParams,
-              audio_ops::handle_audio_player},
+               "seek", "position"})
+              .side_effect(SideEffect::None)
+              .flags(tool_flags::kNone)
+              .params(kAudioPlayerParams)
+              .handler(audio_ops::handle_audio_player)
+              .build(),
           {"play", "stop", "set_volume", "set_pitch", "seek", "get_position"},
           {"{\"action\":\"play\",\"node_path\":\"Level1/Player\",\"from_position\":0.0}",
            "{\"action\":\"stop\",\"node_path\":\"Level1/Player\"}",
@@ -343,17 +346,18 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       audio_action_spec(
-          ToolSpec{
-              "audio_device",
-              "Audio device management for the editor process, actions: list_outputs (array of output device names such as speakers and headphones), set_output (switch the editor output device), list_inputs (input device names plus current device, input_mix_rate and frames_available), set_input (switch the editor input device), get_input_status (current input device, input_mix_rate and frames_available without the device list). Device names returned by list_outputs and list_inputs are the valid values for set_output and set_input. A running game keeps its own devices. Deprecated aliases: get_audio_device_outputs, set_audio_device_output, get_audio_input_devices, get_audio_device_inputs, set_audio_device_input.",
-              "Audio",
-              {"audio", "device", "output", "input", "get_audio_device_outputs",
+          ToolSpec::builder()
+              .name("audio_device")
+              .desc("Audio device management for the editor process, actions: list_outputs (array of output device names such as speakers and headphones), set_output (switch the editor output device), list_inputs (input device names plus current device, input_mix_rate and frames_available), set_input (switch the editor input device), get_input_status (current input device, input_mix_rate and frames_available without the device list). Device names returned by list_outputs and list_inputs are the valid values for set_output and set_input. A running game keeps its own devices. Deprecated aliases: get_audio_device_outputs, set_audio_device_output, get_audio_input_devices, get_audio_device_inputs, set_audio_device_input.")
+              .category("Audio")
+              .tags({"audio", "device", "output", "input", "get_audio_device_outputs",
                "set_audio_device_output", "get_audio_input_devices",
-               "get_audio_device_inputs", "set_audio_device_input"},
-              SideEffect::None,
-              tool_flags::kNone,
-              kAudioDeviceParams,
-              audio_ops::handle_audio_device},
+               "get_audio_device_inputs", "set_audio_device_input"})
+              .side_effect(SideEffect::None)
+              .flags(tool_flags::kNone)
+              .params(kAudioDeviceParams)
+              .handler(audio_ops::handle_audio_device)
+              .build(),
           {"list_outputs", "set_output", "list_inputs", "set_input",
            "get_input_status"},
           {"{\"action\":\"list_outputs\"}",
@@ -376,17 +380,18 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       audio_action_spec(
-          ToolSpec{
-              "audio_capture",
-              "Audio input capture and in-memory WAV creation, actions: start (begin capturing the input device, optionally selecting device first), stop (drain the buffer into an AudioStreamWAV registered as 'memory://name'; optional format 8/16, mix_rate, stereo and max_frames, with 'truncated' when more than 1000000 frames were requested), create_wav (build an AudioStreamWAV from inline samples and register it as 'memory://name'; format 8/16, mix_rate default 44100, stereo means flat interleaved L/R pairs). WAV locators carry class, name, path, object_id, format, mix_rate, stereo and frames; save them to disk before assigning to node properties. Deprecated aliases: start_audio_input_capture, stop_audio_input_capture, create_audiostream_wav.",
-              "Audio",
-              {"audio", "input", "capture", "wav",
+          ToolSpec::builder()
+              .name("audio_capture")
+              .desc("Audio input capture and in-memory WAV creation, actions: start (begin capturing the input device, optionally selecting device first), stop (drain the buffer into an AudioStreamWAV registered as 'memory://name'; optional format 8/16, mix_rate, stereo and max_frames, with 'truncated' when more than 1000000 frames were requested), create_wav (build an AudioStreamWAV from inline samples and register it as 'memory://name'; format 8/16, mix_rate default 44100, stereo means flat interleaved L/R pairs). WAV locators carry class, name, path, object_id, format, mix_rate, stereo and frames; save them to disk before assigning to node properties. Deprecated aliases: start_audio_input_capture, stop_audio_input_capture, create_audiostream_wav.")
+              .category("Audio")
+              .tags({"audio", "input", "capture", "wav",
                "start_audio_input_capture", "stop_audio_input_capture",
-               "create_audiostream_wav"},
-              SideEffect::None,
-              tool_flags::kNone,
-              kAudioCaptureParams,
-              audio_ops::handle_audio_capture},
+               "create_audiostream_wav"})
+              .side_effect(SideEffect::None)
+              .flags(tool_flags::kNone)
+              .params(kAudioCaptureParams)
+              .handler(audio_ops::handle_audio_capture)
+              .build(),
           {"start", "stop", "create_wav"},
           {"{\"action\":\"start\"}",
            "{\"action\":\"stop\",\"name\":\"take1\",\"format\":16}",
@@ -397,11 +402,16 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
           audio_alias("create_audiostream_wav", "audio_capture",
                       "create_wav"),
       })));
-  v.push_back(make_spec_tool(ToolSpec{
-      "remove_audio_bus_effect",
-      "Remove an audio effect from a bus using its zero-based index within the bus effect chain. An out-of-range 'effect_index' returns an error, and removing the last effect leaves the bus with a plain chain. Query the current chain with audio_bus action='get_layout' first. Returns 'result' set to 'ok'. This tool is classified as a destructive side effect because it destroys the effect object that already exists inside the host, and no undo path is provided.",
-      "Audio", {"audio", "effect", "remove"}, SideEffect::Destructive, tool_flags::kNone,
-      kRemoveAudioBusEffectParams, audio_ops::handle_effect_remove}));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("remove_audio_bus_effect")
+      .desc("Remove an audio effect from a bus using its zero-based index within the bus effect chain. An out-of-range 'effect_index' returns an error, and removing the last effect leaves the bus with a plain chain. Query the current chain with audio_bus action='get_layout' first. Returns 'result' set to 'ok'. This tool is classified as a destructive side effect because it destroys the effect object that already exists inside the host, and no undo path is provided.")
+      .category("Audio")
+      .tags({"audio", "effect", "remove"})
+      .side_effect(SideEffect::Destructive)
+      .flags(tool_flags::kNone)
+      .params(kRemoveAudioBusEffectParams)
+      .handler(audio_ops::handle_effect_remove)
+      .build()));
   return v;
 }
 

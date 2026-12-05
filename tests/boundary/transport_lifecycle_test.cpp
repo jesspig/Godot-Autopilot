@@ -1,11 +1,14 @@
 #include "core/command_queue.hpp"
+#include "support/test_temp.hpp"
 #include "core/server_context.hpp"
 #include "tools/base/dispatch.hpp"
-#include "core/transport/http_transport_ext.hpp"
+#include "core/storage/instance_registry.hpp"
+#include "core/transport/ipc_endpoint.hpp"
 #include "core/transport/ipc_transport.hpp"
 #include "core/transport/ipc_waiters.hpp"
 #include "core/transport/port_recovery.hpp"
 #include "core/transport/transport_lifecycle.hpp"
+#include "util/json_value.hpp"
 #include "tools/base/register_all.hpp"
 
 #include <gtest/gtest.h>
@@ -15,11 +18,18 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 using godot_autopilot::InstanceRecord;
 using godot_autopilot::port_recovery::RecoveryPlan;
@@ -80,22 +90,6 @@ private:
   std::string name_;
   std::string previous_;
   bool had_previous_{false};
-};
-
-class NativeBindFailureContext : public godot_autopilot::ServerContext {
-public:
-  explicit NativeBindFailureContext(godot_autopilot::CommandQueue &queue)
-      : ServerContext(queue) {}
-  int bind_calls() const { return bind_calls_; }
-
-protected:
-  bool bind_transport() override {
-    ++bind_calls_;
-    return false;
-  }
-
-private:
-  int bind_calls_{0};
 };
 
 InstanceRecord make_record(const std::string &instance_id, int port, int pid,
@@ -239,7 +233,7 @@ TEST(IpcWaiterSetTest, CancelRejectsNewWaitersAndJoinWaitsForCompletion) {
   EXPECT_EQ(waiters.size(), 0u);
 }
 
-TEST(ServerContextRollbackTest, NativeBindFailureRollsBackAndAllowsRetry) {
+TEST(ServerContextRefusalTest, LegacyTransportEnvIsRejectedWithStructuredError) {
   const std::filesystem::path home =
       std::filesystem::temp_directory_path() /
       ("gda-t05-rollback-" +
@@ -252,27 +246,28 @@ TEST(ServerContextRollbackTest, NativeBindFailureRollsBackAndAllowsRetry) {
   ScopedEnv host_env("GODOT_AUTOPILOT_HOST", "127.0.0.1");
   ScopedEnv port_env("GODOT_AUTOPILOT_PORT", "9527");
 
-  godot_autopilot::http_transport_instance().stop();
   godot_autopilot::ipc_transport::ipc_transport_instance().stop();
   godot_autopilot::dispatch::clear_handlers();
   godot_autopilot::clear_active_registry();
 
   godot_autopilot::CommandQueue queue;
-  NativeBindFailureContext context(queue);
+  godot_autopilot::ServerContext context(queue);
   EXPECT_FALSE(context.start());
-  EXPECT_EQ(context.bind_calls(), 1);
   EXPECT_FALSE(context.is_running());
-  EXPECT_NE(context.last_error().find("native control plane bind failed"),
-            std::string::npos);
-  EXPECT_FALSE(godot_autopilot::http_transport_is_listening());
+  godot_autopilot::util::JsonValue error_doc;
+  ASSERT_NO_THROW(error_doc = godot_autopilot::util::JsonValue::Parse(
+                      context.last_error()));
+  const godot_autopilot::util::JsonValue *code = error_doc.Find("code");
+  ASSERT_NE(code, nullptr);
+  EXPECT_EQ(code->GetString(), "transport_env_refused");
+  EXPECT_NE(context.last_error().find("GODOT_AUTOPILOT_PORT"), std::string::npos);
+  EXPECT_NE(context.last_error().find("GODOT_AUTOPILOT_HOST"), std::string::npos);
   EXPECT_FALSE(
       godot_autopilot::ipc_transport::ipc_transport_instance().is_listening());
   EXPECT_TRUE(godot_autopilot::get_active_registry()->all_any().empty());
 
   EXPECT_FALSE(context.start());
-  EXPECT_EQ(context.bind_calls(), 2);
   EXPECT_FALSE(context.is_running());
-  EXPECT_FALSE(godot_autopilot::http_transport_is_listening());
   EXPECT_FALSE(
       godot_autopilot::ipc_transport::ipc_transport_instance().is_listening());
   EXPECT_TRUE(godot_autopilot::get_active_registry()->all_any().empty());
@@ -328,7 +323,7 @@ TEST(PortRecoveryTest, SkipsTheCurrentProcessRecord) {
 
 TEST(PortRecoveryTest, HintStaysEmptyWithoutResidualRecords) {
   const RecoveryPlan plan;
-  EXPECT_TRUE(build_hint(plan, 9527).empty());
+  EXPECT_TRUE(build_hint(plan).empty());
 }
 
 TEST(PortRecoveryTest, HintNamesResidualRecordsWithoutLeakingTokens) {
@@ -338,10 +333,10 @@ TEST(PortRecoveryTest, HintNamesResidualRecordsWithoutLeakingTokens) {
   };
   const RecoveryPlan plan = godot_autopilot::port_recovery::analyze(
       records, "C:/proj", 999, [](int pid) { return pid == 222; });
-  const std::string hint = build_hint(plan, 9527);
+  const std::string hint = build_hint(plan);
   EXPECT_NE(hint.find("gda-dead"), std::string::npos);
   EXPECT_NE(hint.find("gda-live"), std::string::npos);
-  EXPECT_NE(hint.find("9527"), std::string::npos);
+  EXPECT_NE(hint.find("endpoint is unreachable"), std::string::npos);
   EXPECT_EQ(hint.find("super-secret-token"), std::string::npos);
   EXPECT_EQ(hint.find("another-secret-token"), std::string::npos);
 }
@@ -350,11 +345,10 @@ TEST(PortRecoveryTest, DescribesResidualInstanceWithoutToken) {
   ResidualInstance residual;
   residual.instance_id = "gda-x";
   residual.pid = 42;
-  residual.port = 9527;
   const std::string text = describe(residual);
   EXPECT_NE(text.find("gda-x"), std::string::npos);
   EXPECT_NE(text.find("42"), std::string::npos);
-  EXPECT_NE(text.find("9527"), std::string::npos);
+  EXPECT_EQ(text.find("9527"), std::string::npos);
 }
 
 TEST(TransportLifecycleTest, FinalOutcomeJoinsOnlyFinishedWorkers) {
@@ -387,119 +381,209 @@ TEST(TransportLifecycleTest, InflightReleaseIsExactlyOnce) {
   EXPECT_FALSE(claim());
   EXPECT_EQ(releases, 1u);
 }
-
-TEST(TransportLifecycleTest, ForcedAbandonIsBoundedAndReleasesBudget) {
-  godot_autopilot::http_transport_instance().stop();
-  auto started = std::make_shared<std::promise<void>>();
-  auto started_future = started->get_future().share();
-  auto release = std::make_shared<std::promise<void>>();
-  auto release_future = release->get_future().share();
-  ASSERT_TRUE(godot_autopilot::http_transport_test_park_worker(
-      1, [started, release_future](const godot_autopilot::HttpRequest &,
-                                   godot_autopilot::HttpResponse &) {
-        started->set_value();
-        release_future.wait();
-      }));
-  ASSERT_TRUE(wait_until([&] {
-    return started_future.wait_for(std::chrono::milliseconds(0)) ==
-           std::future_status::ready;
-  }));
-  ASSERT_EQ(godot_autopilot::http_transport_global_pending_count(), 1u);
-  const size_t baseline =
-      godot_autopilot::http_transport_force_abandoned_count();
-  godot_autopilot::http_transport_instance().stop();
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 1u);
-  const auto reap_start = std::chrono::steady_clock::now();
-  const size_t joined = godot_autopilot::http_transport_reap_parked_workers();
-  const int64_t reap_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(
-          std::chrono::steady_clock::now() - reap_start)
-          .count();
-  EXPECT_LT(reap_ms, 2500);
-  EXPECT_EQ(joined, 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_bytes(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_force_abandoned_count(),
-            baseline + 1);
-  const auto second_start = std::chrono::steady_clock::now();
-  EXPECT_EQ(godot_autopilot::http_transport_reap_parked_workers(), 0u);
-  const int64_t second_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(
-          std::chrono::steady_clock::now() - second_start)
-          .count();
-  EXPECT_LT(second_ms, 100);
-  release->set_value();
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_bytes(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_force_abandoned_count(),
-            baseline + 1);
+TEST(IpcWaiterSetTest, ExceptionHandlerReturnsInflightAndReportsFailure) {
+  godot_autopilot::IpcWaiterSet waiters;
+  waiters.open();
+  std::atomic<int> reports{0};
+  std::promise<void> release;
+  std::shared_future<void> future = release.get_future().share();
+  std::atomic<bool> started{false};
+  ASSERT_TRUE(waiters.spawn(
+      [&](const auto &) {
+        started.store(true, std::memory_order_release);
+        future.wait();
+        throw std::runtime_error("boom");
+      },
+      [&]() { reports.fetch_add(1, std::memory_order_relaxed); }));
+  const auto deadline = std::chrono::steady_clock::now() +
+                        std::chrono::seconds(2);
+  while (!started.load(std::memory_order_acquire) &&
+         std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(started.load(std::memory_order_acquire));
+  release.set_value();
+  waiters.join();
+  EXPECT_EQ(reports.load(std::memory_order_relaxed), 1);
+  EXPECT_EQ(waiters.size(), 0u);
 }
 
-TEST(TransportLifecycleTest, ForcedAbandonDoesNotDoubleReleaseOtherJobs) {
-  godot_autopilot::http_transport_instance().stop();
-  auto started = std::make_shared<std::promise<void>>();
-  auto started_future = started->get_future().share();
-  auto release = std::make_shared<std::promise<void>>();
-  auto release_future = release->get_future().share();
-  ASSERT_TRUE(godot_autopilot::http_transport_test_park_worker(
-      3, [started, release_future](const godot_autopilot::HttpRequest &,
-                                   godot_autopilot::HttpResponse &) {
-        started->set_value();
-        release_future.wait();
-      }));
-  ASSERT_TRUE(wait_until([&] {
-    return started_future.wait_for(std::chrono::milliseconds(0)) ==
-               std::future_status::ready &&
-           godot_autopilot::http_transport_global_pending_count() == 3u;
-  }));
-  ASSERT_EQ(godot_autopilot::http_transport_global_pending_count(), 3u);
-  const size_t baseline =
-      godot_autopilot::http_transport_force_abandoned_count();
-  godot_autopilot::http_transport_instance().stop();
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 3u);
-  EXPECT_EQ(godot_autopilot::http_transport_reap_parked_workers(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_bytes(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_force_abandoned_count(),
-            baseline + 1);
-  release->set_value();
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_bytes(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_force_abandoned_count(),
-            baseline + 1);
+namespace {
+
+std::string owned_socket_path(const std::filesystem::path &dir, int pid,
+                              const std::string &suffix) {
+  return godot_autopilot::ipc_endpoint::derive_socket_path(
+      "proj", "C:/work/proj", dir.string(), dir.string(), pid, suffix);
 }
 
-TEST(TransportLifecycleTest, GracefulStopStillJoinsWithinBudget) {
-  godot_autopilot::http_transport_instance().stop();
-  std::atomic<bool> handled{false};
-  ASSERT_TRUE(godot_autopilot::http_transport_test_park_worker(
-      1, [&](const godot_autopilot::HttpRequest &,
-             godot_autopilot::HttpResponse &response) {
-        response.body = "ok";
-        handled.store(true, std::memory_order_release);
-      }));
-  ASSERT_TRUE(wait_until(
-      [&] { return handled.load(std::memory_order_acquire); }));
-  const size_t baseline =
-      godot_autopilot::http_transport_force_abandoned_count();
-  godot_autopilot::http_transport_test_close_parked_channels();
-  const auto stop_start = std::chrono::steady_clock::now();
-  godot_autopilot::http_transport_instance().stop();
-  const int64_t stop_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(
-          std::chrono::steady_clock::now() - stop_start)
-          .count();
-  EXPECT_LT(stop_ms, 2500);
-  EXPECT_EQ(godot_autopilot::http_transport_force_abandoned_count(), baseline);
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_count(), 0u);
-  EXPECT_EQ(godot_autopilot::http_transport_global_pending_bytes(), 0u);
-  const auto reap_start = std::chrono::steady_clock::now();
-  EXPECT_EQ(godot_autopilot::http_transport_reap_parked_workers(), 0u);
-  const int64_t reap_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(
-          std::chrono::steady_clock::now() - reap_start)
-          .count();
-  EXPECT_LT(reap_ms, 100);
+#ifndef _WIN32
+std::pair<std::uint64_t, std::uint64_t> socket_identity(
+    const std::string &path) {
+  struct stat info{};
+  if (::stat(path.c_str(), &info) != 0) {
+    return {0, 0};
+  }
+  return {static_cast<std::uint64_t>(info.st_dev),
+          static_cast<std::uint64_t>(info.st_ino)};
+}
+#endif
+
+} // namespace
+
+#ifndef _WIN32
+
+TEST(IpcOwnershipTest, TwoInstancesListenOnDistinctOwnedSockets) {
+  const std::filesystem::path dir =
+      gda_test::short_temp_root() /
+      ("gda-t09-two-" +
+       std::to_string(std::chrono::steady_clock::now()
+                          .time_since_epoch()
+                          .count()));
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  const std::string first = owned_socket_path(dir, 1111, "aaaaaaaa");
+  const std::string second = owned_socket_path(dir, 2222, "bbbbbbbb");
+  ASSERT_NE(first, second);
+
+  godot_autopilot::ipc_transport::IpcTransport transport_a;
+  godot_autopilot::ipc_transport::IpcTransport transport_b;
+  std::string error;
+  ASSERT_TRUE(transport_a.listen_unix(first, "token-a", error)) << error;
+  ASSERT_TRUE(transport_b.listen_unix(second, "token-b", error)) << error;
+  EXPECT_TRUE(std::filesystem::exists(first));
+  EXPECT_TRUE(std::filesystem::exists(second));
+  EXPECT_NE(transport_a.bound_dev(), 0u);
+  EXPECT_NE(transport_a.bound_ino(), 0u);
+  EXPECT_NE(socket_identity(first), socket_identity(second));
+
+  transport_a.stop();
+  EXPECT_FALSE(std::filesystem::exists(first));
+  EXPECT_TRUE(std::filesystem::exists(second));
+  EXPECT_TRUE(transport_b.is_listening());
+  transport_b.stop();
+  EXPECT_FALSE(std::filesystem::exists(second));
+  std::filesystem::remove_all(dir, ec);
+}
+
+TEST(IpcOwnershipTest, StopDoesNotRemoveReplacedInode) {
+  const std::filesystem::path dir =
+      gda_test::short_temp_root() /
+      ("gda-t09-inode-" +
+       std::to_string(std::chrono::steady_clock::now()
+                          .time_since_epoch()
+                          .count()));
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  const std::string path = owned_socket_path(dir, 3333, "cccccccc");
+  godot_autopilot::ipc_transport::IpcTransport transport;
+  std::string error;
+  ASSERT_TRUE(transport.listen_unix(path, "token", error)) << error;
+  const auto original = socket_identity(path);
+  std::filesystem::remove(path, ec);
+  std::ofstream replacement(path, std::ios::binary);
+  replacement << "other-owner";
+  replacement.close();
+  EXPECT_NE(socket_identity(path), original);
+  transport.stop();
+  EXPECT_TRUE(std::filesystem::exists(path));
+  std::filesystem::remove_all(dir, ec);
+}
+
+TEST(IpcOwnershipTest, DeadPidCleanupRemovesOnlyItsOwnSocket) {
+  const std::filesystem::path home =
+      gda_test::short_temp_root() /
+      ("gda-t09-deadpid-" +
+       std::to_string(std::chrono::steady_clock::now()
+                          .time_since_epoch()
+                          .count()));
+  const std::filesystem::path dir = home / "run";
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  ScopedEnv home_env("GODOT_AUTOPILOT_HOME", home.string());
+
+  const std::string path = owned_socket_path(dir, 999999, "dddddddd");
+  godot_autopilot::ipc_transport::IpcTransport transport;
+  std::string error;
+  ASSERT_TRUE(transport.listen_unix(path, "token", error)) << error;
+  const auto identity = socket_identity(path);
+
+  godot_autopilot::InstanceRecord dead;
+  dead.instance_id = "gda-dead-owner";
+  dead.port = 9527;
+  dead.pid = 999999;
+  dead.project_path = "C:/work/proj";
+  dead.endpoints.ipc.kind = "unix";
+  dead.endpoints.ipc.path = path;
+  dead.endpoints.ipc.token = "token";
+  dead.endpoints.ipc.dev = identity.first;
+  dead.endpoints.ipc.ino = identity.second;
+  dead.endpoints.ipc.pid = dead.pid;
+  dead.endpoints.ipc.created_at = 1000;
+  dead.endpoints.ipc.present = true;
+  ASSERT_TRUE(godot_autopilot::InstanceRegistry::write(dead));
+
+  EXPECT_EQ(godot_autopilot::port_recovery::cleanup_stale_for_start(
+                dead.project_path, 123456),
+            1u);
+  EXPECT_FALSE(std::filesystem::exists(path));
+  EXPECT_TRUE(godot_autopilot::InstanceRegistry::list_all().empty());
+  transport.stop();
+
+  const std::string live_path = owned_socket_path(dir, 123456, "eeeeeeee");
+  godot_autopilot::ipc_transport::IpcTransport live;
+  ASSERT_TRUE(live.listen_unix(live_path, "token", error)) << error;
+  godot_autopilot::InstanceRecord live_record;
+  live_record.instance_id = "gda-live-owner";
+  live_record.port = 9528;
+  live_record.pid = 123456;
+  live_record.project_path = dead.project_path;
+  live_record.endpoints.ipc.kind = "unix";
+  live_record.endpoints.ipc.path = live_path;
+  live_record.endpoints.ipc.token = "token";
+  live_record.endpoints.ipc.dev = live.bound_dev();
+  live_record.endpoints.ipc.ino = live.bound_ino();
+  live_record.endpoints.ipc.pid = live_record.pid;
+  live_record.endpoints.ipc.present = true;
+  ASSERT_TRUE(godot_autopilot::InstanceRegistry::write(live_record));
+  EXPECT_EQ(godot_autopilot::port_recovery::cleanup_stale_for_start(
+                dead.project_path, 123456),
+            0u);
+  EXPECT_TRUE(std::filesystem::exists(live_path));
+  godot_autopilot::InstanceRegistry::remove(live_record.instance_id);
+  live.stop();
+  std::filesystem::remove_all(home, ec);
+}
+
+#endif
+
+TEST(IpcOwnershipTest, RegistryRoundTripsOwnershipFields) {
+  const std::filesystem::path home =
+      gda_test::test_temp_root() /
+      ("gda-t09-record-" +
+       std::to_string(std::chrono::steady_clock::now()
+                          .time_since_epoch()
+                          .count()));
+  std::error_code ec;
+  std::filesystem::create_directories(home, ec);
+  ScopedEnv home_env("GODOT_AUTOPILOT_HOME", home.string());
+  godot_autopilot::InstanceRecord record = make_record(
+      "gda-owner", 9527, 4242, "C:/work/proj");
+  record.endpoints.ipc.kind = "tcp";
+  record.endpoints.ipc.host = "127.0.0.1";
+  record.endpoints.ipc.port = 12345;
+  record.endpoints.ipc.dev = 12;
+  record.endpoints.ipc.ino = 34;
+  record.endpoints.ipc.pid = 4242;
+  record.endpoints.ipc.created_at = 987654;
+  record.endpoints.ipc.present = true;
+  ASSERT_TRUE(godot_autopilot::InstanceRegistry::write(record));
+  const std::vector<godot_autopilot::InstanceRecord> records =
+      godot_autopilot::InstanceRegistry::list_all();
+  ASSERT_EQ(records.size(), 1u);
+  EXPECT_EQ(records.front().endpoints.ipc.dev, 12u);
+  EXPECT_EQ(records.front().endpoints.ipc.ino, 34u);
+  EXPECT_EQ(records.front().endpoints.ipc.pid, 4242);
+  EXPECT_EQ(records.front().endpoints.ipc.created_at, 987654);
+  godot_autopilot::InstanceRegistry::remove(record.instance_id);
+  std::filesystem::remove_all(home, ec);
 }

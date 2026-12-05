@@ -8,6 +8,7 @@
 
 #include "tools/domains/theme/theme_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace theme_tools {
@@ -256,36 +257,45 @@ inline godot_autopilot::util::JsonValue project_control_anchor_result(
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(3);
-  v.push_back(make_spec_tool(ToolSpec{
-      "get_theme_info",
-      "Inspect a saved .tres theme: lists every theme type it defines and the item names registered under each type, grouped into colors, constants, font_sizes and styleboxes. Use it before update_theme action=bundle to discover valid theme_type/varname pairs. Requires path. Returns path, type_count and the types array.",
-      "Theme", {"theme", "inspect"}, SideEffect::None, tool_flags::kNone,
-      kGetThemeInfoParams, theme_ops::handle_get_theme_info}));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "update_theme",
-      "Create or update a Theme resource on disk (WritesFile, no confirmation). action selects the operation: 'create' writes a new empty Theme at path (res:// .tres only; user:// rejected; missing directories are created and an existing file is never overwritten) and optionally stores base_type as resource metadata; 'bundle' loads the theme at path, applies every requested item from colors, constants, font_sizes and styleboxes (mapping theme_type to {varname: value}), then saves back once with a reload verification. Colors accept hex strings like \"#rrggbb\" or \"#rrggbbaa\" or objects {r,g,b,a} with floats in 0..1; constants and font_sizes take integers; styleboxes take StyleBoxFlat definitions with the same fields as the former set_theme_stylebox_flat. Use get_theme_info to discover valid type and name pairs. Example: {\"action\": \"create\", \"path\": \"res://themes/main.tres\"} or {\"action\": \"bundle\", \"path\": \"res://themes/main.tres\", \"colors\": {\"Button\": {\"font_color\": \"#ff0000\"}}}.",
-      "Theme", {"theme", "create", "bundle", "color", "constant", "font_size", "stylebox"},
-      SideEffect::WritesFile, tool_flags::kMutating,
-      kUpdateThemeParams, theme_ops::handle_update_theme,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("get_theme_info")
+      .desc("Inspect a saved .tres theme: lists every theme type it defines and the item names registered under each type, grouped into colors, constants, font_sizes and styleboxes. Use it before update_theme action=bundle to discover valid theme_type/varname pairs. Requires path. Returns path, type_count and the types array.")
+      .category("Theme")
+      .tags({"theme", "inspect"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kGetThemeInfoParams)
+      .handler(theme_ops::handle_get_theme_info)
+      .build()));
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("update_theme")
+      .desc("Create or update a Theme resource on disk (WritesFile, no confirmation). action selects the operation: 'create' writes a new empty Theme at path (res:// .tres only; user:// rejected; missing directories are created and an existing file is never overwritten) and optionally stores base_type as resource metadata; 'bundle' loads the theme at path, applies every requested item from colors, constants, font_sizes and styleboxes (mapping theme_type to {varname: value}), then saves back once with a reload verification. Colors accept hex strings like \"#rrggbb\" or \"#rrggbbaa\" or objects {r,g,b,a} with floats in 0..1; constants and font_sizes take integers; styleboxes take StyleBoxFlat definitions with the same fields as the former set_theme_stylebox_flat. Use get_theme_info to discover valid type and name pairs. Example: {\"action\": \"create\", \"path\": \"res://themes/main.tres\"} or {\"action\": \"bundle\", \"path\": \"res://themes/main.tres\", \"colors\": {\"Button\": {\"font_color\": \"#ff0000\"}}}.")
+      .category("Theme")
+      .tags({"theme", "create", "bundle", "color", "constant", "font_size", "stylebox"})
+      .side_effect(SideEffect::WritesFile)
+      .flags(tool_flags::kNone)
+      .params(kUpdateThemeParams)
+      .handler(theme_ops::handle_update_theme)
+      .raw_schema(schema::build_action_schema(
           kUpdateThemeActions, kUpdateThemeParams,
-          "create: write a new empty theme resource at path; bundle: apply colors, constants, font_sizes and styleboxes to an existing theme and save once"),
-      {},
-      {"update_theme action=create path=res://themes/main.tres",
-       "update_theme action=bundle path=res://themes/main.tres colors={\"Button\":{\"font_color\":\"#ff0000\"}}"}},
+          "create: write a new empty theme resource at path; bundle: apply colors, constants, font_sizes and styleboxes to an existing theme and save once"))
+      .aliases({})
+      .examples({"update_theme action=create path=res://themes/main.tres",
+       "update_theme action=bundle path=res://themes/main.tres colors={\"Button\":{\"font_color\":\"#ff0000\"}}"})
+      .build(),
       {
           ToolAlias{
               "create_theme_resource", "update_theme",
-              create_theme_args, {}, "0.4.0", "0.6.0"},
+              create_theme_args, {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "set_theme_item_bundle", "update_theme",
-              theme_bundle_args, {}, "0.4.0", "0.6.0"},
+              theme_bundle_args, {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "set_theme_color", "update_theme",
               [](const godot_autopilot::util::JsonValue &args) {
                 return theme_item_bundle_args(args, "colors", "color");
               },
-              {}, "0.4.0", "0.6.0",
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion,
               [](const godot_autopilot::util::JsonValue &args) {
                 return validate_theme_item_args(
                     args, "color", false, false,
@@ -297,7 +307,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
               [](const godot_autopilot::util::JsonValue &args) {
                 return theme_item_bundle_args(args, "constants", "constant");
               },
-              {}, "0.4.0", "0.6.0",
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion,
               [](const godot_autopilot::util::JsonValue &args) {
                 return validate_theme_item_args(
                     args, "constant", true, false,
@@ -309,7 +319,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
               [](const godot_autopilot::util::JsonValue &args) {
                 return theme_item_bundle_args(args, "font_sizes", "font_size");
               },
-              {}, "0.4.0", "0.6.0",
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion,
               [](const godot_autopilot::util::JsonValue &args) {
                 return validate_theme_item_args(
                     args, "font_size", true, false,
@@ -321,7 +331,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
               [](const godot_autopilot::util::JsonValue &args) {
                 return theme_item_bundle_args(args, "styleboxes", "stylebox");
               },
-              {}, "0.4.0", "0.6.0",
+              {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion,
               [](const godot_autopilot::util::JsonValue &args) {
                 return validate_theme_item_args(
                     args, "stylebox", false, true,
@@ -331,28 +341,32 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
               },
               project_theme_item_result},
       })));
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "update_control_layout",
-      "Change a Control node in the edited scene in one undo step (WritesScene, no confirmation). action selects the operation: 'apply' requires theme_path and control_path and assigns that .tres theme to the Control — only the in-memory scene changes, call save_editor_scene afterwards; 'layout' requires path (the Control node) and applies an optional preset (LayoutPreset integer 0..15) first, then anchors, offsets, size flags, grow directions and custom minimum size in fixed order — preset and anchors are mutually exclusive, and only the in-memory scene changes, call save_editor_scene to persist. Example: {\"action\": \"apply\", \"theme_path\": \"res://themes/main.tres\", \"control_path\": \"UI/Panel\"} or {\"action\": \"layout\", \"path\": \"UI/Panel\", \"preset\": 8}.",
-      "Theme", {"control", "layout", "anchor", "theme", "apply"},
-      SideEffect::WritesScene, tool_flags::kMutating | tool_flags::kSceneTarget | tool_flags::kUndoable,
-      kUpdateControlLayoutParams, theme_ops::handle_update_control_layout,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("update_control_layout")
+      .desc("Change a Control node in the edited scene in one undo step (WritesScene, no confirmation). action selects the operation: 'apply' requires theme_path and control_path and assigns that .tres theme to the Control — only the in-memory scene changes, call save_editor_scene afterwards; 'layout' requires path (the Control node) and applies an optional preset (LayoutPreset integer 0..15) first, then anchors, offsets, size flags, grow directions and custom minimum size in fixed order — preset and anchors are mutually exclusive, and only the in-memory scene changes, call save_editor_scene to persist. Example: {\"action\": \"apply\", \"theme_path\": \"res://themes/main.tres\", \"control_path\": \"UI/Panel\"} or {\"action\": \"layout\", \"path\": \"UI/Panel\", \"preset\": 8}.")
+      .category("Theme")
+      .tags({"control", "layout", "anchor", "theme", "apply"})
+      .side_effect(SideEffect::WritesScene)
+      .flags(tool_flags::kSceneTarget)
+      .params(kUpdateControlLayoutParams)
+      .handler(theme_ops::handle_update_control_layout)
+      .raw_schema(schema::build_action_schema(
           kUpdateControlLayoutActions, kUpdateControlLayoutParams,
-          "apply: assign a .tres theme to a Control node; layout: apply preset, anchors, offsets, size flags, grow and minimum size to a Control node"),
-      {},
-      {"update_control_layout action=apply theme_path=res://themes/main.tres control_path=UI/Panel",
-       "update_control_layout action=layout path=UI/Panel preset=8"}},
+          "apply: assign a .tres theme to a Control node; layout: apply preset, anchors, offsets, size flags, grow and minimum size to a Control node"))
+      .aliases({})
+      .examples({"update_control_layout action=apply theme_path=res://themes/main.tres control_path=UI/Panel",
+       "update_control_layout action=layout path=UI/Panel preset=8"})
+      .build(),
       {
           ToolAlias{
               "apply_theme_to_control", "update_control_layout",
-              apply_theme_args, {}, "0.4.0", "0.6.0"},
+              apply_theme_args, {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "set_control_layout", "update_control_layout",
-              layout_args, {}, "0.4.0", "0.6.0"},
+              layout_args, {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{
               "set_control_anchor_preset", "update_control_layout",
-              control_anchor_args, {}, "0.4.0", "0.6.0",
+              control_anchor_args, {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion,
               validate_control_anchor_args, project_control_anchor_result},
       })));
   return v;

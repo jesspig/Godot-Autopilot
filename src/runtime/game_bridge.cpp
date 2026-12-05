@@ -64,6 +64,28 @@ namespace godot_autopilot {
 namespace runtime {
 namespace game_bridge {
 
+namespace {
+
+struct ResponseBinding {
+  std::string op;
+  bool is_cancel = false;
+};
+
+std::mutex g_response_binding_mtx;
+std::unordered_map<int64_t, ResponseBinding> g_response_bindings;
+
+void record_response_binding(int64_t request_id, const std::string &op,
+                             bool is_cancel) {
+  if (request_id == 0)
+    return;
+  std::lock_guard<std::mutex> lock(g_response_binding_mtx);
+  if (g_response_bindings.size() > 512)
+    g_response_bindings.clear();
+  g_response_bindings[request_id] = ResponseBinding{op, is_cancel};
+}
+
+} // namespace
+
 JV error_result(const std::string &message) {
   JV r(JV::object_tag);
   r["error"] = JV(message);
@@ -818,6 +840,48 @@ GameNodeRect game_node_viewport_rect(godot::Node *node,
 
 }  // namespace
 
+namespace {
+
+struct UniformColorProbe {
+  bool uniform = false;
+  std::string color;
+};
+
+UniformColorProbe probe_uniform_color(const godot::Ref<godot::Image> &image) {
+  UniformColorProbe probe;
+  if (image.is_null() || image->is_empty())
+    return probe;
+  const int width = image->get_width();
+  const int height = image->get_height();
+  if (width <= 0 || height <= 0)
+    return probe;
+  const int step_x = std::max(1, width / 64);
+  const int step_y = std::max(1, height / 64);
+  godot::Color first = image->get_pixel(0, 0);
+  const int r0 = static_cast<int>(first.r * 255.0);
+  const int g0 = static_cast<int>(first.g * 255.0);
+  const int b0 = static_cast<int>(first.b * 255.0);
+  const int a0 = static_cast<int>(first.a * 255.0);
+  for (int y = 0; y < height; y += step_y) {
+    for (int x = 0; x < width; x += step_x) {
+      const godot::Color c = image->get_pixel(x, y);
+      if (static_cast<int>(c.r * 255.0) != r0 ||
+          static_cast<int>(c.g * 255.0) != g0 ||
+          static_cast<int>(c.b * 255.0) != b0 ||
+          static_cast<int>(c.a * 255.0) != a0) {
+        return probe;
+      }
+    }
+  }
+  probe.uniform = true;
+  char buf[64];
+  snprintf(buf, sizeof(buf), "#%02x%02x%02x", r0, g0, b0);
+  probe.color = buf;
+  return probe;
+}
+
+}  // namespace
+
 JV capture_viewport_now(const CaptureRequest &request, int64_t request_id) {
   godot::SceneTree *tree = get_scene_tree();
   if (!tree)
@@ -1062,6 +1126,25 @@ JV capture_viewport_now(const CaptureRequest &request, int64_t request_id) {
   r["path"] = JV(path);
   r["width"] = JV(static_cast<int64_t>(final_width));
   r["height"] = JV(static_cast<int64_t>(final_height));
+  const UniformColorProbe uniform_probe = probe_uniform_color(image);
+  if (uniform_probe.uniform) {
+    r["uniform_color"] = JV(uniform_probe.color);
+    r["diagnostic"] = JV(
+        "captured game viewport is a uniform color; verify the scene is "
+        "rendered (this may be a legitimate solid-color scene)");
+  }
+  if (auto *tree_for_diag = get_scene_tree()) {
+    r["node_count"] = JV(node_count::user_node_count(tree_for_diag));
+    godot::Node *scene_root = tree_for_diag->get_current_scene();
+    if (scene_root) {
+      godot::String scene_path = scene_root->get_scene_file_path();
+      if (scene_path.is_empty())
+        scene_path = godot::String(scene_root->get_name());
+      r["scene_root"] = JV(util::to_std(scene_path));
+    } else {
+      r["scene_root"] = JV("");
+    }
+  }
   if (has_region) {
     JV applied(JV::object_tag);
     applied["x"] = JV(static_cast<int64_t>(applied_region_x));
@@ -2107,6 +2190,13 @@ public:
       if (op_p->IsString())
         op = op_p->GetString();
     }
+    bool is_cancel = false;
+    if (auto *cancel_p = request.Find(GDA_FIELD_IS_CANCEL)) {
+      if (cancel_p->IsBool())
+        is_cancel = cancel_p->GetBool();
+    }
+    record_response_binding(request_id, op, is_cancel);
+
     JV params(JV::object_tag);
     if (auto *params_p = request.Find(GDA_FIELD_PARAMS)) {
       if (params_p->IsObject())
@@ -2553,6 +2643,16 @@ JV op_get_errors_grouped(int64_t group_limit) {
 
 void send_response(int64_t request_id, JV body) {
   body[GDA_FIELD_REQUEST_ID] = JV(request_id);
+  {
+    std::lock_guard<std::mutex> lock(g_response_binding_mtx);
+    auto it = g_response_bindings.find(request_id);
+    if (it != g_response_bindings.end()) {
+      if (!body.Contains(GDA_FIELD_OP))
+        body[GDA_FIELD_OP] = JV(it->second.op);
+      if (it->second.is_cancel && !body.Contains(GDA_FIELD_IS_CANCEL))
+        body[GDA_FIELD_IS_CANCEL] = JV(true);
+    }
+  }
   std::string serialized = body.Dump();
   if (serialized.size() > GDA_MAX_JSON_RESPONSE_BYTES) {
     body = error_result("JSON response exceeds the response limit of " +

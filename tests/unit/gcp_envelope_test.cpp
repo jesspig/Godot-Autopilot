@@ -1,6 +1,9 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -10,6 +13,42 @@
 namespace {
 
 using namespace gda::gcp;
+
+std::filesystem::path protocol_fixture_path() {
+  std::filesystem::path current = std::filesystem::current_path();
+  for (;;) {
+    const std::filesystem::path candidate =
+        current / "tests/contract/fixtures/protocol.json";
+    if (std::filesystem::exists(candidate)) {
+      return candidate;
+    }
+    if (!current.has_parent_path()) {
+      break;
+    }
+    const std::filesystem::path parent = current.parent_path();
+    if (parent == current) {
+      break;
+    }
+    current = parent;
+  }
+  return std::filesystem::path();
+}
+
+int fixture_number(const std::string &text, const std::string &key) {
+  const std::string needle = "\"" + key + "\":";
+  const std::size_t found = text.find(needle);
+  if (found == std::string::npos) {
+    return -1;
+  }
+  std::size_t start = found + needle.size();
+  while (start < text.size() && text[start] == ' ') {
+    ++start;
+  }
+  const std::size_t end = text.find_first_not_of("0123456789-", start);
+  return std::stoi(text.substr(start, end == std::string::npos
+                                       ? std::string::npos
+                                       : end - start));
+}
 
 } // namespace
 
@@ -46,9 +85,9 @@ TEST(GcpEnvelopeTest, ResponseStatusSetAndTerminality) {
   EXPECT_FALSE(is_terminal_status(Status::needs_confirmation));
 }
 
-TEST(GcpEnvelopeTest, ErrorCodesE06ThroughE15) {
+TEST(GcpEnvelopeTest, ErrorCodesE06ThroughE16) {
   const std::vector<ErrorEntry> &table = error_table();
-  ASSERT_EQ(table.size(), 10u);
+  ASSERT_EQ(table.size(), 14u);
   const char *expected[] = {
       "unsupported_version",
       "auth_failed",
@@ -60,6 +99,10 @@ TEST(GcpEnvelopeTest, ErrorCodesE06ThroughE15) {
       "confirmation_required",
       "task_not_found",
       "backpressure_exceeded",
+      "digest_mismatch",
+      "missing_parameter",
+      "invalid_type",
+      "unknown_parameter",
   };
   for (std::size_t index = 0; index < table.size(); ++index) {
     EXPECT_EQ(table[index].numeric, static_cast<int>(index + 6));
@@ -89,12 +132,12 @@ TEST(GcpEnvelopeTest, MethodSetCoversAllContractFamilies) {
       "catalog.describe",
       "call.start",
       "call.get",
-      "call.confirm",
       "task.list",
       "task.get",
       "task.cancel",
       "events.subscribe",
       "events.resume",
+      "events.unsubscribe",
       "trace.get",
   };
   for (std::size_t index = 0; index < methods.size(); ++index) {
@@ -129,27 +172,12 @@ TEST(GcpEnvelopeTest, CapabilityNegotiationIsIntersection) {
   EXPECT_FALSE(negotiate_capabilities(unsupported, requested, out));
 }
 
-TEST(GcpEnvelopeTest, ChallengeCarriesTtlAndParamDigest) {
-  Params params = {{"b", "2"}, {"a", "1"}};
-  Params reordered = {{"a", "1"}, {"b", "2"}};
+TEST(GcpEnvelopeTest, ParamDigestIsStableAndOrderIndependent) {
+  Params params{{"b", "2"}, {"a", "1"}};
+  Params reordered{{"a", "1"}, {"b", "2"}};
   EXPECT_EQ(param_digest(params), param_digest(reordered));
   EXPECT_EQ(param_digest(params).size(), 16u);
-  Challenge challenge = make_challenge(params, 100, 1000, "nonce-1");
-  EXPECT_EQ(challenge.ttl_ms, 100);
-  EXPECT_EQ(challenge.issued_at_ms, 1000);
-  EXPECT_EQ(challenge.nonce, "nonce-1");
-  EXPECT_EQ(challenge.param_digest, param_digest(params));
-  EXPECT_TRUE(challenge_matches(challenge, reordered));
-  EXPECT_FALSE(challenge_matches(challenge, Params{{"a", "9"}}));
-  EXPECT_TRUE(challenge_fresh(challenge, 1099));
-  EXPECT_FALSE(challenge_fresh(challenge, 1100));
-  EXPECT_FALSE(challenge_fresh(challenge, 999));
-  const std::string *value = find_param(params, "a");
-  ASSERT_NE(value, nullptr);
-  EXPECT_EQ(*value, "1");
-  EXPECT_EQ(find_param(params, "missing"), nullptr);
 }
-
 TEST(GcpEnvelopeTest, TaskStateMachineTransitions) {
   EXPECT_TRUE(can_transition(TaskState::pending, TaskState::running));
   EXPECT_TRUE(can_transition(TaskState::running, TaskState::cancelling));
@@ -235,12 +263,10 @@ TEST(GcpEnvelopeTest, ValidationByKind) {
   error_response.error = ErrorCode::result_unknown;
   error_response.error_message = "result_unknown";
   EXPECT_TRUE(validate_envelope(error_response).empty());
-  GcpEnvelope confirm_response = response;
-  confirm_response.status = Status::needs_confirmation;
-  confirm_response.confirmation =
-      make_challenge(request.params, 1000, 0, "nonce");
-  EXPECT_TRUE(validate_envelope(confirm_response).empty());
-
+  GcpEnvelope no_confirm_method = response;
+  no_confirm_method.method = "call.confirm";
+  EXPECT_FALSE(is_known_method(no_confirm_method.method));
+  EXPECT_FALSE(validate_envelope(no_confirm_method).empty());
   GcpEnvelope event;
   event.kind = Kind::event;
   event.id = "evt-1";
@@ -256,3 +282,23 @@ TEST(GcpEnvelopeTest, ValidationByKind) {
   bad_task_id.task_id = std::string();
   EXPECT_FALSE(validate_envelope(bad_task_id).empty());
 }
+
+TEST(GcpEnvelopeTest, SharedProtocolFixtureMatchesNativeConstants) {
+  const std::filesystem::path path = protocol_fixture_path();
+  ASSERT_FALSE(path.empty()) << "protocol.json not found from "
+                             << std::filesystem::current_path().string();
+  std::ifstream input(path, std::ios::binary);
+  ASSERT_TRUE(input.good()) << path.generic_string();
+  const std::string text((std::istreambuf_iterator<char>(input)),
+                         std::istreambuf_iterator<char>());
+  EXPECT_EQ(fixture_number(text, "envelope_version"), kEnvelopeVersion);
+  EXPECT_EQ(fixture_number(text, "default_deadline_ms"), kDefaultDeadlineMs);
+  EXPECT_EQ(fixture_number(text, "max_param_count"), kMaxParamCount);
+  EXPECT_EQ(fixture_number(text, "max_id_length"), kMaxIdLength);
+  EXPECT_EQ(fixture_number(text, "traceparent_length"), kTraceparentLength);
+  for (const ErrorEntry &entry : error_table()) {
+    const std::string symbol = to_string(entry.code);
+    EXPECT_EQ(fixture_number(text, symbol), entry.numeric) << symbol;
+  }
+}
+

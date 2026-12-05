@@ -8,6 +8,7 @@
 
 #include "tools/domains/tween/tween_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace tween_tools {
@@ -94,50 +95,65 @@ inline godot_autopilot::util::JsonValue tween_alias_rename(const godot_autopilot
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(3);
-  v.push_back(make_spec_tool(ToolSpec{
-      "game_tween",
-      "Create and control tween steps in the running game process over the runtime debug channel; requires a game launched from the editor whose project loads the godot-autopilot extension and confirm=true (GameRuntime). action='create' animates property from node_path to target_value over duration seconds (optional trans 0-10, ease 0-3, loops >= 0 where 0 is infinite, speed_scale); action='callback' calls callback_method on node_path (optional callback_args bound as literals); action='method' interpolates from_value to target_value over duration and passes each value to method_name on node_path; action='interval' inserts a wait of duration seconds; every step accepts parallel to run alongside the previous step and returns the game-side tween handle; action='control' plays, pauses, stops or kills that handle (tween_id + tween_action). Callback and method steps only accept method names that must exist on the node — no source code is evaluated. Read the active tweens with get_game_tween_list.",
-      "Game", {"game", "runtime", "tween", "create", "control", "callback",
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("game_tween")
+      .desc("Create and control tween steps in the running game process over the runtime debug channel; requires a game launched from the editor whose project loads the godot-autopilot extension and confirm=true (GameRuntime). action='create' animates property from node_path to target_value over duration seconds (optional trans 0-10, ease 0-3, loops >= 0 where 0 is infinite, speed_scale); action='callback' calls callback_method on node_path (optional callback_args bound as literals); action='method' interpolates from_value to target_value over duration and passes each value to method_name on node_path; action='interval' inserts a wait of duration seconds; every step accepts parallel to run alongside the previous step and returns the game-side tween handle; action='control' plays, pauses, stops or kills that handle (tween_id + tween_action). Callback and method steps only accept method names that must exist on the node — no source code is evaluated. Read the active tweens with get_game_tween_list.")
+      .category("Game")
+      .tags({"game", "runtime", "tween", "create", "control", "callback",
                "method", "interval", "parallel", "create_game_tween",
-               "control_game_tween"}, SideEffect::GameRuntime, tool_flags::kMutating,
-      kGameTweenParams, tween_ops::handle_game_tween_bundle,
-      schema::build_action_schema(kGameTweenActions, kGameTweenParams,
-                                  "Tween action: create|control|callback|method|interval"),
-      {
+               "control_game_tween"})
+      .side_effect(SideEffect::GameRuntime)
+      .flags(tool_flags::kNone)
+      .params(kGameTweenParams)
+      .handler(tween_ops::handle_game_tween_bundle)
+      .raw_schema(schema::build_action_schema(kGameTweenActions, kGameTweenParams,
+                                  "Tween action: create|control|callback|method|interval"))
+      .aliases({
           ToolAlias{"create_game_tween", "game_tween",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return tween_alias_action(args, "create");
                     },
-                    {}, "0.4.0", "0.6.0"},
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
           ToolAlias{"control_game_tween", "game_tween",
                     [](const godot_autopilot::util::JsonValue &args) {
                       return tween_alias_rename(args, "action", "tween_action",
                                                "control");
                     },
-                    {}, "0.4.0", "0.6.0"},
-      },
-      {"{\"action\":\"create\",\"node_path\":\"/root/Main/Player\",\"property\":\"position\",\"target_value\":{\"x\":10,\"y\":20},\"duration\":1.0}",
+                    {}, tool_lifecycle::kDeprecatedSince, tool_lifecycle::kRemovalVersion},
+      })
+      .examples({"{\"action\":\"create\",\"node_path\":\"/root/Main/Player\",\"property\":\"position\",\"target_value\":{\"x\":10,\"y\":20},\"duration\":1.0}",
        "{\"action\":\"callback\",\"node_path\":\"/root/Main/Player\",\"callback_method\":\"queue_free\"}",
        "{\"action\":\"interval\",\"duration\":0.5,\"parallel\":true}",
-       "{\"action\":\"control\",\"tween_id\":1,\"tween_action\":\"play\"}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "get_game_tween_list",
-      "List the active tweens in the running game process over the runtime debug channel, read-only: each entry carries the tween handle plus running and validity state for triage before game_tween action=control. Requires a game launched from the editor whose project loads the godot-autopilot extension.",
-      "Game", {"game", "runtime", "tween", "list"}, SideEffect::None, tool_flags::kNone,
-      kGetGameTweenListParams, tween_ops::handle_get_game_tween_list}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "tween_editor_property",
-      "Preview a tween step on a node of the currently edited scene without running the game: pass path (anchor node path in the edited scene) plus the fields named by action. action='property' (default when omitted) animates property to target_value (converted with the property_set chain) over duration seconds; action='callback' calls callback_method on the node with optional callback_args bound as literal values; action='method' interpolates from_value to target_value over duration and passes each value to method_name; action='interval' inserts a wait of duration seconds. Callback and method only accept method names that exist on the node (no source code is evaluated), keeping the preview limited to the property/method whitelist. The tween is created straight on the editor SceneTree via SceneTree::create_tween and its int64 handle is kept in the editor-side TweenStore for the session; optional trans (0-10), ease (0-3), loops (>= 0, 0 means infinite) and parallel shape the playback. Returns action, tween_id, path and running with scene_path and scene_unsaved so the caller can confirm which scene the preview node belongs to.",
-      "Game", {"game", "editor", "tween", "preview", "property", "callback",
-                "method", "interval", "parallel"}, SideEffect::WritesScene, tool_flags::kMutating,
-      kTweenEditorPropertyParams, tween_ops::handle_tween_editor_property,
-      schema::build_action_schema(
+       "{\"action\":\"control\",\"tween_id\":1,\"tween_action\":\"play\"}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("get_game_tween_list")
+      .desc("List the active tweens in the running game process over the runtime debug channel, read-only: each entry carries the tween handle plus running and validity state for triage before game_tween action=control. Requires a game launched from the editor whose project loads the godot-autopilot extension.")
+      .category("Game")
+      .tags({"game", "runtime", "tween", "list"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kGetGameTweenListParams)
+      .handler(tween_ops::handle_get_game_tween_list)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("tween_editor_property")
+      .desc("Preview a tween step on a node of the currently edited scene without running the game: pass path (anchor node path in the edited scene) plus the fields named by action. action='property' (default when omitted) animates property to target_value (converted with the property_set chain) over duration seconds; action='callback' calls callback_method on the node with optional callback_args bound as literal values; action='method' interpolates from_value to target_value over duration and passes each value to method_name; action='interval' inserts a wait of duration seconds. Callback and method only accept method names that exist on the node (no source code is evaluated), keeping the preview limited to the property/method whitelist. The tween is created straight on the editor SceneTree via SceneTree::create_tween and its int64 handle is kept in the editor-side TweenStore for the session; optional trans (0-10), ease (0-3), loops (>= 0, 0 means infinite) and parallel shape the playback. Returns action, tween_id, path and running with scene_path and scene_unsaved so the caller can confirm which scene the preview node belongs to.")
+      .category("Game")
+      .tags({"game", "editor", "tween", "preview", "property", "callback",
+                "method", "interval", "parallel"})
+      .side_effect(SideEffect::WritesScene)
+      .flags(tool_flags::kNone)
+      .params(kTweenEditorPropertyParams)
+      .handler(tween_ops::handle_tween_editor_property)
+      .raw_schema(schema::build_action_schema(
           kTweenEditorPropertyActions, kTweenEditorPropertyParams,
-          "Preview step: property|callback|method|interval"),
-      {},
-      {"{\"action\":\"property\",\"path\":\"Player/Sprite2D\",\"property\":\"position\",\"target_value\":{\"x\":10,\"y\":20},\"duration\":1.0}",
+          "Preview step: property|callback|method|interval"))
+      .aliases({})
+      .examples({"{\"action\":\"property\",\"path\":\"Player/Sprite2D\",\"property\":\"position\",\"target_value\":{\"x\":10,\"y\":20},\"duration\":1.0}",
        "{\"action\":\"callback\",\"path\":\"Player\",\"callback_method\":\"queue_free\"}",
-       "{\"action\":\"interval\",\"path\":\"Player\",\"duration\":0.5,\"parallel\":true}"}}));
+       "{\"action\":\"interval\",\"path\":\"Player\",\"duration\":0.5,\"parallel\":true}"})
+      .build()));
   return v;
 }
 

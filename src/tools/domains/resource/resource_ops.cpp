@@ -1,3 +1,4 @@
+#include "tools/domains/resource/remove_result.hpp"
 #include "tools/domains/resource/resource_ops.hpp"
 #include "tools/domains/resource/sidecar_transaction.hpp"
 #include "tools/domains/resource/uid_validation.hpp"
@@ -291,10 +292,10 @@ std::string scan_directory_case_conflict(const std::string &save_dir) {
           entry != godot::String(target.c_str()) &&
           entry.to_lower() == target_lower) {
         std::string conflict =
-            "directory case mismatch: 保存目录 \"" + target +
-            "\" 与已有目录 \"" + util::to_std(entry) +
-            "\" 仅大小写不同（Windows "
-            "大小写不敏感，可能引发资源加载警告）— 建议统一目录名大小写";
+            "directory case mismatch: save directory \"" + target +
+            "\" and existing directory \"" + util::to_std(entry) +
+            "\" differ only by case (Windows "
+            "is case-insensitive, which may cause resource loading warnings); use consistent directory name casing";
         parent_dir->list_dir_end();
         return conflict;
       }
@@ -594,9 +595,9 @@ bool try_resolve_resource_value(const godot_autopilot::util::JsonValue &val, god
   for (auto it = val.begin(); it != val.end(); ++it) {
     const std::string &key = it->first;
     if (!key.empty() && key[0] == '$') {
-      out_error = "unsupported resource reference format: 使用了 \"" + key +
-                  "\" 包装 — 支持格式: {\"path\": \"res://...\"}（磁盘资源）或 "
-                  "{\"resource\": \"memory://名称\"}（内存资源）或字符串路径 + "
+      out_error = "unsupported resource reference format: used \"" + key +
+                  "\" wrapper; supported formats: {\"path\": \"res://...\"} (disk resource) or "
+                  "{\"resource\": \"memory://name\"} (in-memory resource) or a string path + "
                   "type_hint";
       return true;
     }
@@ -623,8 +624,8 @@ bool try_resolve_resource_value(const godot_autopilot::util::JsonValue &val, god
       out_error =
           "memory resource not found: " + name +
           (is_mem ? " (create it with create_resource first)"
-                  : " — 建议使用 {\"path\": \"res://...\"}（磁盘资源）或 "
-                    "{\"resource\": \"memory://名称\"}（内存资源）");
+                  : "; use {\"path\": \"res://...\"} (disk resource) or "
+                    "{\"resource\": \"memory://name\"} (in-memory resource)");
       return true;
     }
     out = godot::Variant(res.ptr());
@@ -740,11 +741,14 @@ godot_autopilot::util::JsonValue handle_load_threaded(const godot_autopilot::uti
     return e;
   }
 
-  godot::Error err = loader->load_threaded_request(
+  const godot::Error err = loader->load_threaded_request(
       godot::String(normalized_path.c_str()), godot::String(type_hint.c_str()),
       use_sub_threads);
+  if (err != godot::Error::OK)
+    return util::engine_error_json(static_cast<int64_t>(err),
+                                     "resource_load_threaded");
   godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
-  r["result"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(err));
+  r["result"] = godot_autopilot::util::JsonValue("ok");
   return r;
 }
 
@@ -997,9 +1001,11 @@ godot_autopilot::util::JsonValue handle_save(const godot_autopilot::util::JsonVa
     }
   }
 
-  godot::Error err = saver->save(
+  const godot::Error err = saver->save(
       res, godot::String(dest_path.c_str()),
       static_cast<godot::BitField<godot::ResourceSaver::SaverFlags>>(flags));
+  if (err != godot::Error::OK)
+    return util::engine_error_json(static_cast<int64_t>(err), "resource_save");
   if (err == godot::OK) {
     sync_editor_and_uid_after_save(path, dest_path);
   }
@@ -1039,7 +1045,7 @@ godot_autopilot::util::JsonValue handle_save(const godot_autopilot::util::JsonVa
   }
 
   godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
-  r["result"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(err));
+  r["result"] = godot_autopilot::util::JsonValue("ok");
   if (err == godot::OK && has_oid) {
     r["cache"] = godot_autopilot::util::JsonValue("kept");
   }
@@ -1802,56 +1808,63 @@ godot_autopilot::util::JsonValue handle_remove(const godot_autopilot::util::Json
   if (it_force && it_force->IsBool())
     force = it_force->GetBool();
 
+  godot::String path_gs(path.c_str());
+  if (!godot::FileAccess::file_exists(path_gs) &&
+      !godot::DirAccess::dir_exists_absolute(path_gs)) {
+    godot_autopilot::util::JsonValue e(godot_autopilot::util::JsonValue::object_tag);
+    e["error"] = godot_autopilot::util::JsonValue("file does not exist: " + path);
+    return e;
+  }
+
+  std::string uid_str;
+  auto *ruid = godot::ResourceUID::get_singleton();
+  auto *loader = godot::ResourceLoader::get_singleton();
+  if (ruid && loader) {
+    const int64_t uid =
+        loader->get_resource_uid(godot::String(path.c_str()));
+    if (uid >= 0) {
+      uid_str = util::to_std(ruid->id_to_text(uid));
+    }
+  }
+
+  ResourceScanBudget dep_budget;
+  bool dep_truncated = false;
+  godot_autopilot::util::JsonValue dependents =
+      collect_reference_hits_budget(path, uid_str, std::string(), dep_budget, dep_truncated);
+  int64_t dep_count = 0;
+  for (const auto &entry : dependents.GetArray()) {
+    (void)entry;
+    dep_count++;
+  }
+
+  godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
+  resource_ops_detail::stamp_dependents(r, dependents, dep_count);
+
+  auto *editor_open = godot::EditorInterface::get_singleton();
+  if (editor_open) {
+    godot::PackedStringArray open_scenes = editor_open->get_open_scenes();
+    for (int i = 0; i < open_scenes.size(); i++) {
+      if (util::to_std(open_scenes[i]) == path) {
+        godot_autopilot::util::JsonValue open_tabs_arr(godot_autopilot::util::JsonValue::array_tag);
+        open_tabs_arr.PushBack(godot_autopilot::util::JsonValue(path));
+        r["open_tabs"] = std::move(open_tabs_arr);
+        break;
+      }
+    }
+  }
+
+  if (dep_truncated) {
+    r["scan_truncated"] = godot_autopilot::util::JsonValue(true);
+    godot_autopilot::util::JsonValue lim(godot_autopilot::util::JsonValue::object_tag);
+    lim["files_listed"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(dep_budget.files_listed));
+    lim["files_scanned"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(dep_budget.files_scanned));
+    lim["bytes_scanned"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(dep_budget.bytes_scanned));
+    if (!dep_budget.limit_reason.empty()) lim["reason"] = godot_autopilot::util::JsonValue(dep_budget.limit_reason);
+    r["scan_limit"] = std::move(lim);
+  }
+
   if (!force) {
-    if (!godot::FileAccess::file_exists(godot::String(path.c_str())) &&
-        !godot::DirAccess::dir_exists_absolute(godot::String(path.c_str()))) {
-      godot_autopilot::util::JsonValue e(godot_autopilot::util::JsonValue::object_tag);
-      e["error"] = godot_autopilot::util::JsonValue("file does not exist: " + path);
-      return e;
-    }
-    std::string uid_str;
-    auto *ruid = godot::ResourceUID::get_singleton();
-    auto *loader = godot::ResourceLoader::get_singleton();
-    if (ruid && loader) {
-      const int64_t uid =
-          loader->get_resource_uid(godot::String(path.c_str()));
-      if (uid >= 0) {
-        uid_str = util::to_std(ruid->id_to_text(uid));
-      }
-    }
-    ResourceScanBudget dep_budget;
-    bool dep_truncated = false;
-    godot_autopilot::util::JsonValue dependents =
-        collect_reference_hits_budget(path, uid_str, std::string(), dep_budget, dep_truncated);
-    int64_t dep_count = 0;
-    for (const auto &entry : dependents.GetArray()) {
-      (void)entry;
-      dep_count++;
-    }
-    godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
     r["would_delete"] = godot_autopilot::util::JsonValue(true);
-    r["dependents"] = std::move(dependents);
-    auto *editor_open = godot::EditorInterface::get_singleton();
-    if (editor_open) {
-      godot::PackedStringArray open_scenes = editor_open->get_open_scenes();
-      for (int i = 0; i < open_scenes.size(); i++) {
-        if (util::to_std(open_scenes[i]) == path) {
-          godot_autopilot::util::JsonValue open_tabs_arr(godot_autopilot::util::JsonValue::array_tag);
-          open_tabs_arr.PushBack(godot_autopilot::util::JsonValue(path));
-          r["open_tabs"] = std::move(open_tabs_arr);
-          break;
-        }
-      }
-    }
-    if (dep_truncated) {
-      r["scan_truncated"] = godot_autopilot::util::JsonValue(true);
-      godot_autopilot::util::JsonValue lim(godot_autopilot::util::JsonValue::object_tag);
-      lim["files_listed"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(dep_budget.files_listed));
-      lim["files_scanned"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(dep_budget.files_scanned));
-      lim["bytes_scanned"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(dep_budget.bytes_scanned));
-      if (!dep_budget.limit_reason.empty()) lim["reason"] = godot_autopilot::util::JsonValue(dep_budget.limit_reason);
-      r["scan_limit"] = std::move(lim);
-    }
     r["hint"] = godot_autopilot::util::JsonValue(
         "dry-run only: nothing was deleted (" + std::to_string(dep_count) +
         " referencing file(s) found); call again with force=true to move the "
@@ -1859,12 +1872,28 @@ godot_autopilot::util::JsonValue handle_remove(const godot_autopilot::util::Json
     return r;
   }
 
+  const std::string uid_sidecar = path + ".uid";
+  const bool has_sidecar =
+      godot::FileAccess::file_exists(godot::String(uid_sidecar.c_str()));
+
+  auto *os = godot::OS::get_singleton();
+  int64_t trash_error_code = -1;
+  bool trash_ok = false;
+  if (os) {
+    const godot::Error trash_err = os->move_to_trash(path_gs);
+    trash_error_code = static_cast<int64_t>(trash_err);
+    trash_ok = trash_err == godot::OK;
+  }
+  const resource_ops_detail::RemoveDisposition disposition =
+      resource_ops_detail::classify_remove_disposition(os != nullptr, trash_ok);
+  if (!resource_ops_detail::disposition_deletes(disposition)) {
+    return resource_ops_detail::trash_unavailable_error(path, dep_count,
+                                                       trash_error_code);
+  }
+
   TabCleanupResult tab_cleanup =
       close_open_scene_tabs(std::vector<std::string>{path});
 
-  godot::String path_gs(path.c_str());
-
-  auto *loader = godot::ResourceLoader::get_singleton();
   if (loader && loader->has_cached(path_gs)) {
     auto cached = loader->get_cached_ref(path_gs);
     if (cached.is_valid()) {
@@ -1872,34 +1901,17 @@ godot_autopilot::util::JsonValue handle_remove(const godot_autopilot::util::Json
     }
   }
 
-  const std::string uid_sidecar = path + ".uid";
-  const bool has_sidecar =
-      godot::FileAccess::file_exists(godot::String(uid_sidecar.c_str()));
-
-  auto *os = godot::OS::get_singleton();
-  bool trashed = false;
-  godot::Error err = godot::OK;
-  if (os) {
-    err = os->move_to_trash(path_gs);
-    trashed = err == godot::OK;
-  }
-  if (!trashed) {
-    err = godot::DirAccess::remove_absolute(path_gs);
-  }
-
   godot_autopilot::util::JsonValue sidecars_removed(godot_autopilot::util::JsonValue::array_tag);
-  if (err == godot::OK && has_sidecar) {
-    bool side_done = false;
-    if (os) {
-      side_done = os->move_to_trash(
-                        godot::String(uid_sidecar.c_str())) == godot::OK;
-    }
-    if (!side_done) {
-      side_done = godot::DirAccess::remove_absolute(
-                        godot::String(uid_sidecar.c_str())) == godot::OK;
-    }
+  godot_autopilot::util::JsonValue sidecars_failed(godot_autopilot::util::JsonValue::array_tag);
+  bool sidecar_failed = false;
+  if (has_sidecar) {
+    const bool side_done =
+        os && os->move_to_trash(godot::String(uid_sidecar.c_str())) == godot::OK;
     if (side_done) {
       sidecars_removed.PushBack(godot_autopilot::util::JsonValue(uid_sidecar));
+    } else {
+      sidecar_failed = true;
+      sidecars_failed.PushBack(godot_autopilot::util::JsonValue(uid_sidecar));
     }
   }
 
@@ -1910,12 +1922,20 @@ godot_autopilot::util::JsonValue handle_remove(const godot_autopilot::util::Json
       efs->update_file(path_gs);
     }
   }
-  godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
-  r["result"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(err));
-  if (err == godot::OK) {
-    r[trashed ? "trashed" : "permanent"] = godot_autopilot::util::JsonValue(true);
+
+  r["result"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(godot::OK));
+  resource_ops_detail::stamp_remove_result(r, disposition);
+  std::string hint = "file moved to the OS trash";
+  if (sidecar_failed) {
+    hint += "; .uid sidecar could not be trashed and was left in place";
+  } else if (has_sidecar) {
+    hint += "; .uid sidecar was moved to the OS trash";
   }
+  r["hint"] = godot_autopilot::util::JsonValue(hint);
   r["sidecars_removed"] = std::move(sidecars_removed);
+  if (!sidecars_failed.Empty()) {
+    r["sidecars_trash_failed"] = std::move(sidecars_failed);
+  }
   if (!tab_cleanup.open_tabs.empty()) {
     godot_autopilot::util::JsonValue open_tabs_arr(godot_autopilot::util::JsonValue::array_tag);
     for (const std::string &p : tab_cleanup.open_tabs) {
@@ -3604,7 +3624,7 @@ godot_autopilot::util::JsonValue handle_import_action(const godot_autopilot::uti
   std::string action;
   godot_autopilot::util::JsonValue error;
   if (!resolve_resource_action(args, "resource_import",
-                               {"reimport", "import_options"}, action,
+                               {"reimport", "import_status", "import_options"}, action,
                                error)) {
     return error;
   }
@@ -3613,6 +3633,9 @@ godot_autopilot::util::JsonValue handle_import_action(const godot_autopilot::uti
       return missing_action_parameter(action, "path or files");
     }
     return handle_reimport(args);
+  }
+  if (action == "import_status") {
+    return handle_import_status(args);
   }
   if (!require_string_for_action(args, action, "path", error)) {
     return error;

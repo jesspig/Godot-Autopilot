@@ -14,11 +14,9 @@ import {
 
 const PLUGIN_MANIFESTS = [
   "gda_core.cmake",
-  "api_core.cmake",
   "api_contract.cmake",
   "api_storage.cmake",
   "api_transport.cmake",
-  "api_cli.cmake",
   "api_instance_guard.cmake",
 ];
 const L1_MANIFESTS = [
@@ -26,11 +24,8 @@ const L1_MANIFESTS = [
   "api_unit_contract.cmake",
   "api_unit_storage.cmake",
   "api_unit_transport.cmake",
-  "api_unit_cli.cmake",
-  "api_unit_docs.cmake",
   "api_unit_instance_guard.cmake",
 ];
-const PROBE_MANIFESTS = ["api_probe.cmake"];
 const MANIFEST_BLOCK_PATTERN = /(?:set|add_executable)\s*\(([^)]*)\)/gs;
 const LIBRARY_BLOCK_PATTERN = /add_library\s*\(([^)]*)\)/gs;
 const VAR_REF_PATTERN = /\$\{[^}]+\}/;
@@ -60,6 +55,8 @@ type ScanResult = {
   productionEntries: Set<string>;
   srcActual: Set<string>;
   l1Entries: Set<string>;
+  testEntries: Set<string>;
+  testActual: Set<string>;
   globExemptOps: Set<string>;
   reverseExempt: Set<string>;
   errors: string[];
@@ -75,6 +72,7 @@ type FixtureSpec = {
   production: string[];
   l1?: L1FixtureEntry[];
   files?: string[];
+  testFiles?: string[];
   raw?: Record<string, string>;
   omitManifest?: string;
   omitSrc?: boolean;
@@ -141,6 +139,8 @@ function scanRoot(root: string): ScanResult {
       productionEntries: new Set<string>(),
       srcActual: new Set<string>(),
       l1Entries: new Set<string>(),
+      testEntries: new Set<string>(),
+      testActual: new Set<string>(),
       globExemptOps: new Set<string>(),
       reverseExempt: new Set<string>(),
       errors: [`src directory is not a directory: ${toPosix(path.relative(root, srcRoot))}`],
@@ -200,11 +200,30 @@ function scanRoot(root: string): ScanResult {
     errors.push(`production source missing from L1 manifests: ${item}`);
   }
 
-  return { productionEntries, srcActual, l1Entries, globExemptOps, reverseExempt, errors };
+  const testEntries = new Set<string>();
+  for (const name of L1_MANIFESTS) {
+    for (const token of parseManifestTokens(path.join(root, "cmake", "sources", name))) {
+      if (token.startsWith("tests/")) testEntries.add(token);
+    }
+  }
+
+  const testRoot = path.join(root, "tests");
+  const testActual = new Set(
+    isDirectory(testRoot)
+      ? walkFiles(testRoot)
+          .filter((file) => file.endsWith(".cpp"))
+          .map((file) => relativeSource(root, file))
+      : [],
+  );
+  for (const item of [...testEntries].filter((item) => !testActual.has(item)).sort()) {
+    errors.push(`L1 manifests list non-existent test source: ${item}`);
+  }
+
+  return { productionEntries, srcActual, l1Entries, testEntries, testActual, globExemptOps, reverseExempt, errors };
 }
 
 function summary(result: ScanResult): string {
-  return `source-manifest-guard src/*.cpp=${result.srcActual.size}, production=${result.productionEntries.size}, L1=${result.l1Entries.size}, glob-covered ops=${result.globExemptOps.size}, L1-exempt=${result.reverseExempt.size}; bidirectional closure clean`;
+  return `source-manifest-guard src/*.cpp=${result.srcActual.size}, production=${result.productionEntries.size}, L1=${result.l1Entries.size}, tests=${result.testEntries.size}, glob-covered ops=${result.globExemptOps.size}, L1-exempt=${result.reverseExempt.size}; bidirectional closure clean`;
 }
 
 function report(result: ScanResult): number {
@@ -230,7 +249,7 @@ function writeSourceList(root: string, name: string, variable: string, sources: 
 }
 
 function writeFixtureManifests(root: string): void {
-  for (const name of [...PLUGIN_MANIFESTS, ...L1_MANIFESTS, ...PROBE_MANIFESTS]) {
+  for (const name of [...PLUGIN_MANIFESTS, ...L1_MANIFESTS]) {
     writeSample(root, path.join("cmake", "sources", name), "set(FIXTURE_SOURCES)\n");
   }
 }
@@ -253,6 +272,7 @@ function writeFixture(root: string, spec: FixtureSpec): void {
     writeSample(root, path.join("cmake", "sources", name), content);
   }
   for (const file of spec.files ?? spec.production) writeSample(root, file, "");
+  for (const file of spec.testFiles ?? []) writeSample(root, file, "");
   if (spec.omitManifest) fs.rmSync(path.join(root, "cmake", "sources", spec.omitManifest));
   if (spec.omitSrc) fs.rmSync(path.join(root, "src"), { recursive: true, force: true });
 }
@@ -328,8 +348,8 @@ function runSelfTests(): number {
             sources: ["src/core.cpp"],
           },
           {
-            file: "api_unit_docs.cmake",
-            variable: "GDA_UNIT_DOCS_SOURCES",
+            file: "api_unit_instance_guard.cmake",
+            variable: "GDA_UNIT_INSTANCE_GUARD_SOURCES",
             sources: ["src/tools/base/tool_args.cpp"],
           },
         ],
@@ -392,9 +412,41 @@ function runSelfTests(): number {
     },
     {
       name: "可选清单读错误",
-      spec: { production: ["src/core.cpp"], omitManifest: "api_unit_docs.cmake" },
+      spec: { production: ["src/core.cpp"], omitManifest: "api_unit_instance_guard.cmake" },
       expectedErrors: [],
-      expectedReadError: "api_unit_docs.cmake",
+      expectedReadError: "api_unit_instance_guard.cmake",
+    },
+    {
+      name: "tests token 存在",
+      spec: {
+        production: ["src/core.cpp"],
+        l1: [
+          {
+            file: "api_unit_contract.cmake",
+            variable: "GDA_UNIT_CONTRACT_SOURCES",
+            sources: ["src/core.cpp", "tests/boundary/sample_test.cpp"],
+          },
+        ],
+        testFiles: ["tests/boundary/sample_test.cpp"],
+      },
+      expectedErrors: [],
+    },
+    {
+      name: "tests token 幽灵",
+      spec: {
+        production: ["src/core.cpp"],
+        l1: [
+          {
+            file: "api_unit_contract.cmake",
+            variable: "GDA_UNIT_CONTRACT_SOURCES",
+            sources: ["src/core.cpp", "tests/boundary/deleted_test.cpp"],
+          },
+        ],
+        testFiles: ["tests/boundary/sample_test.cpp"],
+      },
+      expectedErrors: [
+        "L1 manifests list non-existent test source: tests/boundary/deleted_test.cpp",
+      ],
     },
     {
       name: "src 目录缺失",
@@ -449,6 +501,10 @@ function runSelfTests(): number {
 function main(): number {
   const args = process.argv.slice(2);
   try {
+    if (args.length === 1 && args[0] === "--list") {
+      for (const item of [...scanRoot(ROOT).productionEntries].sort()) console.log(item);
+      return 0;
+    }
     if (args.length === 1 && args[0] === "--self-test") return runSelfTests();
     let root = ROOT;
     if (args.length === 2 && args[0] === "--root") {

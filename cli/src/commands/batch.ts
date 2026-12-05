@@ -4,15 +4,10 @@ import type { GlobalOptions } from "../args";
 import { toolRisk } from "../command-spec";
 import { CliError, ExitCode, isIpcRequestSent } from "../errors";
 import type { IpcEndpoint } from "../ipc/client";
-import {
-  callTool,
-  closeBatchIpcSession,
-  createBatchIpcSession,
-  META_DIRECT_TOOLS,
-} from "../rpc/client";
+import { nativeToolInvoke, type NativeCallOutcome } from "../discovery";
 import { normalizeEnvelope, recordConfirmation, writeEnvelope, batchStatus } from "../output";
 import type { ConfirmationSummary } from "../output";
-import { assertCallFamilyUsage, callTimeoutSec, extractPayload } from "../payload";
+import { assertCallFamilyUsage, callTimeoutSec, extractPayload, nativeExitCode } from "../payload";
 import { findById, findLiveByProject } from "../registry";
 import { resolveTarget, type TargetContext } from "../target";
 
@@ -42,7 +37,6 @@ export function batchExitCode(
     ExitCode.Usage,
     ExitCode.Transport,
     ExitCode.Interrupted,
-    ExitCode.UserDeclined,
     ExitCode.ConfirmationRequired,
   ];
   for (const code of priority) {
@@ -59,7 +53,44 @@ interface BatchOperation {
   confirm?: boolean;
 }
 
-function readBatchFile(filePath: string): BatchOperation[] {
+export interface BatchControl {
+  stop_on_error: boolean;
+  continue_on_error: boolean;
+}
+
+export function readBatchControl(parsed: unknown): BatchControl {
+  if (Array.isArray(parsed)) {
+    return { stop_on_error: false, continue_on_error: true };
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new CliError(ExitCode.Usage, "batch --args-file must be a JSON array of operations or an object with an operations array.");
+  }
+  const record = parsed as Record<string, unknown>;
+  const control: BatchControl = { stop_on_error: false, continue_on_error: true };
+  if (record.stop_on_error !== undefined) {
+    if (typeof record.stop_on_error !== "boolean") {
+      throw new CliError(ExitCode.Usage, "batch stop_on_error must be a boolean.");
+    }
+    control.stop_on_error = record.stop_on_error;
+  }
+  if (record.continue_on_error !== undefined) {
+    if (typeof record.continue_on_error !== "boolean") {
+      throw new CliError(ExitCode.Usage, "batch continue_on_error must be a boolean.");
+    }
+    control.continue_on_error = record.continue_on_error;
+  }
+  for (const key of Object.keys(record)) {
+    if (key === "operations" || key === "stop_on_error" || key === "continue_on_error") continue;
+    if (key === "rollback_on_error") continue;
+    throw new CliError(ExitCode.Usage, `batch unknown control key: ${key}.`);
+  }
+  if (control.stop_on_error && control.continue_on_error) {
+    throw new CliError(ExitCode.Usage, "batch stop_on_error and continue_on_error cannot both be true.");
+  }
+  return control;
+}
+
+function readBatchFile(filePath: string): { operations: BatchOperation[]; control: BatchControl } {
   let text: string;
   try {
     text = filePath === "-" ? fs.readFileSync(0, "utf8") : fs.readFileSync(filePath, "utf8");
@@ -84,7 +115,8 @@ function readBatchFile(filePath: string): BatchOperation[] {
       "batch --args-file must be a JSON array of operations or an object with an operations array.",
     );
   }
-  return operations.map((item, index) => {
+  const control = readBatchControl(parsed);
+  const mapped = operations.map((item, index) => {
     if (item === null || typeof item !== "object" || Array.isArray(item)) {
       throw new CliError(ExitCode.Usage, `batch operation ${index} must be an object.`);
     }
@@ -110,32 +142,43 @@ function readBatchFile(filePath: string): BatchOperation[] {
     }
     return operation;
   });
+  return { operations: mapped, control };
 }
 
-function resolveIpcEndpoint(opts: GlobalOptions): IpcEndpoint {
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "[::1]"]);
+
+export function parseLoopbackTcpEndpoint(socketText: string, token: string): IpcEndpoint {
+  const address = socketText.slice(4);
+  const separator = address.lastIndexOf(":");
+  const host = separator > 0 ? address.slice(0, separator) : "";
+  const port = separator > 0 ? Number(address.slice(separator + 1)) : Number.NaN;
+  if (LOOPBACK_HOSTS.has(host) && Number.isInteger(port) && port > 0 && port <= 65535) {
+    return {
+      kind: "tcp",
+      host: host === "[::1]" ? "::1" : host,
+      port,
+      token,
+    };
+  }
+  throw new CliError(
+    ExitCode.Usage,
+    `invalid tcp IPC endpoint: ${socketText}.`,
+    "Use a socket path or a loopback-only endpoint such as tcp:127.0.0.1:<port>.",
+  );
+}
+
+interface BatchTarget {
+  endpoint: IpcEndpoint;
+  instanceId: string;
+}
+
+function resolveBatchTarget(opts: GlobalOptions): BatchTarget {
   if (opts.socketText !== undefined) {
     const token = process.env.GODOT_AUTOPILOT_IPC_TOKEN ?? "";
-    if (opts.socketText.startsWith("tcp:")) {
-      const address = opts.socketText.slice(4);
-      const separator = address.lastIndexOf(":");
-      if (separator > 0) {
-        const port = Number(address.slice(separator + 1));
-        if (Number.isInteger(port) && port > 0 && port <= 65535) {
-          return {
-            kind: "tcp",
-            host: address.slice(0, separator),
-            port,
-            token,
-          };
-        }
-      }
-      throw new CliError(
-        ExitCode.Usage,
-        `invalid tcp IPC endpoint: ${opts.socketText}.`,
-        "Use tcp:<host>:<port>.",
-      );
-    }
-    return { path: opts.socketText, token };
+    const endpoint = opts.socketText.startsWith("tcp:")
+      ? parseLoopbackTcpEndpoint(opts.socketText, token)
+      : { path: opts.socketText, token };
+    return { endpoint, instanceId: "" };
   }
   const target = resolveTarget(opts, TARGET_CONTEXT);
   if (target.ipcEndpoint === undefined) {
@@ -145,7 +188,17 @@ function resolveIpcEndpoint(opts: GlobalOptions): IpcEndpoint {
       "Run 'gda editor status' to inspect the instance endpoint.",
     );
   }
-  return target.ipcEndpoint;
+  return {
+    endpoint: target.ipcEndpoint,
+    instanceId: target.pluginRecord?.instanceId ?? target.instance?.id ?? "",
+  };
+}
+
+function outcomeExitCode(outcome: NativeCallOutcome): number {
+  if (outcome.status === "needs_confirmation") return ExitCode.ConfirmationRequired;
+  if (outcome.ok) return ExitCode.Success;
+  if (outcome.error_code === 0) return ExitCode.Transport;
+  return nativeExitCode(outcome);
 }
 
 function confirmationSummary(operation: BatchOperation, endpoint: IpcEndpoint, index: number): ConfirmationSummary {
@@ -170,13 +223,13 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
   if (opts.argsJson !== undefined) {
     throw new CliError(ExitCode.Usage, "batch uses --args-file only; --args is not supported.");
   }
-  const operations = readBatchFile(opts.argsFile);
-  const endpoint = resolveIpcEndpoint(opts);
+  const { operations, control } = readBatchFile(opts.argsFile);
+  const { endpoint, instanceId } = resolveBatchTarget(opts);
   const timeoutSec = callTimeoutSec(opts);
-  const session = await createBatchIpcSession(endpoint, timeoutSec * 1000);
-  try {
+  {
     const results: { index: number; tool: string; ok: boolean; display: unknown; error?: string }[] = [];
     const errorCodes: number[] = [];
+    let stoppedByControl = false;
     for (let index = 0; index < operations.length; index += 1) {
       const operation = operations[index];
       const args: Record<string, unknown> = { ...operation.args };
@@ -190,6 +243,10 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
             `CONFIRMATION_REQUIRED: each high-risk batch item needs confirm=true (${summary.command}).`,
           ));
           errorCodes.push(ExitCode.ConfirmationRequired);
+          if (control.stop_on_error) {
+            stoppedByControl = true;
+            break;
+          }
           continue;
         }
         recordConfirmation(summary);
@@ -198,26 +255,37 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
         args.confirm = true;
       }
       try {
-        const envelope = await callTool(operation.tool, args, {
-          port: 0,
-          timeoutSec,
-          direct: META_DIRECT_TOOLS.has(operation.tool),
-          ipcEndpoint: endpoint,
-          ipcSession: session,
+        const outcome = await nativeToolInvoke(endpoint, instanceId, operation.tool, args, {
+          confirm: operation.confirm === true,
+          timeoutMs: timeoutSec * 1000,
         });
-        const extracted = extractPayload(envelope, { raw: opts.raw });
+        const extracted = extractPayload(outcome, { raw: opts.raw });
+        const businessFailure = outcome.ok && extracted.toolFailed;
+        const failureCode = businessFailure ? ExitCode.Success : outcomeExitCode(outcome);
+        if (failureCode !== ExitCode.Success) errorCodes.push(failureCode);
         results.push({
           index,
           tool: operation.tool,
-          ok: !extracted.toolFailed,
+          ok: !extracted.toolFailed && failureCode === ExitCode.Success,
           display: extracted.display,
         });
+        if (!businessFailure && failureCode === ExitCode.Transport) {
+          break;
+        }
+        if (!results[results.length - 1].ok && control.stop_on_error) {
+          stoppedByControl = true;
+          break;
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const code = error instanceof CliError ? error.code : ExitCode.ToolFailure;
         errorCodes.push(code);
         results.push(batchFailureEntry(index, operation.tool, message));
         if (isIpcRequestSent(error) || code === ExitCode.Transport) {
+          break;
+        }
+        if (control.stop_on_error) {
+          stoppedByControl = true;
           break;
         }
       }
@@ -231,6 +299,9 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
           results,
           status: status.partial ? "partial" : "complete",
           partial: status.partial,
+          stop_on_error: control.stop_on_error,
+          continue_on_error: control.continue_on_error,
+          stopped_by_control: stoppedByControl,
         },
       },
       "tool.batch",
@@ -240,7 +311,5 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
     envelope.meta = { ...envelope.meta, ...status };
     writeEnvelope(envelope, opts);
     return batchExitCode(results, errorCodes);
-  } finally {
-    closeBatchIpcSession(session);
   }
 }

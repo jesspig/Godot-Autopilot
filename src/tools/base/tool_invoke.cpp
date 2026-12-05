@@ -1,4 +1,5 @@
 #include "tools/base/tool_invoke.hpp"
+#include "tools/base/job_wait.hpp"
 
 #include "core/command_queue.hpp"
 #include "core/export_guard.hpp"
@@ -74,7 +75,7 @@ void record_invoke_trace(const std::string &name, const godot_autopilot::util::J
   }
   monitor::tool_call(
       std::move(event), LogLevel::Warning,
-      "call_tool " + name + " -> error " + error_code,
+      "tool invoke " + name + " -> error " + error_code,
       "trace=" + trace + " span=" + span + " depth=" +
           std::to_string(invoke_depth()) + " queue=0ms args=" + args_text +
           " err=" + err_text);
@@ -202,9 +203,7 @@ godot_autopilot::util::JsonValue invoke_tool(const std::string &name,
       record_invoke_trace(name, args, result, "depth_exceeded");
       return result;
     }
-    const godot_autopilot::util::JsonValue *pending = result.Find("__gda_pending");
-    const godot_autopilot::util::JsonValue *deferred = result.Find("__gda_wait");
-    if ((pending != nullptr && pending->IsInt()) || deferred != nullptr) {
+    if (job_wait::is_deferred(result)) {
       godot_autopilot::util::JsonValue rejected = util::error_json(
           "cannot invoke async tool '" + name +
           "' from within another tool on the main thread");

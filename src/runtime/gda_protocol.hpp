@@ -40,6 +40,7 @@ inline constexpr std::string_view GDA_FIELD_OK = "ok";
 inline constexpr std::string_view GDA_FIELD_ERROR = "error";
 inline constexpr std::string_view GDA_FIELD_RESULT = "result";
 inline constexpr std::string_view GDA_FIELD_CANCELLED = "cancelled";
+inline constexpr std::string_view GDA_FIELD_IS_CANCEL = "is_cancel";
 
 inline constexpr std::string_view GDA_FIELD_PARSED_PHYSICS_FRAME =
     "parsed_physics_frame";
@@ -53,9 +54,6 @@ inline constexpr std::string_view GDA_FIELD_LAST_ACTIVITY_MS =
 inline constexpr std::string_view GDA_FIELD_READY = "ready";
 inline constexpr std::string_view GDA_FIELD_SCENE_READY = "scene_ready";
 inline constexpr std::string_view GDA_FIELD_HEALTHY = "healthy";
-
-inline constexpr std::string_view GDA_AUTO_CONTINUE_ENV = "GDA_AUTO_CONTINUE";
-inline constexpr int GDA_AUTO_CONTINUE_MAX = 3;
 
 inline constexpr int GDA_NEW_SCENE_SWITCH_WAIT_MS = 2000;
 inline constexpr int GDA_NEW_SCENE_POLL_MS = 50;

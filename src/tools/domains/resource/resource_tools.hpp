@@ -11,6 +11,7 @@
 
 #include "tools/domains/resource/resource_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace resource_tools {
@@ -126,7 +127,7 @@ const std::vector<std::string> kResourceSaveActions = {"save"};
 
 const std::vector<std::string> kResourceUidSetActions = {"set_uid"};
 
-const std::vector<std::string> kResourceImportActions = {"reimport",
+const std::vector<std::string> kResourceImportActions = {"reimport", "import_status",
                                                          "import_options"};
 
 inline godot_autopilot::util::JsonValue load_script_args(const godot_autopilot::util::JsonValue &args) {
@@ -247,8 +248,8 @@ inline ToolAlias resource_alias(const char *name, const char *canonical,
   alias.adapt_args = [action](const godot_autopilot::util::JsonValue &args) {
     return resource_args_with_action(args, action);
   };
-  alias.deprecated_since = "0.4.0";
-  alias.removal_version = "0.6.0";
+  alias.deprecated_since = tool_lifecycle::kDeprecatedSince;
+  alias.removal_version = tool_lifecycle::kRemovalVersion;
   return alias;
 }
 
@@ -273,8 +274,8 @@ inline ToolAlias resource_alias(
   alias.adapt_args = std::move(adapt_args);
   alias.project_result = std::move(project_result);
   alias.project_result_with_args = std::move(project_result_with_args);
-  alias.deprecated_since = "0.4.0";
-  alias.removal_version = "0.6.0";
+  alias.deprecated_since = tool_lifecycle::kDeprecatedSince;
+  alias.removal_version = tool_lifecycle::kRemovalVersion;
   alias.validate_args = std::move(validate_args);
   return alias;
 }
@@ -284,17 +285,22 @@ inline ToolAlias resource_alias(
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(10);
-  v.push_back(make_spec_tool(with_aliases(ToolSpec{
-      "resource_load",
-      "Load or reload a resource file, optionally through the threaded loader (None side effect). action selects the operation: 'load' loads path into memory and returns the reference with class, path, object_id, object_id_str and name, with optional type_hint to guide loading and cache_mode (reuse/replace/ignore) to control the loader cache; 'reload' force-reloads path from disk with CACHE_MODE_REPLACE and returns result (reloaded), path, replaced and reused_cached_instance; 'threaded_start' starts a background load and returns the Godot error code, then poll 'threaded_status' (status is invalid_resource, in_progress, failed or loaded) and fetch the resource with 'threaded_get'. Example: {\"action\": \"load\", \"path\": \"res://data/config.tres\"} or {\"action\": \"threaded_start\", \"path\": \"res://big.tscn\", \"use_sub_threads\": true}.",
-      "Resources", {"resource", "load", "reload", "cache", "threaded", "status", "wait", "script", "load_resource", "load_script", "reload_resource", "load_resource_threaded", "get_resource_load_threaded", "get_resource_load_threaded_status"}, SideEffect::None, tool_flags::kNone,
-      kResourceLoadParams, resource_ops::handle_load_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(with_aliases(ToolSpec::builder()
+      .name("resource_load")
+      .desc("Load or reload a resource file, optionally through the threaded loader (None side effect). action selects the operation: 'load' loads path into memory and returns the reference with class, path, object_id, object_id_str and name, with optional type_hint to guide loading and cache_mode (reuse/replace/ignore) to control the loader cache; 'reload' force-reloads path from disk with CACHE_MODE_REPLACE and returns result (reloaded), path, replaced and reused_cached_instance; 'threaded_start' starts a background load and returns the Godot error code, then poll 'threaded_status' (status is invalid_resource, in_progress, failed or loaded) and fetch the resource with 'threaded_get'. Example: {\"action\": \"load\", \"path\": \"res://data/config.tres\"} or {\"action\": \"threaded_start\", \"path\": \"res://big.tscn\", \"use_sub_threads\": true}.")
+      .category("Resources")
+      .tags({"resource", "load", "reload", "cache", "threaded", "status", "wait", "script", "load_resource", "load_script", "reload_resource", "load_resource_threaded", "get_resource_load_threaded", "get_resource_load_threaded_status"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kResourceLoadParams)
+      .handler(resource_ops::handle_load_action)
+      .raw_schema(schema::build_action_schema(
           kResourceLoadActions, kResourceLoadParams,
-          "load: load a resource file into memory; reload: force-reload with CACHE_MODE_REPLACE; threaded_start: start a background load; threaded_status: poll the threaded load; threaded_get: fetch the threaded load result"),
-      {},
-      {"resource_load action=load path=res://data/config.tres type_hint=PackedScene",
-       "resource_load action=threaded_start path=res://big.tscn use_sub_threads=true"}},
+          "load: load a resource file into memory; reload: force-reload with CACHE_MODE_REPLACE; threaded_start: start a background load; threaded_status: poll the threaded load; threaded_get: fetch the threaded load result"))
+      .aliases({})
+      .examples({"resource_load action=load path=res://data/config.tres type_hint=PackedScene",
+       "resource_load action=threaded_start path=res://big.tscn use_sub_threads=true"})
+      .build(),
       {
           resource_alias("load_resource", "resource_load", "load", {"path"}),
           resource_alias("load_script", "resource_load", "load",
@@ -308,15 +314,19 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
           resource_alias("get_resource_load_threaded", "resource_load",
                          "threaded_get", {"path"}),
       })));
-  v.push_back(make_spec_tool(ToolSpec{
-      "resource_query",
-      "Read-only resource queries (None side effect, no confirmation). action selects the operation: 'type' reports the loaded engine class and path; 'exists' checks loadability through the resource loader (not a plain file-existence test); 'types' lists every instantiable Resource subclass; 'extensions' lists the recognized file extensions for a type; 'dir' lists directory entries; 'uid' reads the numeric UID (-1 when none); 'deps' lists the external dependencies of a resource with an optional dependency filter; 'references' reverse-scans every .tscn/.tres for path, uid or class_name references; 'property' reads one property value from a resource located by object_id/object_id_str, name or path; 'curve_baked' reads the baked polyline of a curve registered as memory://name. Example: {\"action\": \"exists\", \"path\": \"res://icon.svg\"} or {\"action\": \"references\", \"path\": \"res://assets/icon.png\"}.",
-      "Resources", {"resource", "query", "type", "exists", "types", "extensions", "directory", "dir", "uid", "deps", "dependencies", "references", "reverse", "property", "curve", "baked", "get_resource_type", "has_resource", "get_resource_types", "get_resource_extensions", "get_resource_dir_files", "get_resource_uid", "get_resource_dependencies", "get_resource_references", "get_curve_baked_points"}, SideEffect::None, tool_flags::kNone,
-      kResourceQueryParams, resource_ops::handle_query_action,
-      schema::build_action_schema(
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("resource_query")
+      .desc("Read-only resource queries (None side effect, no confirmation). action selects the operation: 'type' reports the loaded engine class and path; 'exists' checks loadability through the resource loader (not a plain file-existence test); 'types' lists every instantiable Resource subclass; 'extensions' lists the recognized file extensions for a type; 'dir' lists directory entries; 'uid' reads the numeric UID (-1 when none); 'deps' lists the external dependencies of a resource with an optional dependency filter; 'references' reverse-scans every .tscn/.tres for path, uid or class_name references; 'property' reads one property value from a resource located by object_id/object_id_str, name or path; 'curve_baked' reads the baked polyline of a curve registered as memory://name. Example: {\"action\": \"exists\", \"path\": \"res://icon.svg\"} or {\"action\": \"references\", \"path\": \"res://assets/icon.png\"}.")
+      .category("Resources")
+      .tags({"resource", "query", "type", "exists", "types", "extensions", "directory", "dir", "uid", "deps", "dependencies", "references", "reverse", "property", "curve", "baked", "get_resource_type", "has_resource", "get_resource_types", "get_resource_extensions", "get_resource_dir_files", "get_resource_uid", "get_resource_dependencies", "get_resource_references", "get_curve_baked_points"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kResourceQueryParams)
+      .handler(resource_ops::handle_query_action)
+      .raw_schema(schema::build_action_schema(
           kResourceQueryActions, kResourceQueryParams,
-          "type: report the resource class; exists: check loadability; types: list instantiable Resource subclasses; extensions: list recognized extensions; dir: list directory entries; uid: read the numeric UID; deps: list dependencies; references: reverse-reference scan; property: read one property; curve_baked: read a curve's baked polyline"),
-{
+          "type: report the resource class; exists: check loadability; types: list instantiable Resource subclasses; extensions: list recognized extensions; dir: list directory entries; uid: read the numeric UID; deps: list dependencies; references: reverse-reference scan; property: read one property; curve_baked: read a curve's baked polyline"))
+      .aliases({
           resource_alias("get_resource_type", "resource_query", "type",
                          {"path"}),
           resource_alias("has_resource", "resource_query", "exists",
@@ -337,19 +347,24 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
                          "references"),
           resource_alias("get_curve_baked_points", "resource_query",
                          "curve_baked", {"name"}),
-      },
-{"resource_query action=exists path=res://icon.svg",
+      })
+      .examples({"resource_query action=exists path=res://icon.svg",
        "resource_query action=deps path=res://scene.tscn",
-       "resource_query action=curve_baked name=path"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "resource_create",
-      "Create in-memory resources (None side effect; nothing is written to disk). action selects the operation: 'create' instantiates a Resource subclass by type and optionally registers it as memory://name; 'duplicate' loads path and returns a duplicate (deep controls sub-resource copying); 'curve' creates a Curve2D ('2d', default) or Curve3D ('3d') with an optional bake_interval and registers it as memory://name; 'curve_points' replaces all control points of a curve created by action='curve' (all-or-nothing); 'primitive' creates a PrimitiveMesh selected by type (box, capsule, plane, quad, sphere, torus, tube, text) with optional params overrides; 'array' creates an ArrayMesh triangle surface from vertices with optional normals and indices. Returns the reference with class, name, path, object_id and object_id_str; mesh actions also return mesh_ref. Example: {\"action\": \"create\", \"type\": \"Curve2D\", \"name\": \"path\"} or {\"action\": \"array\", \"vertices\": [{\"x\": 0, \"y\": 0, \"z\": 0}]}.",
-      "Resources", {"resource", "create", "duplicate", "curve", "points", "primitive", "mesh", "array", "vertices", "create_resource", "duplicate_resource", "create_curve_resource", "set_curve_points", "create_primitive_mesh", "create_array_mesh"}, SideEffect::None, tool_flags::kNone,
-      kResourceCreateParams, resource_ops::handle_create_action,
-      schema::build_action_schema(
+       "resource_query action=curve_baked name=path"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("resource_create")
+      .desc("Create in-memory resources (None side effect; nothing is written to disk). action selects the operation: 'create' instantiates a Resource subclass by type and optionally registers it as memory://name; 'duplicate' loads path and returns a duplicate (deep controls sub-resource copying); 'curve' creates a Curve2D ('2d', default) or Curve3D ('3d') with an optional bake_interval and registers it as memory://name; 'curve_points' replaces all control points of a curve created by action='curve' (all-or-nothing); 'primitive' creates a PrimitiveMesh selected by type (box, capsule, plane, quad, sphere, torus, tube, text) with optional params overrides; 'array' creates an ArrayMesh triangle surface from vertices with optional normals and indices. Returns the reference with class, name, path, object_id and object_id_str; mesh actions also return mesh_ref. Example: {\"action\": \"create\", \"type\": \"Curve2D\", \"name\": \"path\"} or {\"action\": \"array\", \"vertices\": [{\"x\": 0, \"y\": 0, \"z\": 0}]}.")
+      .category("Resources")
+      .tags({"resource", "create", "duplicate", "curve", "points", "primitive", "mesh", "array", "vertices", "create_resource", "duplicate_resource", "create_curve_resource", "set_curve_points", "create_primitive_mesh", "create_array_mesh"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kResourceCreateParams)
+      .handler(resource_ops::handle_create_action)
+      .raw_schema(schema::build_action_schema(
           kResourceCreateActions, kResourceCreateParams,
-          "create: instantiate a Resource class in memory; duplicate: duplicate a disk resource; curve: create a Curve2D/Curve3D; curve_points: replace curve control points; primitive: create a PrimitiveMesh; array: create an ArrayMesh surface"),
-{
+          "create: instantiate a Resource class in memory; duplicate: duplicate a disk resource; curve: create a Curve2D/Curve3D; curve_points: replace curve control points; primitive: create a PrimitiveMesh; array: create an ArrayMesh surface"))
+      .aliases({
           resource_alias("create_resource", "resource_create", "create",
                          {"type"}),
           resource_alias("duplicate_resource", "resource_create", "duplicate",
@@ -362,49 +377,64 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
                          "primitive", {"type"}),
           resource_alias("create_array_mesh", "resource_create", "array",
                          {"vertices"}),
-      },
-{"resource_create action=create type=Curve2D name=path",
+      })
+      .examples({"resource_create action=create type=Curve2D name=path",
        "resource_create action=curve name=path dimension=3d bake_interval=4",
-       "resource_create action=primitive type=box name=crate params={\"size\":{\"x\":2,\"y\":2,\"z\":2}}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "resource_mesh",
-      "Assign a Material to one surface of a mesh (None side effect). action='surface_material' requires mesh_ref (memory://name string, bare registration name, res:// path, decimal object_id string, or locator object), surface_idx (zero-based, must be below the mesh surface count) and material_path (res:// path, memory://name or bare registration name of an in-memory Material). Returns ok with class, surface_idx, surface_count and material. Errors when the mesh or material cannot be resolved, the resolved values are not a Mesh/Material, or the surface index is out of range. Example: {\"action\": \"surface_material\", \"mesh_ref\": \"memory://crate\", \"surface_idx\": 0, \"material_path\": \"res://materials/wood.tres\"}.",
-      "Resources", {"resource", "mesh", "material", "surface", "set", "set_mesh_surface_material"}, SideEffect::None, tool_flags::kMutating,
-      kResourceMeshParams, resource_ops::handle_mesh_action,
-      schema::build_action_schema(
+       "resource_create action=primitive type=box name=crate params={\"size\":{\"x\":2,\"y\":2,\"z\":2}}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("resource_mesh")
+      .desc("Assign a Material to one surface of a mesh (None side effect). action='surface_material' requires mesh_ref (memory://name string, bare registration name, res:// path, decimal object_id string, or locator object), surface_idx (zero-based, must be below the mesh surface count) and material_path (res:// path, memory://name or bare registration name of an in-memory Material). Returns ok with class, surface_idx, surface_count and material. Errors when the mesh or material cannot be resolved, the resolved values are not a Mesh/Material, or the surface index is out of range. Example: {\"action\": \"surface_material\", \"mesh_ref\": \"memory://crate\", \"surface_idx\": 0, \"material_path\": \"res://materials/wood.tres\"}.")
+      .category("Resources")
+      .tags({"resource", "mesh", "material", "surface", "set", "set_mesh_surface_material"})
+      .side_effect(SideEffect::WritesFile)
+      .flags(tool_flags::kNone)
+      .params(kResourceMeshParams)
+      .handler(resource_ops::handle_mesh_action)
+      .raw_schema(schema::build_action_schema(
           kResourceMeshActions, kResourceMeshParams,
-          "surface_material: assign a Material to one surface of a mesh"),
-{
+          "surface_material: assign a Material to one surface of a mesh"))
+      .aliases({
           resource_alias("set_mesh_surface_material", "resource_mesh",
                          "surface_material",
                          {"mesh_ref", "surface_idx", "material_path"}),
-      },
-{"resource_mesh action=surface_material mesh_ref=memory://crate surface_idx=0 material_path=res://materials/wood.tres"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "resource_property",
-      "Read or modify a property on a resource (None side effect, no confirmation). action selects the operation: 'get' reads a property value; 'set' writes a serialized JSON value and returns ok with class, path, object_id, resource_attached and possible readback warnings. Locate the resource by object_id/object_id_str (from resource_create or resource_load), name (in-memory) or path (loaded from disk); value on set accepts {'path': 'res://...'} or {'resource': 'memory://name'} references for resource-typed properties, and type_hint guides deserialization. Example: {\"action\": \"get\", \"name\": \"path\", \"property\": \"bake_interval\"} or {\"action\": \"set\", \"name\": \"path\", \"property\": \"bake_interval\", \"value\": 8}.",
-      "Resources", {"resource", "property", "get", "set", "readback", "get_resource_property", "set_resource_property"}, SideEffect::None, tool_flags::kNone,
-      kResourcePropertyParams, resource_ops::handle_property_action,
-      schema::build_action_schema(
+      })
+      .examples({"resource_mesh action=surface_material mesh_ref=memory://crate surface_idx=0 material_path=res://materials/wood.tres"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("resource_property")
+      .desc("Read or modify a property on a resource (action='get' is read-only; action='set' is a WritesFile-tier mutation of a resource property). action selects the operation: 'get' reads a property value; 'set' writes a serialized JSON value and returns ok with class, path, object_id, resource_attached and possible readback warnings. Locate the resource by object_id/object_id_str (from resource_create or resource_load), name (in-memory) or path (loaded from disk); value on set accepts {'path': 'res://...'} or {'resource': 'memory://name'} references for resource-typed properties, and type_hint guides deserialization. Example: {\"action\": \"get\", \"name\": \"path\", \"property\": \"bake_interval\"} or {\"action\": \"set\", \"name\": \"path\", \"property\": \"bake_interval\", \"value\": 8}.")
+      .category("Resources")
+      .tags({"resource", "property", "get", "set", "readback", "get_resource_property", "set_resource_property"})
+      .side_effect(SideEffect::WritesFile)
+      .flags(tool_flags::kNone)
+      .params(kResourcePropertyParams)
+      .handler(resource_ops::handle_property_action)
+      .raw_schema(schema::build_action_schema(
           kResourcePropertyActions, kResourcePropertyParams,
-          "get: read a property value from a resource; set: write a serialized JSON value to a resource property"),
-{
+          "get: read a property value from a resource; set: write a serialized JSON value to a resource property"))
+      .aliases({
           resource_alias("get_resource_property", "resource_property", "get",
                          {"property"}),
           resource_alias("set_resource_property", "resource_property", "set",
                          {"property", "value"}),
-      },
-{"resource_property action=get name=path property=bake_interval",
-       "resource_property action=set name=path property=bake_interval value=8"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "resource_file",
-      "Copy, rename, move, remove or create resource files and directories (WritesFile; copy overwrite requires explicit confirmation). action selects the operation: 'copy' copies path to dest_path inside res:// (missing parent directories are created recursively; an existing dest_path is rejected unless overwrite=true and confirm=true are both supplied, and the staged copy is hash-verified before atomic replacement); 'rename' renames or moves path to new_path (or from/to) or into new_directory while keeping the name — the .uid sidecar travels with the file, open scenes that equal or reference the target are saved and reloaded, path= and uid= tokens in dependent .tscn/.tres files are rewritten and project.godot entries are remapped; 'move' moves path into new_directory and returns moved and failed arrays; 'remove' is a two-stage flow — without force it returns would_delete plus dependents from a reverse-reference scan and deletes nothing, with force=true it moves the file to the OS trash (or permanently removes it) and removes the .uid sidecar; 'create_dir' creates a directory below res:// recursively and reports created plus already_existed. Example: {\"action\": \"rename\", \"path\": \"res://old.tres\", \"new_path\": \"res://new.tres\"} or {\"action\": \"remove\", \"path\": \"res://old.tres\"}.",
-      "Resources", {"resource", "file", "copy", "rename", "move", "remove", "delete", "directory", "create", "dry-run", "force", "uid", "copy_resource_file", "rename_resource_file", "move_resource_file", "remove_resource_file", "create_directory"}, SideEffect::WritesFile, tool_flags::kMutating,
-      kResourceFileParams, resource_ops::handle_file_action,
-      schema::build_action_schema(
+      })
+      .examples({"resource_property action=get name=path property=bake_interval",
+       "resource_property action=set name=path property=bake_interval value=8"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("resource_file")
+      .desc("Copy, rename, move, remove or create resource files and directories (WritesFile; copy overwrite requires explicit confirmation). action selects the operation: 'copy' copies path to dest_path inside res:// (missing parent directories are created recursively; an existing dest_path is rejected unless overwrite=true and confirm=true are both supplied, and the staged copy is hash-verified before atomic replacement); 'rename' renames or moves path to new_path (or from/to) or into new_directory while keeping the name — the .uid sidecar travels with the file, open scenes that equal or reference the target are saved and reloaded, path= and uid= tokens in dependent .tscn/.tres files are rewritten and project.godot entries are remapped; 'move' moves path into new_directory and returns moved and failed arrays; 'remove' is a two-stage flow — without force it returns would_delete plus dependents from a reverse-reference scan and deletes nothing, with force=true it moves the file to the OS trash (or permanently removes it) and removes the .uid sidecar; 'create_dir' creates a directory below res:// recursively and reports created plus already_existed. Example: {\"action\": \"rename\", \"path\": \"res://old.tres\", \"new_path\": \"res://new.tres\"} or {\"action\": \"remove\", \"path\": \"res://old.tres\"}.")
+      .category("Resources")
+      .tags({"resource", "file", "copy", "rename", "move", "remove", "delete", "directory", "create", "dry-run", "force", "uid", "copy_resource_file", "rename_resource_file", "move_resource_file", "remove_resource_file", "create_directory"})
+      .side_effect(SideEffect::WritesFile)
+      .flags(tool_flags::kNone)
+      .params(kResourceFileParams)
+      .handler(resource_ops::handle_file_action)
+      .raw_schema(schema::build_action_schema(
           kResourceFileActions, kResourceFileParams,
-          "copy: copy a file inside res:// without silent overwrite; rename: rename or move a file/directory with reference rewrite; move: move a file/directory into another directory; remove: two-stage dry-run/force deletion; create_dir: create a directory recursively"),
-{
+          "copy: copy a file inside res:// without silent overwrite; rename: rename or move a file/directory with reference rewrite; move: move a file/directory into another directory; remove: two-stage dry-run/force deletion; create_dir: create a directory recursively"))
+      .aliases({
           resource_alias("copy_resource_file", "resource_file", "copy",
                          {"path", "dest_path"}),
           resource_alias("rename_resource_file", "resource_file", "rename"),
@@ -414,59 +444,80 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
                          {"path"}),
           resource_alias("create_directory", "resource_file", "create_dir",
                          {"path"}),
-      },
-{"resource_file action=rename path=res://old.tres new_path=res://new.tres",
+      })
+      .examples({"resource_file action=rename path=res://old.tres new_path=res://new.tres",
        "resource_file action=remove path=res://old.tres",
-       "resource_file action=remove path=res://old.tres force=true"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "resource_save",
-      "Save a resource to disk at dest_path (defaults to path) (WritesFile, no confirmation). action='save' locates the resource by object_id/object_id_str (from resource_create), name (in-memory) or path (loaded from disk); if none resolves, class_type plus a name creates and registers a new instance. Missing directories are created recursively and the editor file system is refreshed. Returns the Godot error code, verified and directories_created when applicable. verified means the resource was re-read from disk after saving; on Windows, safe-save briefly replaces the file, so a concurrent reader may transiently fail — re-check/retry if that surfaces. Example: {\"action\": \"save\", \"name\": \"path\", \"dest_path\": \"res://curves/path.tres\"}.",
-      "Resources", {"resource", "save", "write", "disk", "save_resource"}, SideEffect::WritesFile, tool_flags::kMutating,
-      kSaveResourceParams, resource_ops::handle_save_action,
-      schema::build_action_schema(
+       "resource_file action=remove path=res://old.tres force=true"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("resource_save")
+      .desc("Save a resource to disk at dest_path (defaults to path) (WritesFile, no confirmation). action='save' locates the resource by object_id/object_id_str (from resource_create), name (in-memory) or path (loaded from disk); if none resolves, class_type plus a name creates and registers a new instance. Missing directories are created recursively and the editor file system is refreshed. Returns the Godot error code, verified and directories_created when applicable. verified means the resource was re-read from disk after saving; on Windows, safe-save briefly replaces the file, so a concurrent reader may transiently fail — re-check/retry if that surfaces. Example: {\"action\": \"save\", \"name\": \"path\", \"dest_path\": \"res://curves/path.tres\"}.")
+      .category("Resources")
+      .tags({"resource", "save", "write", "disk", "save_resource"})
+      .side_effect(SideEffect::WritesFile)
+      .flags(tool_flags::kNone)
+      .params(kSaveResourceParams)
+      .handler(resource_ops::handle_save_action)
+      .raw_schema(schema::build_action_schema(
           kResourceSaveActions, kSaveResourceParams,
-          "save: save an in-memory or disk resource to dest_path and verify the result"),
-{
+          "save: save an in-memory or disk resource to dest_path and verify the result"))
+      .aliases({
           resource_alias("save_resource", "resource_save", "save", {"path"}),
-      },
-{"resource_save action=save name=path dest_path=res://curves/path.tres"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "resource_uid_set",
-      "Assign a UID to a resource file so it can be referenced as uid://<id>, the counterpart of resource_query action='uid' (WritesFile, confirmation required for reassignment). action='set_uid' requires path; uid is optional and auto-generated when omitted. If UID is already registered, overwrite=true and confirm=true are both required; the response previews old path, new path and affected references. Reference scanning fails closed when truncated. Mapping and .uid sidecar are written through a journaled transaction and restored on failure. Example: {\"action\": \"set_uid\", \"path\": \"res://data/config.tres\"}.",
-      "Resources", {"resource", "uid", "set", "set_resource_uid"}, SideEffect::WritesFile, tool_flags::kMutating,
-      kSetResourceUidParams, resource_ops::handle_uid_set_action,
-      schema::build_action_schema(
+      })
+      .examples({"resource_save action=save name=path dest_path=res://curves/path.tres"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("resource_uid_set")
+      .desc("Assign a UID to a resource file so it can be referenced as uid://<id>, the counterpart of resource_query action='uid' (WritesFile, confirmation required for reassignment). action='set_uid' requires path; uid is optional and auto-generated when omitted. If UID is already registered, overwrite=true and confirm=true are both required; the response previews old path, new path and affected references. Reference scanning fails closed when truncated. Mapping and .uid sidecar are written through a journaled transaction and restored on failure. Example: {\"action\": \"set_uid\", \"path\": \"res://data/config.tres\"}.")
+      .category("Resources")
+      .tags({"resource", "uid", "set", "set_resource_uid"})
+      .side_effect(SideEffect::WritesFile)
+      .flags(tool_flags::kNone)
+      .params(kSetResourceUidParams)
+      .handler(resource_ops::handle_uid_set_action)
+      .raw_schema(schema::build_action_schema(
           kResourceUidSetActions, kSetResourceUidParams,
-          "set_uid: assign an explicit or auto-generated UID to a resource file"),
-{
+          "set_uid: assign an explicit or auto-generated UID to a resource file"))
+      .aliases({
           resource_alias("set_resource_uid", "resource_uid_set", "set_uid",
                          {"path"}),
-      },
-{"resource_uid_set action=set_uid path=res://data/config.tres"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "resource_import",
-      "Queue asset reimports and edit .import options (WritesFile, no confirmation; editor only). action='reimport' queues one file (path) or several (files) through the editor file system and returns the queued count, not completion — poll the file system status to know when it finishes; action='import_options' writes whitelisted keys into the .import [params] section of an already-imported asset and queues a reimport, returning applied keys with reimport queued. Only safe importer keys are accepted (audio loop/compression and texture filter/mipmap families). Example: {\"action\": \"reimport\", \"path\": \"res://assets/tex.png\"} or {\"action\": \"import_options\", \"path\": \"res://assets/jump.wav\", \"options\": {\"loop\": true}}.",
-      "Resources", {"resource", "reimport", "import", "options", "asset", "reimport_resource_files", "set_resource_import_options"}, SideEffect::WritesFile, tool_flags::kMutating,
-      kResourceImportParams, resource_ops::handle_import_action,
-      schema::build_action_schema(
+      })
+      .examples({"resource_uid_set action=set_uid path=res://data/config.tres"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("resource_import")
+      .desc("Queue asset reimports and edit .import options (WritesFile, no confirmation; editor only). action='reimport' queues one file (path) or several (files) through the editor file system and returns the queued count, not completion — poll the file system status to know when it finishes; action='import_options' writes whitelisted keys into the .import [params] section of an already-imported asset and queues a reimport, returning applied keys with reimport queued. Only safe importer keys are accepted (audio loop/compression and texture filter/mipmap families). Example: {\"action\": \"reimport\", \"path\": \"res://assets/tex.png\"} or {\"action\": \"import_options\", \"path\": \"res://assets/jump.wav\", \"options\": {\"loop\": true}}.")
+      .category("Resources")
+      .tags({"resource", "reimport", "import", "options", "asset", "reimport_resource_files", "set_resource_import_options"})
+      .side_effect(SideEffect::WritesFile)
+      .flags(tool_flags::kNone)
+      .params(kResourceImportParams)
+      .handler(resource_ops::handle_import_action)
+      .raw_schema(schema::build_action_schema(
           kResourceImportActions, kResourceImportParams,
-          "reimport: queue reimport of one or more files; import_options: rewrite whitelisted .import [params] keys and queue a reimport"),
-{
+          "reimport: queue reimport of one or more files and report pending import_state; import_status: query import terminal state (imported/pending/missing) for a path; import_options: rewrite whitelisted .import [params] keys and queue a reimport"))
+      .aliases({
           resource_alias("reimport_resource_files", "resource_import",
                          "reimport"),
           resource_alias("set_resource_import_options", "resource_import",
                          "import_options", {"path", "options"}),
-      },
-{"resource_import action=reimport files=[\"res://assets/tex.png\"]",
-       "resource_import action=import_options path=res://assets/jump.wav options={\"loop\":true}"}}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "assign_mesh_to_instance",
-      "Assign a mesh to a MeshInstance2D or MeshInstance3D node in the edited scene. Requires node_path (scene-relative path such as 'Level/Enemy' or absolute '/root/Level/Enemy') and mesh_ref (memory://name string, bare registration name, res:// path, decimal object_id string, or locator object). Nodes of any other class are rejected with their actual class name. Returns ok with assigned, node_path, mesh_ref and class; a mesh without normals yields a shading warning. When the instance rejects the in-memory mesh, save it with resource_save first and assign the saved res:// path instead. Example: {\"node_path\": \"Level/Enemy\", \"mesh_ref\": \"memory://crate\"}.",
-      "Resources", {"resource", "mesh", "assign", "instance"}, SideEffect::WritesScene, tool_flags::kMutating,
-      kAssignMeshToInstanceParams, resource_ops::handle_assign_mesh_to_instance,
-      {},
-      {},
-      {"assign_mesh_to_instance node_path=Level/Enemy mesh_ref=memory://crate"}}));
+      })
+      .examples({"resource_import action=reimport files=[\"res://assets/tex.png\"]",
+       "resource_import action=import_options path=res://assets/jump.wav options={\"loop\":true}"})
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("assign_mesh_to_instance")
+      .desc("Assign a mesh to a MeshInstance2D or MeshInstance3D node in the edited scene. Requires node_path (scene-relative path such as 'Level/Enemy' or absolute '/root/Level/Enemy') and mesh_ref (memory://name string, bare registration name, res:// path, decimal object_id string, or locator object). Nodes of any other class are rejected with their actual class name. Returns ok with assigned, node_path, mesh_ref and class; a mesh without normals yields a shading warning. When the instance rejects the in-memory mesh, save it with resource_save first and assign the saved res:// path instead. Example: {\"node_path\": \"Level/Enemy\", \"mesh_ref\": \"memory://crate\"}.")
+      .category("Resources")
+      .tags({"resource", "mesh", "assign", "instance"})
+      .side_effect(SideEffect::WritesScene)
+      .flags(tool_flags::kNone)
+      .params(kAssignMeshToInstanceParams)
+      .handler(resource_ops::handle_assign_mesh_to_instance)
+      .raw_schema({})
+      .aliases({})
+      .examples({"assign_mesh_to_instance node_path=Level/Enemy mesh_ref=memory://crate"})
+      .build()));
   return v;
 }
 

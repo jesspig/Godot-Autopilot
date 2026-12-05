@@ -20,7 +20,6 @@ struct InstanceRecord {
   std::string gda_home;
   int64_t started_at{0};
   std::string version;
-  std::string port_source;
 };
 
 godot_autopilot::util::JsonValue record_to_json(const InstanceRecord &record);
@@ -32,7 +31,6 @@ public:
   static bool write(const InstanceRecord &record);
   static bool remove(const std::string &instance_id);
   static std::vector<InstanceRecord> list_all();
-  static bool update_global_index();
 };
 
 } // namespace godot_autopilot

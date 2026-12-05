@@ -163,7 +163,7 @@ TEST(CodeQualityC4Test, DynamicToolRuntimeMatchesSchemaDeclaration) {
   EXPECT_EQ(dynamic_validation_error(parse("{}"), params),
             "missing required parameter: path");
   EXPECT_EQ(dynamic_validation_error(parse(R"({"path":"res://x","count":"3"})"), params),
-            "invalid parameter: count must be a integer");
+            "invalid parameter: count must be an integer");
   EXPECT_EQ(dynamic_validation_error(parse(R"({"path":"res://x"})"), params),
             "<no error>");
   EXPECT_EQ(dynamic_validation_error(parse(R"({"path":"res://x","count":3.0})"), params),

@@ -24,7 +24,6 @@ type Context = typeof CTX_MAIN | typeof CTX_MANAGED | typeof CTX_FOREIGN;
 const THREAD_CONTEXT_RULES: ReadonlyArray<readonly [string, Context, string]> = [
   ["src/core/command_queue.hpp", CTX_FOREIGN, "队列任务体可在 transport 线程构造，只有 drain 后才在主线程执行。"],
   ["src/core/config.hpp", CTX_FOREIGN, "被 transport 线程的工具层直接包含。"],
-  ["src/core/error_watermark.hpp", CTX_FOREIGN, "错误水位由 transport 线程累计。"],
   ["src/core/observability/log_persist.cpp", CTX_FOREIGN, "transport 线程经 SpecTool::execute 入队日志与轨迹并镜像写盘。"],
   ["src/core/observability/log_persist.hpp", CTX_FOREIGN, "transport 线程经 SpecTool::execute 入队日志与轨迹并镜像写盘。"],
   ["src/core/observability/log_system.cpp", CTX_FOREIGN, "transport 线程直接写日志。"],
@@ -37,19 +36,18 @@ const THREAD_CONTEXT_RULES: ReadonlyArray<readonly [string, Context, string]> = 
   ["src/core/server_context.hpp", CTX_FOREIGN, "native control plane 绑定与端口解析发生在 transport 线程。"],
   ["src/core/observability/trace_recorder.cpp", CTX_FOREIGN, "transport 线程直接记录轨迹事件。"],
   ["src/core/observability/trace_recorder.hpp", CTX_FOREIGN, "transport 线程直接记录轨迹事件。"],
-  ["src/tools/base/authorization.hpp", CTX_FOREIGN, "能力判定由 transport 线程的元工具路径触发。"],
   ["src/tools/base/dispatch.cpp", CTX_FOREIGN, "工具分发在 transport 线程发起，只有提交到队列后才在主线程执行。"],
   ["src/tools/base/dispatch.hpp", CTX_FOREIGN, "工具分发在 transport 线程发起，只有提交到队列后才在主线程执行。"],
   ["src/tools/base/dynamic_spec_store.hpp", CTX_FOREIGN, "动态工具规格由 transport 线程读写。"],
   ["src/tools/base/ready_policy.hpp", CTX_FOREIGN, "就绪判定在 transport 线程执行。"],
-  ["src/tools/base/register_all.cpp", CTX_FOREIGN, "native control plane 工具注册回调在 transport 线程执行。"],
+  ["src/tools/base/register_all.cpp", CTX_MAIN, "注册根在插件主线程安装域钩子并构造 Godot 数据包装；Godot 消息发送发生在主线程回调。"],
   ["src/tools/base/register_all.hpp", CTX_FOREIGN, "native control plane 工具注册回调在 transport 线程执行。"],
   ["src/tools/base/tool_base.hpp", CTX_FOREIGN, "工具基类被 transport 线程的元工具路径使用。"],
   ["src/tools/base/tool_invoke.cpp", CTX_FOREIGN, "工具组合调用在发起线程执行。"],
   ["src/tools/base/tool_invoke.hpp", CTX_FOREIGN, "工具组合调用在发起线程执行。"],
   ["src/tools/base/tool_pipeline.cpp", CTX_FOREIGN, "后处理管线随 SpecTool::execute 在发起线程执行。"],
   ["src/tools/base/tool_pipeline.hpp", CTX_FOREIGN, "后处理管线随 SpecTool::execute 在发起线程执行。"],
-  ["src/tools/base/tool_spec.hpp", CTX_FOREIGN, "SpecTool::execute 在 call_tool 元工具路径上于 transport 线程执行。"],
+  ["src/tools/base/tool_spec.hpp", CTX_FOREIGN, "SpecTool::execute 在工具派发路径上于 transport 线程执行。"],
   ["src/runtime/*", CTX_MANAGED, "游戏进程侧：Godot 调用经 SceneTreeTimer 与 awaiter 排到游戏主线程。"],
   ["src/main.cpp", CTX_MAIN, "引擎插件生命周期回调（_enter_tree/_process/_exit_tree）由引擎在主线程驱动。"],
   ["src/core/editor_coords.cpp", CTX_MAIN, "纯几何换算，不触碰引擎状态。"],
@@ -115,22 +113,12 @@ const FOREIGN_MAIN_THREAD_SCOPES: ReadonlyMap<string, ReadonlySet<string>> = new
 ]);
 
 const GODOT_API_PATTERNS: ReadonlyArray<readonly [string, string]> = [
-  ["godot::FileAccess", "\\bgodot::FileAccess\\b"],
-  ["godot::DirAccess", "\\bgodot::DirAccess\\b"],
-  ["godot::EditorInterface", "\\bgodot::EditorInterface\\b"],
-  ["godot::Engine", "\\bgodot::Engine\\b"],
-  ["godot::SceneTree", "\\bgodot::SceneTree\\b"],
-  ["godot::ClassDB", "\\bgodot::ClassDB\\b"],
-  ["godot::ClassDBSingleton", "\\bgodot::ClassDBSingleton\\b"],
-  ["godot::ProjectSettings", "\\bgodot::ProjectSettings\\b"],
-  ["godot::Input", "\\bgodot::Input\\b"],
-  ["godot::DisplayServer", "\\bgodot::DisplayServer\\b"],
-  ["godot::OS", "\\bgodot::OS\\b"],
-  ["godot::Performance", "\\bgodot::Performance\\b"],
-  ["godot::Resource", "\\bgodot::Resource\\b"],
-  ["godot::ResourceLoader", "\\bgodot::ResourceLoader\\b"],
-  ["godot::ResourceSaver", "\\bgodot::ResourceSaver\\b"],
-  ["godot::Ref<godot::Resource>", "\\bgodot::Ref\\s*<\\s*godot::Resource\\b"],
+  ["godot::", "\\bgodot::[A-Za-z_]\\w*"],
+];
+
+const CROSS_FILE_EXEMPTIONS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^(?:godot_autopilot::)?runtime_ops::/, "runtime_ops 经主线程队列或调试器回调进入，跨文件调用只传数据"],
+  [/^(?:godot_autopilot::)?util::/, "util 为纯数据转换，跨文件调用不直接触碰引擎状态"],
 ];
 
 const CONTROL_KEYWORDS = new Set([
@@ -356,7 +344,11 @@ function buildScopes(text: string): Scope[] {
         if (!defName.includes("::") && parent !== null && parent.kind === "class") {
           defName = `${parent.name ?? ""}::${defName}`;
         }
-        qualified = prefix !== "" ? `${prefix}::${defName}` : defName;
+        if (prefix !== "" && defName.startsWith(`${prefix}::`)) {
+          qualified = defName;
+        } else {
+          qualified = prefix !== "" ? `${prefix}::${defName}` : defName;
+        }
       }
       const scope: Scope = {
         kind,
@@ -540,6 +532,43 @@ function scanFile(relPath: string, text: string): Violation[] {
   return violations;
 }
 
+function mainThreadGodotFunctions(files: ReadonlyMap<string, string>): Set<string> {
+  const names = new Set<string>();
+  for (const [rel, text] of files) {
+    if (contextOf(rel) !== CTX_MAIN) continue;
+    const masked = stripComments(maskLiterals(text));
+    const scopes = buildScopes(masked);
+    for (const match of masked.matchAll(/\bgodot::[A-Za-z_]\w*/g)) {
+      const functions = functionScopes(chainAt(scopes, match.index ?? 0));
+      if (functions.length > 0) names.add(functions[functions.length - 1]);
+    }
+  }
+  return names;
+}
+
+function crossFileViolations(files: ReadonlyMap<string, string>): Violation[] {
+  const violations: Violation[] = [];
+  const definitions = mainThreadGodotFunctions(files);
+  if (definitions.size === 0) return violations;
+  for (const [rel, text] of files) {
+    if (contextOf(rel) !== CTX_FOREIGN) continue;
+    const masked = stripComments(maskLiterals(text));
+    const starts = lineStarts(text);
+    const sourceLines = text.split("\n");
+    for (const name of definitions) {
+      const exempt = CROSS_FILE_EXEMPTIONS.some(([pattern]) => pattern.test(name));
+      if (exempt) continue;
+      const pattern = new RegExp(`\\b${escapeRegExp(name)}\\s*\\(`, "g");
+      for (const match of masked.matchAll(pattern)) {
+        const line = lineOf(starts, match.index ?? 0);
+        const snippet = Array.from(sourceLines[line - 1]?.trim() ?? "").slice(0, SNIPPET_MAX).join("");
+        violations.push([rel, line, snippet, "cross-file", name]);
+      }
+    }
+  }
+  return violations;
+}
+
 function runSelfTests(): number {
   const fixtureRel = "src/self_test/fixture.cpp";
   const context = contextOf(fixtureRel);
@@ -579,6 +608,50 @@ function runSelfTests(): number {
     console.error(`self-test FAIL: 0 violations/${literalHits.length} hits: 字符串字面量未被词法剥离`);
     return 1;
   }
+  const nonWhitelisted = "namespace godot_autopilot {\nvoid f() { godot::TCPServer server; }\n}";
+  if (scanFile(fixtureRel, nonWhitelisted).length === 0) {
+    console.error("self-test FAIL: 白名单外 godot::TCPServer 未报违规");
+    return 1;
+  }
+  const declarationType = "namespace godot_autopilot {\nstruct Entry { godot::String name; };\n}";
+  if (scanFile(fixtureRel, declarationType).length === 0) {
+    console.error("self-test FAIL: 声明型 godot::String 未报违规");
+    return 1;
+  }
+  const nonExemptFn = "namespace godot_autopilot {\nvoid unregistered() { godot::Engine::get_singleton(); }\n}";
+  if (scanFile(allowedRel, nonExemptFn).length === 0) {
+    console.error("self-test FAIL: log_persist 非豁免函数未报违规");
+    return 1;
+  }
+  const multilineExempt = 'void godot_autopilot::prune_persist_dir() {\n  godot::String a;\n  godot::FileAccess::open("x", godot::FileAccess::READ);\n}';
+  if (scanFile(allowedRel, multilineExempt).length > 0) {
+    console.error("self-test FAIL: 多行豁免函数体被误报");
+    return 1;
+  }
+  const qualifiedText = "namespace godot_autopilot {\nvoid godot_autopilot::LogPersist::flush_trace_images() { godot::Engine::get_singleton(); }\n}";
+  const qualifiedHits = scanFile(allowedRel, qualifiedText);
+  if (qualifiedHits.length > 0) {
+    console.error(`self-test FAIL: 全限定定义被双前缀误判/${qualifiedHits.length} 条`);
+    return 1;
+  }
+  const crossFiles = new Map<string, string>([
+    ["src/tools/domains/demo/demo_ops.cpp",
+      "namespace godot_autopilot { void godot_probe() { godot::Engine::get_singleton(); } }"],
+    ["src/core/self_test_fixture.cpp", "godot_autopilot::godot_probe();"],
+  ]);
+  if (crossFileViolations(crossFiles).length === 0) {
+    console.error("self-test FAIL: 跨文件反查未捕获外线程对主线程函数的直接调用");
+    return 1;
+  }
+  const exemptFiles = new Map<string, string>([
+    ["src/tools/base/runtime_ops.cpp",
+      "namespace godot_autopilot { namespace runtime_ops { void probe() { godot::Engine::get_singleton(); } } }"],
+    ["src/core/self_test_fixture.cpp", "godot_autopilot::runtime_ops::probe();"],
+  ]);
+  if (crossFileViolations(exemptFiles).length !== 0) {
+    console.error("self-test FAIL: runtime_ops 显式豁免未生效");
+    return 1;
+  }
   console.log("main-thread-guard self-test OK");
   return 0;
 }
@@ -589,6 +662,7 @@ function main(): number {
   const scanDir = args.length > 0 ? path.resolve(args[0]) : SCAN_DIR;
   const decodeErrors: string[] = [];
   const violations: Violation[] = [];
+  const sources = new Map<string, string>();
   for (const file of collectFiles(scanDir)) {
     const rel = displayPath(file, scanDir);
     let data: Buffer;
@@ -606,7 +680,9 @@ function main(): number {
       continue;
     }
     violations.push(...scanFile(rel, text));
+    sources.set(rel, text);
   }
+  violations.push(...crossFileViolations(sources));
   if (decodeErrors.length > 0) {
     for (const item of decodeErrors) console.error(item);
     return 2;

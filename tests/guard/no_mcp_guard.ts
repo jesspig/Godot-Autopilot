@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import type { Dirent } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -77,7 +78,7 @@ const SCAN_TREES: ReadonlyArray<readonly [string, Area]> = [
 const SCAN_FILES: ReadonlyArray<readonly [string, Area]> = [["cli/tsconfig.json", "cli"]];
 const AREAS: Area[] = ["source", "cli", "build", "docs", "skills"];
 const MAX_EXCERPT = 240;
-const MCP_PATTERN = /\bmcp::|\bMcp(?:Server|Client|Error|SessionHandler|Transport|HttpShim|Json|JsonValue|CallToolResult|ToolOptions|RequestId)\b|\/mcp\b|\bmcp_url\b|\bmcpEndpoint\b|\bmcpServers\b|\bmcp-jsonrpc\b|\bMCP-Protocol-Version\b|\bmcp-cpp-sdk\b/gi;
+const MCP_PATTERN = /\bmcp::|\bMcp(?:Server|Client|Error|SessionHandler|Transport|HttpShim|Json|JsonValue|CallToolResult|ToolOptions|RequestId)\b|\/mcp\b|\bmcp_url\b|\bmcpEndpoint\b|\bmcpServers\b|\bmcp-jsonrpc\b|\bMCP-Protocol-Version\b|\bmcp-cpp-sdk\b|\bendpoints\.mcp\b|\bendpoints\.api\b/gi;
 
 type Area = "source" | "cli" | "build" | "docs" | "skills";
 
@@ -145,7 +146,10 @@ function collectTree(
   errors: string[],
 ): void {
   const target = path.join(root, directory);
-  if (!fs.existsSync(target)) return;
+  if (!fs.existsSync(target)) {
+    errors.push(`${directory}: scan tree is missing`);
+    return;
+  }
   const stack = [target];
   while (stack.length > 0) {
     const current = stack.pop() as string;
@@ -176,9 +180,16 @@ function collectActiveFiles(root: string): { files: ActiveFile[]; errors: string
   }
   for (const [relative, area] of SCAN_FILES) {
     const absolute = path.join(root, relative);
-    if (fs.existsSync(absolute) && fs.statSync(absolute).isFile()) {
-      pushActiveFile(root, absolute, area, files);
+    try {
+      if (!fs.statSync(absolute).isFile()) {
+        errors.push(`${relative}: expected a file`);
+        continue;
+      }
+    } catch (error) {
+      errors.push(`${relative}: missing file: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
     }
+    pushActiveFile(root, absolute, area, files);
   }
 
   let rootEntries: Dirent[];
@@ -251,15 +262,38 @@ function scanRoot(root: string): ScanResult {
   return { references, files: [...totals.values()], byArea, errors };
 }
 
-function parseArgs(args: string[]): { root: string; strict: boolean; json: boolean } | null {
+function runSelfTest(): number {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gda-no-mcp-self-"));
+  try {
+    for (const [tree] of SCAN_TREES) fs.mkdirSync(path.join(dir, tree), { recursive: true });
+    fs.writeFileSync(path.join(dir, "cli/tsconfig.json"), "{}", "utf8");
+    const sample = path.join(dir, "src", "self_sample.cpp");
+    fs.writeFileSync(sample, "void probe() { mcp::Server server; }\r\n", "utf8");
+    const dirty = report(scanRoot(dir), true, true);
+    fs.writeFileSync(sample, "void probe() {}\r\n", "utf8");
+    const clean = report(scanRoot(dir), true, true);
+    if (dirty !== 1 || clean !== 0) {
+      console.error(`no-mcp-guard self-test FAIL: clean=${clean} dirty=${dirty}`);
+      return 1;
+    }
+    console.log("no-mcp-guard self-test OK: clean pass / mcp:: reference rejected");
+    return 0;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+function parseArgs(args: string[]): { root: string; strict: boolean; json: boolean; selfTest: boolean } | null {
   let root = SELF_ROOT;
   let strict = false;
   let json = false;
+  let selfTest = false;
   let rootSeen = false;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     const value = args[index + 1];
-    if (arg === "--strict") {
+    if (arg === "--self-test") {
+      selfTest = true;
+    } else if (arg === "--strict") {
       strict = true;
     } else if (arg === "--json") {
       json = true;
@@ -271,7 +305,7 @@ function parseArgs(args: string[]): { root: string; strict: boolean; json: boole
       return null;
     }
   }
-  return { root, strict, json };
+  return { root, strict, json, selfTest };
 }
 
 function report(result: ScanResult, strict: boolean, json: boolean): number {
@@ -311,9 +345,10 @@ function report(result: ScanResult, strict: boolean, json: boolean): number {
 function main(): number {
   const parsed = parseArgs(process.argv.slice(2));
   if (parsed === null) {
-    console.error("usage: no_mcp_guard.ts [--root <dir>] [--strict] [--json]");
+    console.error("usage: no_mcp_guard.ts [--root <dir>] [--strict] [--json] [--self-test]");
     return 2;
   }
+  if (parsed.selfTest) return runSelfTest();
   if (!fs.existsSync(parsed.root) || !fs.statSync(parsed.root).isDirectory()) {
     console.error(`no-mcp-guard: root is not a directory: ${parsed.root}`);
     return 2;

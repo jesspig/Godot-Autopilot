@@ -8,6 +8,10 @@ import { joinPath, resolvePath } from "./platform";
 
 const TERMINATE_CONFIRM_MS = 2000;
 const TERMINATE_POLL_MS = 100;
+const PROCESS_START_PROBE_TIMEOUT_MS = 3000;
+const PROCESS_START_PROBE_PID_ENV = "GDA_PROBE_PID";
+const PROCESS_START_PROBE_COMMAND =
+  "(Get-Process -Id ([int]$env:GDA_PROBE_PID)).StartTime.ToUniversalTime().ToString('o')";
 
 export type TerminationOutcome = "already-exited" | "terminated" | "failed";
 
@@ -29,14 +33,54 @@ export function stopDecision(pidAlive: boolean, endpointPort: number | null | un
   };
 }
 
+export function stopIdentityDecision(
+  recordedStart: string | undefined,
+  observedStart: number | null,
+  endpointProbe: boolean | null,
+  forceAny: boolean,
+): boolean {
+  if (forceAny) return true;
+  if (recordedStart === undefined || recordedStart.trim() === "") {
+    return endpointProbe === true;
+  }
+  const parsed = Date.parse(recordedStart);
+  if (!Number.isFinite(parsed)) {
+    return endpointProbe === true;
+  }
+  return observedStart !== null && parsed === observedStart;
+}
+
+export function isValidProbePid(pid: number): boolean {
+  return Number.isSafeInteger(pid) && pid > 0;
+}
+
+export function parseProcessStartTimeOutput(text: string): number | null {
+  const parsed = Date.parse(text.trim());
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 export function processStartTime(pid: number): number | null {
-  if (pid <= 0 || process.platform === "win32") return null;
+  if (!isValidProbePid(pid)) return null;
+  if (process.platform === "win32") return windowsProcessStartTime(pid);
   const r = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], {
     encoding: "utf8",
   });
   if (r.error !== undefined || r.status !== 0) return null;
-  const parsed = Date.parse(r.stdout.toString().trim());
-  return Number.isFinite(parsed) ? parsed : null;
+  return parseProcessStartTimeOutput(r.stdout.toString());
+}
+
+function windowsProcessStartTime(pid: number): number | null {
+  const r = spawnSync(
+    "powershell",
+    ["-NoProfile", "-NonInteractive", "-Command", PROCESS_START_PROBE_COMMAND],
+    {
+      encoding: "utf8",
+      timeout: PROCESS_START_PROBE_TIMEOUT_MS,
+      env: { ...process.env, [PROCESS_START_PROBE_PID_ENV]: String(pid) },
+    },
+  );
+  if (r.error !== undefined || r.status !== 0) return null;
+  return parseProcessStartTimeOutput(r.stdout.toString());
 }
 
 export function isAlive(pid: number): boolean {
@@ -172,16 +216,30 @@ export function manualKillCommand(pid: number): string {
   return process.platform === "win32" ? `taskkill /F /T /PID ${pid}` : `kill -9 ${pid}`;
 }
 
-export function stopGraceful(pid: number): { ok: boolean } {
+export interface GracefulStopResult {
+  ok: boolean;
+  detail?: string;
+}
+
+export function stopGraceful(pid: number): GracefulStopResult {
   if (process.platform === "win32") {
-    const r = spawnSync("taskkill", ["/PID", String(pid)]);
-    return { ok: r.status === 0 };
+    const r = spawnSync("taskkill", ["/PID", String(pid)], { encoding: "utf8" });
+    const stdout = (r.stdout ?? "").toString().trim();
+    const stderr = (r.stderr ?? "").toString().trim();
+    const parts = [`taskkill /PID ${pid} exited with ${r.status ?? "unknown"}`];
+    if (r.error !== undefined) parts.push(`spawn error: ${r.error.message}`);
+    if (stdout.length > 0) parts.push(`stdout: ${stdout}`);
+    if (stderr.length > 0) parts.push(`stderr: ${stderr}`);
+    return { ok: r.status === 0, detail: parts.join("; ") };
   }
   try {
     process.kill(pid, "SIGTERM");
-    return { ok: true };
-  } catch {
-    return { ok: false };
+    return { ok: true, detail: `SIGTERM sent to ${pid}` };
+  } catch (error) {
+    return {
+      ok: false,
+      detail: `SIGTERM failed for ${pid}: ${error instanceof Error ? error.message : String(error)}`,
+    };
   }
 }
 

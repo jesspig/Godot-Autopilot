@@ -1,4 +1,6 @@
+import { writePluginInstances } from "./support/plugin-instances";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { encodeNativeFrame, nativeAuthResponse, registerNativeServer } from "./support/native-ipc";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -28,6 +30,10 @@ async function serveHello(): Promise<NativeServer> {
         const text = buffer.subarray(4, 4 + size).toString("utf8");
         buffer = buffer.subarray(4 + size);
         const request = JSON.parse(text) as Record<string, unknown>;
+        if (request.kind === "auth") {
+          socket.write(encodeNativeFrame(nativeAuthResponse()));
+          continue;
+        }
         requests.push(request);
         const body = Buffer.from(JSON.stringify({
           v: 1,
@@ -47,8 +53,10 @@ async function serveHello(): Promise<NativeServer> {
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const boundPort = (server.address() as net.AddressInfo).port;
+  registerNativeServer(boundPort);
   return {
-    port: (server.address() as net.AddressInfo).port,
+    port: boundPort,
     requests,
     close: async () => {
       for (const socket of sockets) socket.destroy();
@@ -60,9 +68,8 @@ async function serveHello(): Promise<NativeServer> {
 function writePluginIndex(tmp: string, port: number, pid = process.pid): void {
   const dir = path.join(tmp, ".godot-autopilot");
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
-    instances: [{
-      instance_id: "doctor-1",
+  writePluginInstances(tmp, [{
+      instance_id: `gda-test-native-${port}`,
       port,
       pid,
       project_path: path.join(tmp, "proj"),
@@ -71,19 +78,17 @@ function writePluginIndex(tmp: string, port: number, pid = process.pid): void {
       },
       started_at: 0,
       version: "0.3.5",
-      port_source: "persisted",
-    }],
-  }));
+    }]);;
 }
 
-function writeRegistry(tmp: string, pid: number): void {
+function writeRegistry(tmp: string, pid: number, port = 6100): void {
   fs.mkdirSync(tmp, { recursive: true });
-  fs.writeFileSync(path.join(tmp, "instances.json"), JSON.stringify({
+  fs.writeFileSync(path.join(tmp, "cli-instances.json"), JSON.stringify({
     version: 1,
     instances: [{
-      id: "doctor-1",
+      id: `gda-test-native-${port}`,
       project: path.join(tmp, "proj"),
-      port: 6100,
+      port,
       pid,
       startedAt: "",
       headless: true,
@@ -211,9 +216,9 @@ describe("diagnose", () => {
     const native = await serveHello();
     try {
       writePluginIndex(tmp, native.port);
-      writeRegistry(tmp, process.pid);
+      writeRegistry(tmp, process.pid, native.port);
       const { code, stdout } = await captureRun(() =>
-        diagnose([], { portText: String(native.port), "--ci": true } as unknown as GlobalOptions),
+        diagnose([], { id: "gda-test-native-" + String(native.port), "--ci": true } as unknown as GlobalOptions),
       );
       expect(code).toBe(0);
       const body = JSON.parse(stdout) as { data: { checks: Array<{ code: string }> } };

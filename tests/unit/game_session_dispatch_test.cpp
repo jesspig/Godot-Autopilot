@@ -10,19 +10,22 @@
 #include "core/command_queue.hpp"
 #include "tools/base/debugger_access.hpp"
 #include "tools/base/runtime_ops.hpp"
+#include "tools/base/job_wait.hpp"
 
 namespace {
 
 using godot_autopilot::DebuggerRequestBackend;
 using godot_autopilot::DebuggerSessionSnapshot;
-using godot_autopilot::runtime_ops::GameJobTable;
-using godot_autopilot::runtime_ops::game_jobs;
-using godot_autopilot::runtime_ops::game_jobs_mutex;
+namespace job_wait = godot_autopilot::job_wait;
 using godot_autopilot::runtime_ops::handle_game_job_start;
 using godot_autopilot::runtime_ops::handle_game_status;
+using godot_autopilot::runtime_ops::handle_game_response;
 using godot_autopilot::runtime_ops::handle_gda_send;
+using godot_autopilot::runtime_ops::late_results_count;
 using godot_autopilot::runtime_ops::on_session_ready;
+using godot_autopilot::runtime_ops::request_sort_key;
 using godot_autopilot::runtime_ops::set_editor_queue;
+using godot_autopilot::runtime_ops::wait_pending_completion;
 using godot_autopilot::runtime_ops::wait_pending_response;
 
 struct SentRequest {
@@ -95,11 +98,7 @@ private:
 class GameSessionDispatchFixture : public ::testing::Test {
 protected:
   void SetUp() override {
-    {
-      std::lock_guard<std::mutex> lock(game_jobs_mutex());
-      game_jobs().jobs.clear();
-      game_jobs().next_id = 1;
-    }
+    job_wait::clear();
     backend_ = std::make_shared<FakeDebuggerBackend>();
     godot_autopilot::set_debugger_request_backend(backend_);
     queue_.drain();
@@ -109,15 +108,23 @@ protected:
   void TearDown() override {
     set_editor_queue(nullptr);
     godot_autopilot::clear_debugger_request_backend();
-    {
-      std::lock_guard<std::mutex> lock(game_jobs_mutex());
-      game_jobs().jobs.clear();
-    }
+    job_wait::clear();
   }
 
   int64_t pending_id(const godot_autopilot::util::JsonValue &result) const {
-    const auto *value = result.Find("__gda_pending");
-    return value != nullptr && value->IsInt() ? value->GetInt() : 0;
+    return job_wait::request_id_of(result);
+  }
+
+  std::string response_json(int64_t request_id, const std::string &op,
+                            bool is_cancel = false) const {
+    godot_autopilot::util::JsonValue body(
+        godot_autopilot::util::JsonValue::object_tag);
+    body["request_id"] = godot_autopilot::util::JsonValue(request_id);
+    body["op"] = godot_autopilot::util::JsonValue(op);
+    if (is_cancel)
+      body["is_cancel"] = godot_autopilot::util::JsonValue(true);
+    body["result"] = godot_autopilot::util::JsonValue("ok");
+    return body.Dump();
   }
 
   godot_autopilot::util::JsonValue start_job_args() const {
@@ -239,14 +246,11 @@ TEST_F(GameSessionDispatchFixture, QueuedImplicitRequestFailsIfMultipleBecomeRea
 }
 
 TEST_F(GameSessionDispatchFixture, FullJobTableRejectsBeforeSend) {
-  const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-      std::chrono::steady_clock::now().time_since_epoch()).count();
-  {
-    std::lock_guard<std::mutex> lock(game_jobs_mutex());
-    for (size_t i = 0; i < GameJobTable::kMaxJobs; ++i) {
-      ASSERT_GE(game_jobs().register_job(1000 + static_cast<int64_t>(i),
-                                         "eval", 25000, now_ms), 0);
-    }
+  for (size_t i = 0; i < job_wait::kMaxConcurrent; ++i) {
+    const int64_t job_id = static_cast<int64_t>(i) + 1;
+    ASSERT_FALSE(job_wait::start("game", 1000 + static_cast<int64_t>(i),
+                                 25000, "eval",
+                                 job_wait::game_task_id(job_id)).empty());
   }
   backend_->set_sessions({{1, true, true, true}});
   const godot_autopilot::util::JsonValue result = handle_game_job_start(start_job_args());
@@ -264,8 +268,7 @@ TEST_F(GameSessionDispatchFixture, SendFailureReleasesReservedJobSlot) {
   ASSERT_NE(result.Find("error"), nullptr);
   EXPECT_EQ(result["code"].GetString(), "send_failed");
   EXPECT_EQ(backend_->attempts(), 1);
-  std::lock_guard<std::mutex> lock(game_jobs_mutex());
-  EXPECT_TRUE(game_jobs().jobs.empty());
+  EXPECT_TRUE(job_wait::service().list(job_wait::kOwner, 0).empty());
 }
 
 TEST_F(GameSessionDispatchFixture, SuccessfulSendBindsReservedJobToRequest) {
@@ -280,13 +283,87 @@ TEST_F(GameSessionDispatchFixture, SuccessfulSendBindsReservedJobToRequest) {
   const auto sent = backend_->sent();
   ASSERT_EQ(sent.size(), 1u);
   EXPECT_NE(sent[0].payload.find(std::to_string(request_id)), std::string::npos);
-  {
-    std::lock_guard<std::mutex> lock(game_jobs_mutex());
-    ASSERT_NE(game_jobs().jobs.find(job_id), game_jobs().jobs.end());
-    EXPECT_EQ(game_jobs().jobs.at(job_id).request_id, request_id);
-  }
+  const std::optional<godot_autopilot::job_wait::GameInfo> info =
+      job_wait::game_info(job_id);
+  ASSERT_TRUE(info.has_value());
+  EXPECT_EQ(info->request_id, request_id);
   std::string detail;
   godot_autopilot::runtime_ops::discard_pending(request_id, detail);
-  std::lock_guard<std::mutex> lock(game_jobs_mutex());
-  EXPECT_TRUE(game_jobs().release_job(job_id));
+  EXPECT_TRUE(job_wait::release(job_wait::game_task_id(job_id)));
 }
+TEST_F(GameSessionDispatchFixture, MatchingSessionAndOpResponseCompletesPending) {
+  backend_->set_sessions({{7, true, true, true}});
+  const godot_autopilot::util::JsonValue result = handle_gda_send(
+      "status", godot_autopilot::util::JsonValue(godot_autopilot::util::JsonValue::object_tag), 1000, false, true, 7);
+  const int64_t request_id = pending_id(result);
+  ASSERT_GT(request_id, 0);
+
+  handle_game_response(response_json(request_id, "status"), 7);
+  EXPECT_TRUE(wait_pending_completion(request_id, 10));
+  const godot_autopilot::util::JsonValue response =
+      wait_pending_response(request_id, 10);
+  EXPECT_EQ(response.Find("error"), nullptr);
+}
+
+TEST_F(GameSessionDispatchFixture, CrossSessionForgedResponseIsRejected) {
+  backend_->set_sessions({{7, true, true, true}});
+  const godot_autopilot::util::JsonValue result = handle_gda_send(
+      "status", godot_autopilot::util::JsonValue(godot_autopilot::util::JsonValue::object_tag), 1000, false, true, 7);
+  const int64_t request_id = pending_id(result);
+  ASSERT_GT(request_id, 0);
+  const size_t late_before = late_results_count();
+
+  handle_game_response(response_json(request_id, "status"), 8);
+  EXPECT_FALSE(wait_pending_completion(request_id, 1));
+  EXPECT_EQ(late_results_count(), late_before);
+
+  std::string detail;
+  godot_autopilot::runtime_ops::discard_pending(request_id, detail);
+}
+
+TEST_F(GameSessionDispatchFixture, MismatchedOpResponseIsRejected) {
+  backend_->set_sessions({{7, true, true, true}});
+  const godot_autopilot::util::JsonValue result = handle_gda_send(
+      "status", godot_autopilot::util::JsonValue(godot_autopilot::util::JsonValue::object_tag), 1000, false, true, 7);
+  const int64_t request_id = pending_id(result);
+  ASSERT_GT(request_id, 0);
+
+  handle_game_response(response_json(request_id, "eval"), 7);
+  EXPECT_FALSE(wait_pending_completion(request_id, 1));
+
+  std::string detail;
+  godot_autopilot::runtime_ops::discard_pending(request_id, detail);
+}
+
+TEST_F(GameSessionDispatchFixture, CancelAcknowledgementDoesNotEnterLateResults) {
+  const size_t late_before = late_results_count();
+  handle_game_response(response_json(900001, "cancel", true), 7);
+  EXPECT_EQ(late_results_count(), late_before);
+
+  godot_autopilot::util::JsonValue cancelled_body(
+      godot_autopilot::util::JsonValue::object_tag);
+  cancelled_body["request_id"] = godot_autopilot::util::JsonValue(static_cast<int64_t>(900002));
+  cancelled_body["op"] = godot_autopilot::util::JsonValue("cancel");
+  cancelled_body["cancelled"] = godot_autopilot::util::JsonValue(true);
+  handle_game_response(cancelled_body.Dump(), 7);
+  EXPECT_EQ(late_results_count(), late_before);
+}
+
+TEST_F(GameSessionDispatchFixture, RequestIdsAreUnpredictableWithMonotonicSortKeys) {
+  backend_->set_sessions({{7, true, true, true}});
+  const godot_autopilot::util::JsonValue first = handle_gda_send(
+      "status", godot_autopilot::util::JsonValue(godot_autopilot::util::JsonValue::object_tag), 1000, false, true, 7);
+  const godot_autopilot::util::JsonValue second = handle_gda_send(
+      "status", godot_autopilot::util::JsonValue(godot_autopilot::util::JsonValue::object_tag), 1000, false, true, 7);
+  const int64_t first_id = pending_id(first);
+  const int64_t second_id = pending_id(second);
+  ASSERT_GT(first_id, 1000000);
+  ASSERT_GT(second_id, 1000000);
+  EXPECT_NE(first_id, second_id);
+  EXPECT_GT(request_sort_key(second_id), request_sort_key(first_id));
+
+  std::string detail;
+  godot_autopilot::runtime_ops::discard_pending(first_id, detail);
+  godot_autopilot::runtime_ops::discard_pending(second_id, detail);
+}
+

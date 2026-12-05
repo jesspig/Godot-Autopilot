@@ -9,6 +9,24 @@ godot_autopilot::util::JsonValue error_json(const std::string &msg) {
   return e;
 }
 
+godot_autopilot::util::JsonValue engine_error_json(int64_t engine_error_code,
+                                                  const std::string &operation) {
+  using JV = godot_autopilot::util::JsonValue;
+  JV error(JV::object_tag);
+  error["error"] =
+      JV(operation + " failed with engine error " + std::to_string(engine_error_code));
+  error["code"] = JV("engine_error");
+  error["retryable"] = JV(false);
+  error["engine_error_code"] = JV(engine_error_code);
+  JV details(JV::object_tag);
+  details["code"] = JV("engine_error");
+  details["operation"] = JV(operation);
+  details["engine_error_code"] = JV(engine_error_code);
+  details["io_error"] = JV(engine_error_code);
+  error["structured_error"] = std::move(details);
+  return error;
+}
+
 godot_autopilot::util::JsonValue ok_result(godot_autopilot::util::JsonValue value) {
   godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
   r["result"] = std::move(value);

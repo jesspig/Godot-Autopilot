@@ -8,6 +8,7 @@
 
 #include "tools/domains/group/group_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace group_tools {
@@ -40,8 +41,8 @@ inline ToolAlias node_group_action_alias(const char *name,
   alias.adapt_args = [action](const godot_autopilot::util::JsonValue &args) {
     return node_group_alias_args_with_action(args, action);
   };
-  alias.deprecated_since = "0.4.0";
-  alias.removal_version = "0.6.0";
+  alias.deprecated_since = tool_lifecycle::kDeprecatedSince;
+  alias.removal_version = tool_lifecycle::kRemovalVersion;
   return alias;
 }
 
@@ -50,22 +51,26 @@ inline ToolAlias node_group_action_alias(const char *name,
 inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> v;
   v.reserve(1);
-  v.push_back(make_spec_tool(ToolSpec{
-      "node_group",
-      "Change group membership of a scene node in the edited scene in one action tool; every action requires 'node_path' and 'group_name', is WritesScene and is registered with the editor undo/redo. action='add' adds the node to the group persistently (membership is saved with the scene) and is idempotent: an existing membership is removed first, then re-added. action='remove' removes the membership; calling it for a node not in the group is a safe no-op. The result reports 'added' or 'removed' with node_path, group and, for add, persistent=true. Use get_scene_tree(include_groups=true) to read current membership; has_group_node is a deprecated alias of that call. Deprecated aliases: add_group_node (action=add), remove_group_node (action=remove).",
-      "Group", {"group", "add", "remove", "add_group_node", "remove_group_node",
-                "has_group_node"},
-      SideEffect::WritesScene, tool_flags::kNone | tool_flags::kSceneTarget | tool_flags::kUndoable,
-      kNodeGroupParams, group_ops::handle_node_group,
-      schema::build_action_schema(kNodeGroupActions, kNodeGroupParams,
-                                  "Group membership action: add|remove"),
-      {
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("node_group")
+      .desc("Change group membership of a scene node in the edited scene in one action tool; every action requires 'node_path' and 'group_name', is WritesScene and is registered with the editor undo/redo. action='add' adds the node to the group persistently (membership is saved with the scene) and is idempotent: an existing membership is removed first, then re-added. action='remove' removes the membership; calling it for a node not in the group is a safe no-op. The result reports 'added' or 'removed' with node_path, group and, for add, persistent=true. Use get_scene_tree(include_groups=true) to read current membership; has_group_node is a deprecated alias of that call. Deprecated aliases: add_group_node (action=add), remove_group_node (action=remove).")
+      .category("Group")
+      .tags({"group", "add", "remove", "add_group_node", "remove_group_node",
+                "has_group_node"})
+      .side_effect(SideEffect::WritesScene)
+      .flags(tool_flags::kNone | tool_flags::kSceneTarget)
+      .params(kNodeGroupParams)
+      .handler(group_ops::handle_node_group)
+      .raw_schema(schema::build_action_schema(kNodeGroupActions, kNodeGroupParams,
+                                  "Group membership action: add|remove"))
+      .aliases({
           node_group_action_alias("add_group_node", "node_group", "add"),
           node_group_action_alias("remove_group_node", "node_group",
                                   "remove"),
-      },
-      {"{\"action\":\"add\",\"node_path\":\"Enemies/Enemy1\",\"group_name\":\"enemies\"}",
-       "{\"action\":\"remove\",\"node_path\":\"Enemies/Enemy1\",\"group_name\":\"enemies\"}"}}));
+      })
+      .examples({"{\"action\":\"add\",\"node_path\":\"Enemies/Enemy1\",\"group_name\":\"enemies\"}",
+       "{\"action\":\"remove\",\"node_path\":\"Enemies/Enemy1\",\"group_name\":\"enemies\"}"})
+      .build()));
   return v;
 }
 

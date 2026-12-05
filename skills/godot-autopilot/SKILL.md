@@ -72,7 +72,7 @@ gda job
 
 | Task | Reference | First move |
 |---|---|---|
-| Install, connect, skills, plugin | `references/setup.md` | `gda setup status` |
+| Install, connect, skills, plugin | `references/setup.md` | `gda doctor run --offline --ci` |
 | CLI syntax, envelope, args-file, jobs | `references/cli.md` | `gda commands --json` |
 | Confirmation and error recovery | `references/safety.md` | `gda tool describe <tool>` |
 | Offline and air-gapped use | `references/offline.md` | `gda doctor run --offline` |
@@ -83,7 +83,7 @@ gda job
 | Run game, input, capture, logs | `references/runtime.md` | `gda game status` |
 | Debug, trace, report | `references/debugging.md` | `gda debug status` |
 | Tests and runs | `references/testing.md` | `gda test list` |
-| Workflows and long jobs | `references/workflows.md` | `gda workflow list` |
+| Long jobs and recovery | `references/workflows.md` | `gda job list` |
 | TileMap, animation, audio, UI | `references/content.md` | `gda tool search <query>` |
 | C# build loop | `references/csharp.md` | `gda doctor run --ci` |
 | Servers, RIDs, physics, navigation | `references/servers.md` | `gda tool search <query>` |

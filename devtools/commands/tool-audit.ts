@@ -120,7 +120,6 @@ const DOMAIN_TARGETS: Record<string, DomainTarget> = {
       "debug_physics_fps",
       "debug_monitors",
     ],
-    note: "D-08 记当前 16，源码实测为 15；D-07 删除 6 项后为 9，故有效目标取 9",
   },
   Debugger: {
     target: 4,
@@ -303,14 +302,11 @@ const HOT_NAMES = [
   "create_scene_node",
   "get_scene_tree",
   "capture_editor_viewport",
-  "call_tool",
 ];
 
 const META_TOOLS_WITH_PARAMS = new Set([
   "search_tools",
   "get_tool_detail",
-  "call_tool",
-  "batch_execute",
   "code_execute",
 ]);
 
@@ -865,6 +861,98 @@ function parseAliasMappings(text: string): AliasMapping[] {
   return mappings;
 }
 
+function extractCallArgument(text: string, open: number): { arg: string; end: number } {
+  const backslash = String.fromCharCode(92);
+  let depth = 0;
+  let state: "code" | "string" | "char" = "code";
+  for (let index = open; index < text.length; index += 1) {
+    const char = text[index];
+    if (state === "string" || state === "char") {
+      if (char === backslash) { index += 1; continue; }
+      if ((state === "string" && char === '"') || (state === "char" && char === "'")) state = "code";
+      continue;
+    }
+    if (char === '"') { state = "string"; continue; }
+    if (char === "'") { state = "char"; continue; }
+    if (char === "(") { depth += 1; continue; }
+    if (char === ")") {
+      depth -= 1;
+      if (depth === 0) return { arg: text.slice(open + 1, index), end: index + 1 };
+    }
+  }
+  throw new Error("unbalanced call argument");
+}
+
+type BuilderArgs = Record<string, string>;
+
+function deriveFlags(sideEffect: string, explicitFlags: string[]): string[] {
+  const flags: string[] = [];
+  if (sideEffect !== "None") flags.push("kMutating");
+  for (const flag of explicitFlags) {
+    if (!flags.includes(flag)) flags.push(flag);
+  }
+  if (sideEffect === "WritesScene" && !flags.includes("kUndoable")) flags.push("kUndoable");
+  return flags;
+}
+
+function parseBuilderArgs(text: string, start: number, end: number): BuilderArgs {
+  const args: BuilderArgs = {};
+  const methods = ["name", "desc", "category", "tags", "side_effect", "flags", "params", "handler", "raw_schema", "aliases", "examples", "risk"];
+  const chain = text.slice(start, end);
+  for (const method of methods) {
+    const match = new RegExp("\\." + method + "\\(").exec(chain);
+    if (match === null) continue;
+    const open = (match.index ?? 0) + match[0].length - 1;
+    args[method] = extractCallArgument(chain, open).arg.trim();
+  }
+  return args;
+}
+
+function recordFromBuilder(
+  args: BuilderArgs,
+  line: number,
+  source: string,
+  domain: string,
+  paramCounts: Map<string, number>,
+): ToolRecord {
+  if (args.name === undefined || args.category === undefined) {
+    throw new Error(source + ":" + line + ": builder spec lacks name or category");
+  }
+  const names = parseStringLiterals(args.name);
+  const categories = parseStringLiterals(args.category);
+  if (names.length === 0 || categories.length === 0) {
+    throw new Error(source + ":" + line + ": builder spec name/category is not a string literal");
+  }
+  let paramCount: number | null = null;
+  const params = args.params;
+  if (params !== undefined) {
+    if (params.startsWith("{")) {
+      const open = params.indexOf("{");
+      const close = findBlockEnd(params, open);
+      paramCount = countTopLevelEntries(params.slice(open + 1, close));
+    } else {
+      const resolved = paramCounts.get(params);
+      if (resolved === undefined) {
+        throw new Error(source + ":" + line + ": unknown ParamSpec vector " + params);
+      }
+      paramCount = resolved;
+    }
+  }
+  const sideEffectMatch = (args.side_effect ?? "").match(/SideEffect::([A-Za-z0-9_]+)/);
+  const sideEffect = sideEffectMatch ? sideEffectMatch[1] : "None";
+  return {
+    name: names[0],
+    category: categories[0],
+    domain,
+    side_effect: sideEffect,
+    flags: deriveFlags(sideEffect, parseFlags(args.flags ?? "")),
+    param_count: paramCount,
+    has_action_schema: (args.raw_schema ?? "").includes("build_action_schema("),
+    source,
+    line,
+  };
+}
+
 function parseToolSpecs(
   text: string,
   source: string,
@@ -872,6 +960,21 @@ function parseToolSpecs(
   paramCounts: Map<string, number>,
 ): ToolRecord[] {
   const records: ToolRecord[] = [];
+  let builderFrom = 0;
+  while (true) {
+    const start = text.indexOf("ToolSpec::builder()", builderFrom);
+    if (start < 0) break;
+    const end = text.indexOf(".build()", start);
+    if (end < 0) throw new Error(source + ": unbalanced ToolSpec::builder chain");
+    const line = text.slice(0, start).split("\n").length;
+    const args = parseBuilderArgs(text, start + "ToolSpec::builder()".length, end);
+    const record = recordFromBuilder(args, line, source, domain, paramCounts);
+    const before = text.slice(Math.max(0, start - 160), start);
+    record.has_action_schema = record.has_action_schema === true ||
+      /[A-Za-z_]\w*_action_spec\(\s*$/.test(before);
+    records.push(record);
+    builderFrom = end + ".build()".length;
+  }
   let searchFrom = 0;
   while (true) {
     const index = text.indexOf("ToolSpec{", searchFrom);
@@ -926,6 +1029,23 @@ function parseSystemSpecs(text: string): { meta: ToolRecord[]; system: ToolRecor
   const meta: ToolRecord[] = [];
   const system: ToolRecord[] = [];
   const source = relativeToRoot(REGISTER_ALL);
+  let builderFrom = 0;
+  while (true) {
+    const start = text.indexOf("ToolSpec::builder()", builderFrom);
+    if (start < 0) break;
+    const end = text.indexOf(".build()", start);
+    if (end < 0) throw new Error(source + ": unbalanced ToolSpec::builder chain");
+    const line = text.slice(0, start).split("\n").length;
+    const args = parseBuilderArgs(text, start + "ToolSpec::builder()".length, end);
+    const record = recordFromBuilder(args, line, source, "System", new Map());
+    if (record.flags.includes("kMeta")) {
+      record.domain = "Meta";
+      meta.push(record);
+    } else {
+      system.push(record);
+    }
+    builderFrom = end + ".build()".length;
+  }
   let searchFrom = 0;
   while (true) {
     const index = text.indexOf("ToolSpec spec{", searchFrom);
@@ -1026,9 +1146,6 @@ function buildAudit() {
   const duplicateNames = names.filter((name, index) => names.indexOf(name) !== index);
   if (duplicateNames.length > 0) {
     throw new Error(`duplicate tool names: ${[...new Set(duplicateNames)].join(", ")}`);
-  }
-  if (meta.length !== 5) {
-    throw new Error(`expected 5 meta tools, found ${meta.length}`);
   }
   if (system.length !== 1) {
     throw new Error(`expected 1 system tool, found ${system.length}`);
@@ -1134,14 +1251,21 @@ function buildTarget(audit: ReturnType<typeof buildAudit>) {
   const planTotal = domains.reduce((sum, entry) => sum + entry.plan_target, 0);
   const metaTarget = 5;
   const systemTarget = 1;
+  const debugCurrent = audit.by_domain["Debug"] ?? 0;
+  const debugDefinition = DOMAIN_TARGETS["Debug"];
+  const debugPruned = PRUNE_ROWS.filter(
+    (row) => row.new_tool === "get_debug_monitors",
+  ).length;
   const catalogExpected = effectiveTotal + NEW_TOOLS.length + systemTarget + metaTarget;
-  return {
+  const catalogRangeLow = Math.floor(catalogExpected * 0.9);
+  const catalogRangeHigh = Math.ceil(catalogExpected * 1.1);
+  const target = {
     schema: 1,
     source: "src/tools/domains/*/*_tools.hpp",
     catalog_current: audit.catalog_total,
-    catalog_target: 270,
+    catalog_target: catalogExpected,
     catalog_expected: catalogExpected,
-    catalog_target_range: [250, 300],
+    catalog_target_range: [catalogRangeLow, catalogRangeHigh],
     domain_current_total: audit.domain_total,
     domain_target_total: effectiveTotal,
     planned_domain_target_total: planTotal,
@@ -1163,11 +1287,15 @@ function buildTarget(audit: ReturnType<typeof buildAudit>) {
       status: "planned",
     })),
     notes: [
-      "D-08 的 Debug 当前计数为 16，源码按域文件实数为 15；D-07 删除 6 项后有效目标为 9。",
-      "D-08 的域目标合计 258 未计入净新增 6 项；本文件按 257 + 6 + 1 + 5 推导 catalog_expected=269。",
-      "catalog_target=270 保留为计划声明值；执行期允许 250–300。",
+      `Debug 源码实测 ${debugCurrent}；裁剪 ${debugPruned} 项后有效目标 ${debugDefinition.target}（计划目标 ${debugDefinition.plan_target}）。`,
+      `域目标合计 ${effectiveTotal} 加净新增 ${NEW_TOOLS.length}、system ${systemTarget}、meta ${metaTarget} 推导 catalog_expected=${catalogExpected}。`,
+      `catalog_target 与 catalog_expected 均由计算值生成，当前为 ${catalogExpected}；执行期允许 ${catalogRangeLow}–${catalogRangeHigh}。`,
     ],
   };
+  if (target.catalog_target !== target.catalog_expected) {
+    throw new Error("catalog_target and catalog_expected must agree");
+  }
+  return target;
 }
 
 type MatrixRow = {

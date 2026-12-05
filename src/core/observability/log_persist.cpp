@@ -54,11 +54,11 @@ bool append_persist_file(const std::string &path, const std::string &payload) {
 struct PruneEntry {
   uint64_t mtime = 0;
   uint64_t size = 0;
-  godot::String name;
+  std::string name;
 };
 
-void prune_persist_dir(const godot::String &dir_path, const char *prefix, const char *suffix) {
-  godot::Ref<godot::DirAccess> dir = godot::DirAccess::open(dir_path);
+void prune_persist_dir(const std::string &dir_path, const char *prefix, const char *suffix) {
+  godot::Ref<godot::DirAccess> dir = godot::DirAccess::open(godot::String::utf8(dir_path.c_str()));
   if (dir.is_null()) {
     return;
   }
@@ -71,10 +71,10 @@ void prune_persist_dir(const godot::String &dir_path, const char *prefix, const 
   while (entry != godot::String()) {
     if (entry != "." && entry != ".." && !dir->current_is_dir() &&
         entry.begins_with(prefix) && entry.ends_with(suffix)) {
-      godot::String full = dir_path.path_join(entry);
+      godot::String full = godot::String::utf8(dir_path.c_str()).path_join(entry);
       PruneEntry item;
       item.mtime = godot::FileAccess::get_modified_time(full);
-      item.name = entry;
+      item.name = std::string(entry.utf8().get_data());
       godot::Ref<godot::FileAccess> probe =
           godot::FileAccess::open(full, godot::FileAccess::READ);
       if (!probe.is_null()) {
@@ -97,7 +97,7 @@ void prune_persist_dir(const godot::String &dir_path, const char *prefix, const 
     return a.name < b.name;
   });
   while (!files.empty() && LogPersist::should_prune(files.size(), total)) {
-    godot::String victim = dir_path.path_join(files.front().name);
+    godot::String victim = godot::String::utf8(dir_path.c_str()).path_join(godot::String::utf8(files.front().name.c_str()));
     total -= files.front().size;
     files.erase(files.begin());
     if (godot::DirAccess::remove_absolute(victim) != godot::OK) {
@@ -540,11 +540,9 @@ void LogPersist::rotate_on_init() {
     log_dir_path = log_dir_;
     trace_dir_path = trace_dir_;
   }
-  prune_persist_dir(godot::String::utf8(log_dir_path.c_str()), "gda-", ".log");
-  prune_persist_dir(godot::String::utf8(trace_dir_path.c_str()), "trace-",
-                    ".jsonl");
-  prune_persist_dir(godot::String::utf8((trace_dir_path + "/images").c_str()),
-                    "trace-", ".png");
+  prune_persist_dir(log_dir_path, "gda-", ".log");
+  prune_persist_dir(trace_dir_path, "trace-", ".jsonl");
+  prune_persist_dir(trace_dir_path + "/images", "trace-", ".png");
   const uint64_t pruned = pruned_files_.load(std::memory_order_relaxed);
   note_rotation();
   monitor::persist_health(

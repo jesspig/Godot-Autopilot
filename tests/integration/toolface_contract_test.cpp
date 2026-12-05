@@ -40,7 +40,7 @@ godot_autopilot::util::JsonValue call_search_all(IntegrationHarness &harness) {
   return harness.call("search_tools", args);
 }
 
-godot_autopilot::util::JsonValue call_tool_detail(IntegrationHarness &harness,
+godot_autopilot::util::JsonValue fetch_tool_detail(IntegrationHarness &harness,
                                 const std::string &name) {
   godot_autopilot::util::JsonValue args = empty_object();
   args["name"] = godot_autopilot::util::JsonValue(name);
@@ -71,7 +71,7 @@ ToolFacts read_tool_facts(IntegrationHarness &harness,
                           const std::string &name) {
   ToolFacts facts;
   facts.name = name;
-  const godot_autopilot::util::JsonValue detail = call_tool_detail(harness, name);
+  const godot_autopilot::util::JsonValue detail = fetch_tool_detail(harness, name);
   const auto *tool = detail.Find("tool");
   if (!tool || !tool->IsObject()) {
     return facts;
@@ -127,19 +127,6 @@ std::string call_group_of(const ToolFacts &facts) {
   return kGroupCandidate;
 }
 
-std::string error_text_of(const godot_autopilot::util::JsonValue &response) {
-  const auto *error = response.Find("error");
-  if (error && error->IsString()) {
-    return error->GetString();
-  }
-  return std::string();
-}
-
-bool is_authorization_denied(const godot_autopilot::util::JsonValue &response) {
-  (void)response;
-  return false;
-}
-
 void expect_missing_parameter_error(IntegrationHarness &harness,
                                     const ToolFacts &facts) {
   godot_autopilot::util::JsonValue args(godot_autopilot::util::JsonValue::object_tag);
@@ -156,19 +143,8 @@ void expect_missing_parameter_error(IntegrationHarness &harness,
       << facts.name << " -> " << error->GetString();
 }
 
-void expect_authorization_error(IntegrationHarness &harness,
-                                const ToolFacts &facts) {
-  const godot_autopilot::util::JsonValue response = harness.call(facts.name, empty_object());
-  EXPECT_TRUE(response.IsObject()) << facts.name << " -> " << response.Dump();
-  if (!response.IsObject()) {
-    return;
-  }
-  EXPECT_TRUE(is_authorization_denied(response))
-      << facts.name << " -> " << response.Dump();
-}
-
 void run_empty_arg_shard(IntegrationHarness &harness, const char *group,
-                         bool expect_missing_parameter, int shard, int total) {
+                         int shard, int total) {
   const std::vector<ToolFacts> all = collect_domain_facts(harness);
   ASSERT_FALSE(all.empty());
   std::vector<ToolFacts> targets;
@@ -191,9 +167,8 @@ void run_empty_arg_shard(IntegrationHarness &harness, const char *group,
                   << " invoked=" << invoked;
 }
 
-void run_empty_arg_group(IntegrationHarness &harness, const char *group,
-                         bool expect_missing_parameter) {
-  run_empty_arg_shard(harness, group, expect_missing_parameter, 0, 1);
+void run_empty_arg_group(IntegrationHarness &harness, const char *group) {
+  run_empty_arg_shard(harness, group, 0, 1);
 }
 
 TEST_F(IntegrationHarness, SearchToolsEmptyQueryEnumeratesAllTools) {
@@ -226,7 +201,7 @@ TEST_F(IntegrationHarness, MetaToolsDistinguishableByCategoryField) {
   std::set<std::string> categories;
   std::vector<std::string> meta_names;
   for (const auto &name : names) {
-    const godot_autopilot::util::JsonValue detail = call_tool_detail(*this, name);
+    const godot_autopilot::util::JsonValue detail = fetch_tool_detail(*this, name);
     const auto *tool = detail.Find("tool");
     EXPECT_NE(tool, nullptr) << name << " -> " << detail.Dump();
     if (!tool) {
@@ -261,7 +236,7 @@ TEST_F(IntegrationHarness, DetailContractForEveryEnumeratedTool) {
   ASSERT_FALSE(names.empty());
   std::size_t checked = 0;
   for (const auto &name : names) {
-    const godot_autopilot::util::JsonValue detail = call_tool_detail(*this, name);
+    const godot_autopilot::util::JsonValue detail = fetch_tool_detail(*this, name);
     EXPECT_TRUE(detail.IsObject()) << name << " -> " << detail.Dump();
     const auto *tool = detail.Find("tool");
     EXPECT_NE(tool, nullptr) << name << " -> " << detail.Dump();
@@ -292,7 +267,7 @@ TEST_F(IntegrationHarness, DetailContractForEveryEnumeratedTool) {
 
 TEST_F(IntegrationHarness, DetailContractUnknownNameReportsToolNotFound) {
   const godot_autopilot::util::JsonValue detail =
-      call_tool_detail(*this, "gda_contract_no_such_tool_probe");
+      fetch_tool_detail(*this, "gda_contract_no_such_tool_probe");
   const auto *error = detail.Find("error");
   ASSERT_NE(error, nullptr) << detail.Dump();
   ASSERT_TRUE(error->IsString()) << detail.Dump();
@@ -337,11 +312,11 @@ TEST_F(IntegrationHarness, ExclusionPartitionCoversAllEnumeratedTools) {
 }
 
 TEST_F(IntegrationHarness, EmptyArgCallRejects_Mutating_0) {
-  run_empty_arg_group(*this, kGroupMutating, true);
+  run_empty_arg_group(*this, kGroupMutating);
 }
 
 TEST_F(IntegrationHarness, EmptyArgCallRejects_Dynamic_0) {
-  run_empty_arg_group(*this, kGroupDynamic, true);
+  run_empty_arg_group(*this, kGroupDynamic);
 }
 
 } // namespace

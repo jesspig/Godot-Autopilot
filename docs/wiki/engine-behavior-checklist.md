@@ -15,7 +15,7 @@ resource: src/tools/
 
 > **随工具面演进维护，数值不设硬口径。** 本页收录已删除的 L2 引擎轨（48 份 `tests/config/*.json`，提交 `c023a5c` 删除）蒸馏出的**引擎触达行为验收点**，供端到端验收时对照。本页条目随工具面增删改同步演进；页内数值只作行为描述、不作断言钉，测试计数引用 [tests.md](tests.md)「数值核算总表」口径。
 >
-> 审计日期：2026-11-23。本轮补记路径 containment（`weakly_canonical` 解析）、`call_tool` elicitation 与 `trash` confirm、导出期拦截、C# 桥 token 与生命周期；A 类迁移对照表规模与当前集成层口径统一为 88 项 / 10 文件。
+> 审计日期：2026-12-03。当前链路为 GCP 原生 IPC 与 `call.start`；路径 containment、风险确认、导出期拦截、C# 桥 token 与生命周期以源码与集成层为准。
 
 ## 用途与边界
 
@@ -51,8 +51,8 @@ resource: src/tools/
 - list_categories 返回非空 categories（`00_meta.json`）。
 - get_tool_detail：命中返回 `tool.*` 形状且 `input_schema` 为对象；未知名返回 `tool not found`；缺 name 报 `missing required parameter`（`00_meta.json`）。对运行时枚举的全部工具，`side_effect`/`mutating`/`dynamic` 字段存在且类型可读（`03_tools_contract.json`，集成层 toolface 契约承接）。
 - `side_effect` 序列化为枚举名、机器可读：`code_execute` 工具的 detail 返回 `tool.side_effect == "code_execute"`（`40_contract_assert.json`）。
-- call_tool：未知域工具报 `domain tool ... not found`；缺 name 报缺参（含 `received no parameters` 变体）（`00_meta.json`）。
-- batch_execute：逐项执行并返回 succeeded/failed 计数，单项失败不掩盖其余（`00_meta.json`）。
+- 领域工具经 `call.start` 直达；未知工具报 `domain tool ... not found`，缺参按 `missing_parameter` 拒绝，未知参数按 `unknown_parameter` 拒绝。
+- 元工具 `call_tool`/`batch_execute` 已删除，批量编排改由 CLI `batch` 在客户端逐条发起 `call.start`。
 - 排除划分自洽：`side_effect` 非 none、`mutating`、`dynamic` 任一命中即退出遍历候选；候选 ∩ 排除 = ∅ 且并集覆盖全集（`03_tools_contract.json`，动态枚举复算）。
 - **回归点（Example 污染事故，changelog/2026-09-18-log.md，提交 `ca1461c` 考古）**：`set_editor_main_scene` 曾把 `application/run/main_scene` 写成 `"test"` 写入 `Example/project.godot`、`save_editor_scene` 空参生成 `Example/NewNode.tscn`——新增写配置/写文件/弹窗/改窗口的工具必须在 ToolSpec 声明对应 `side_effect`（必要时 + `kMutating`），否则全量遍历会污染用户工程或桌面。
 - **回归点（[input] 段污染，changelog/2026-09-29-log.md）**：`add_input_map_action` 声明 `None` 未被遍历排除，启发式冒烟把 `[input] test=…` 写入床 `project.godot`——同一声明纪律的实证。
@@ -60,14 +60,14 @@ resource: src/tools/
 - **回归点（遍历豁免与改判，changelog/2026-10-19 至 10-22-log.md）**：`create_scene_node` 由 `None` 改判 `writes_scene` 退出遍历（空参不再意外建根，连带 `intersect_physics_2d_ray` 的 `could not resolve 2D physics space: …` 文案进入预期错误豁免表）——工具声明变更必须同步核对遍历候选与豁免表。
 - json 参数类型接受任意 JSON：property_set 直写标量/布尔/对象/数组不再被类型校验拒绝（`42_tool_contract.json`）。
 - e2e 抽查建议：跑一轮工程时顺带用 search_tools/describe 核对新增工具的 `side_effect` 与 schema 是否如实声明；发现"空参不报错"或"未声明副作用"即登记。
-- **回归点（2026-11-23 副作用改判与导出期拦截）**：`run_gdscript_tests` 的 `side_effect` 由 `None` 改为 `CodeExecute`（flags 由 `kNone` 改 `kMutating`），高风险四类（Destructive / Process / CodeExecute / GameRuntime）合计由 26 增至 27。导出期拦截现经 `prompts_detail::reject_if_exporting()` 覆盖提示词入口，动态工具 `AutopilotTools.call_tool` 在导出期返回 `export_blocked_error_text()`。e2e 抽查：导出中分别调用领域工具、MCP 资源、提示词与动态工具 `call_tool`，均须被拒。
+- **回归点**：`run_gdscript_tests` 的 `side_effect` 为 `CodeExecute`（flags `kMutating`）；导出期由 `InvocationService`/`dispatch` 统一返回 `export_in_progress`，领域工具与动态工具均须被拒。
 
 ## 域 2：确认门（原授权门，0.3.2 已移除）
 
 - 历史语义（`47_authorization_gate.json` 蒸馏）：授权门 `deny_if_unauthorized` 先于 handler 参数校验，默认拒绝写档工具，拒绝形状为 `error` 全串 + `code=authorization_required` + `authorization_required=<capability>`。0.3.2 起授权门、`GODOT_AUTOPILOT_ALLOW` 与三档能力整体移除，对应集成层断言 `authorization_gate_test.cpp` 一并删除；现行等价门面为高风险 `side_effect`（`destructive`/`process`/`code_execute`/`game_runtime`）缺 `confirm=true` 时返回 `confirmation_required`。
 - 授权态与通道态可区分的验收语义仍适用：同一工具在「缺 `confirm` 被拒」与「`confirm` 通过但无游戏」两种态下错误文案不同，验收时须分辨（`35_scene_tree_gate.json` 两态口径）。
 - e2e 抽查建议：遇到 `confirmation_required` 时先核对本轮调用是否显式带 `confirm=true` 再判缺陷；高风险工具的 confirm 门不得被别名或批量编排绕过。
-- **回归点（2026-11-23 确认 / elicitation 收紧）**：`call_tool` 代理高风险工具时取**目标工具**的 side_effect 判定是否发起 elicitation（直调取表面副作用，`elicitation_detail::effective_side_effect` / `should_elicit`）；仅在缺 `confirm` 且客户端声明支持 elicitation 时发起。`os_file_write(action=trash)` 另需显式 `confirm=true`（`os_ops_detail::trash_needs_confirm`）。e2e 抽查：不带 confirm 调用 trash 应被拒；带 confirm 后进入真实删除路径。
+- **回归点**：`run_gdscript_tests` 的 `side_effect` 为 `CodeExecute`（flags `kMutating`）；导出期由 `InvocationService`/`dispatch` 统一返回 `export_in_progress`，领域工具与动态工具均须被拒。
 
 ## 域 3：场景节点与属性
 
@@ -112,7 +112,7 @@ resource: src/tools/
 - capture 参数校验（集成层 `capture_params_validation_test.cpp` 已钉住错误串）：`after_frames` 负数/非整数、`when` 仅限 target=game、`scale` 越界、`save`/`save_dir` 类型错误、`res://../` 逃逸与 `user://` 拒绝（`12_capture_params.json`）。
 - **退化视口错误迁移（11-18 收紧）**：编辑器目标 2D 视口渲染图像任一边 ≤8px 或可见矩形为零判退化，触发 3D 回退；两者均不可用返回结构化错误 `no_scene_open`（无场景打开）/ `viewport_degenerate`（附 `captured_viewport`/`size` 诊断）——旧行为静默 ok + 占位图（e2e Q1 的 2×2 图）；e2e 抽查：空工程捕获应报 error 或产出正常尺寸图像。
 - 工程外绝对路径拒绝（`path rejected: absolute path is outside the project root` 语义）：进程内不可复现（ProjectSettings 单例边界），错误串等价性由源码背书，验收在真实编辑器中发生（`12_capture_params.json` 的 editor_save_dir_outside_project 步，T-04 R-04-01）。
-- **回归点（2026-11-23 路径 containment）**：`normalize_project_path` 现以 `std::filesystem::weakly_canonical` 解析绝对路径与 `res://`（后者经可注入的 scheme globalize provider），新增错误 `absolute path resolves outside the project root` / `path resolves outside the project root`——符号链接逃逸不再仅靠词法前缀判断（纯逻辑由单元测试 `scheme_path_containment_test` 钉住）。e2e 抽查：真实编辑器中构造指向工程外的符号链接路径，捕获 / 资源写入须被拒。
+- **回归点**：`run_gdscript_tests` 的 `side_effect` 为 `CodeExecute`（flags `kMutating`）；导出期由 `InvocationService`/`dispatch` 统一返回 `export_in_progress`，领域工具与动态工具均须被拒。
 - 视觉辅助参数（集成层 `vision_assist_validation_test.cpp` 已钉住）：`annotate_nodes`/`annotate_nodes_max`/`diff_image`/`review_scene_visually` 全参数负例（`17_vision_assist.json`）。
 - `diff_image requires diff_against_last` 前置校验：进程内不可复现（EditorInterface 单例边界），真实编辑器中验收（`17_vision_assist.json` 的 diff_image_requires_diff 步，T-04 R-04-02）。
 - 帧相位与落盘（`48_capture_frame_phase.json`）：`when` 表达式命中抓拍返回 `when_satisfied_frame`/`captured_frame` 两帧号字段且 `captured_frame > when_satisfied_frame`；`after_frames` 延迟抓拍；连续 10 次 save 落盘互不相同的 `saved_path` 并经 list_directory 清单核对；`capture_editor_viewport(target=game)` 的 save 落盘（修复 target=game 静默忽略 save 的回归）。2026-11-23 起 `dispatch::resolve_deferred_wait` 对 `capture_editor_viewport` 与 `capture_game_viewport` 同样经 `finalize_capture_response` 定型。
@@ -168,7 +168,7 @@ resource: src/tools/
 - csharp_* 六域工具编辑器侧参数校验（集成层无此套件，历史 JSON 声明 30 步）：定位器互斥、必填成员名、runtime 取值、game-only 选项隔离、args 形态（非数组/超上限）、token 类型与正数（`38_csharp_bridge.json`）。
 - locator 缺失覆盖：memory 不存在名返回四段式 memory-not-found 定位错误（定位先于桥单例获取，mono/非 mono 双稳）（`38_csharp_bridge.json`）。
 - 反射真调口径（.NET 下验收）：私有成员门（`allow_non_public` 默认拒绝读/写 `_secret`、显式开启后取值）、固定元数方法调用、params 打包、泛型风格名 no-overload 全串、subscribe/unsubscribe token 链（`38_csharp_bridge.json` 真调骨架段）。
-- **回归点（2026-11-23 C# 桥 token 与生命周期）**：subscribe token 由实例级 `_nextToken=1` 改为静态 `_nextGlobalToken` + `Interlocked.Increment`（`BridgeEvents.AllocateToken`，首 token 为 0、跨桥实例唯一）；`GdaCSharpRuntime._ExitTree()` 调 `unsubscribeAll()` 并对 holder `RemoveMeta("bridge")`；桥就绪判定 `csharp_bridge_detail::bridge_ready_expression` 要求 holder 上 `has_meta("bridge")` 且 `get_meta("bridge") != null`（非仅节点存在，边界由单元测试 `bridge_locator_test` 钉住）。e2e 抽查：移除运行时桥节点后无残留订阅与失效 bridge meta，重建后 `bridge_ready=true`。
+- **回归点**：`run_gdscript_tests` 的 `side_effect` 为 `CodeExecute`（flags `kMutating`）；导出期由 `InvocationService`/`dispatch` 统一返回 `export_in_progress`，领域工具与动态工具均须被拒。
 - list_members 过滤分页（纯编辑器侧、不依赖桥）：默认分页、`name_contains`、`limit/offset` 切片与越界、`kind` 过滤、truncated 语义；counts 计数来自引擎 ClassDB（`38_csharp_bridge.json` T-24/T-25 增补）。
 - **回归点（res:// 交给 dotnet 构建不发生）**：`build_csharp_assembly` 原把 `res://` 工程文件路径原样交给 dotnet（MSB1009、构建不发生），修复为经 `ProjectSettings.globalize_path` 换算系统绝对路径；断言 result.project_file/command 契约与 `probe_script` 校验（非法 probe_script 在参数校验阶段拒绝）、`next_action`/`restart_required`/`editor_assembly_probe` 可读（`38_csharp_bridge.json`、`44_csharp_tooling.json`，changelog/2026-10-21-log.md）。
 - 缺桥错误载荷与可执行片段：runtime=game 缺桥时返回含 `suggested_action` 与 `execute_game_script.source_code` 的可执行片段（load GdaCSharpRuntime.cs → new → add_child），用 execute_game_script 执行同源片段断言 bridge_created/bridge_ready（`38_csharp_bridge.json` game_bridge_missing 段）。
@@ -179,8 +179,8 @@ resource: src/tools/
 
 ## 域 12：动态用户工具
 
-- 注册→调用→注销闭环：code_execute 内 `AutopilotTools.register_tool` 注册用户工具 → MCP call_tool 调用回显 → search_tools 命中且 get_tool_detail 标记 `dynamic=true` → code_execute 内 `api.call_tool` 直连（code-mode 桥）→ `get_tool` 取 handle 后 `unregister_tool` → 再调报 `domain tool ... not found`（`26_user_tools_code_mode.json`）。
-- 目录扫描 rescan：code_execute 写 probe 工具文件（`register_autopilot_tools(api)` 实例方法约定）→ `api.rescan` 注册非空 → call_tool 回显 → 二次 rescan 幂等（registered 空、failed 存在）（`27_user_tools_rescan.json`）。
+- 注册→发现→注销闭环：`code_execute` 内 `register_tool` 注册用户工具 → `catalog.search`/`catalog.describe` 命中并标记 `dynamic=true` → `unregister_tool` → 再 describe 报 `not_found`。
+- 目录扫描 rescan：`code_execute` 写 probe 工具文件 → `api.rescan` 注册非空 → `catalog.describe` 可查询 → 二次 rescan 幂等。
 - **前置：code_execute 带 `confirm=true`**；`user_tools` 能力门已随 0.3.2 移除，动态工具注册与调用（含 rescan）不再门控。
 - e2e 抽查建议：工程需要临时专用工具时走一次注册/调用/注销闭环，核对 dynamic 标记与注销后不可再调。
 
@@ -188,11 +188,11 @@ resource: src/tools/
 
 - system_status：服务器 running、`tool_count`/`queue_depth` 运行指标、`main_thread` 调度观测面五字段（last_drain_age_ms/queue_depth/queue_cancelled/queue_rejected_full/oldest_pending_ms）非空（`30_observability.json`、`36_stall_immunity.json`、`41_thread_guard.json`）。
 - 存储布局：trace 与日志落 `工程级目录 <集中根>/projects/<项目名>-<路径哈希前 8 位>/{traces,logs}`（脚本经插件注入的存储路径环境变量定位后断言 layout_ok）（`29_trace_persistence.json`、`30_observability.json`、`41_thread_guard.json`；布局纯逻辑由 单元测试 storage_layout_test 覆盖）。
-- trace jsonl 完整性：最新会话文件含 `session_start` 与 `server_ready` 启动标记（启动期入队、首帧 flush）；**每一非空行都是可解析 JSON**（主线程 flush 通道统一落盘后并发追加不再撕裂行）；含本轮 call_tool 事件行；全部 trace 文件不含 PNG base64 前缀（图片只记 `image_ref`/`image_hash`，脱敏默认开启时 store_trace_image 返回空）（`29_trace_persistence.json`、`41_thread_guard.json`）。
+- trace jsonl 完整性：最新会话文件含 `session_start` 与 `server_ready` 启动标记（启动期入队、首帧 flush）；**每一非空行都是可解析 JSON**（主线程 flush 通道统一落盘后并发追加不再撕裂行）；含本轮 `call.start` 事件行；全部 trace 文件不含 PNG base64 前缀（图片只记 `image_ref`/`image_hash`，脱敏默认开启时 store_trace_image 返回空）（`29_trace_persistence.json`、`41_thread_guard.json`）。
 - trace schema v2：`kind=lifecycle`（启动期）/`kind=snapshot`（environment_snapshot）/`kind=protocol_request` 与 `request_id`/`correlation_id`/`thread_id`/`monotonic_ns` 可观测键（`30_observability.json`）。
 - 人类日志：gda-*.log 含启动日志行（"Godot Autopilot plugin starting (version ...)"）与 `trace=` 关联 detail 行（`29_trace_persistence.json`、`30_observability.json`、`41_thread_guard.json`）。
 - **回归点（B1 第二层，通道停摆免疫）**：编辑器 SceneTree 被暂停（`get_tree().paused=true`，模拟暂停/模态/停摆态）期间，ping（kHealthProbe 走 5000ms 短预算路径）与 system_status 仍可应答（插件 `_enter_tree` 设 `PROCESS_MODE_ALWAYS` 继续 drain，changelog/2026-09-29-log.md）；健康探针停摆时于预算内返回结构化 main_thread_timeout 而非挂死；恢复后 ping 正常（`36_stall_immunity.json`）。
-- **已知边界（不判缺陷）**：编辑器进程的引擎错误不可经 MCP 观测（`user://logs/godot.log` 只由游戏进程写；`get_debugger_log` 读编辑器缓冲但无过滤计数能力）——22 号曾用 get_game_log_entries 做引擎错误守卫，因 headless 床无游戏进程属真空覆盖已移除（changelog/2026-09-26-log.md，旧 tests.md「已知遗留」）。
+- **已知边界（不判缺陷）**：编辑器进程的引擎错误不可经 GCP 观测（`user://logs/godot.log` 只由游戏进程写；`get_debugger_log` 读编辑器缓冲但无过滤计数能力）——22 号曾用 get_game_log_entries 做引擎错误守卫，因 headless 床无游戏进程属真空覆盖已移除（changelog/2026-09-26-log.md，旧 tests.md「已知遗留」）。
 - e2e 抽查建议：每轮 e2e 收尾时扫一次 trace jsonl（行可解析、无 PNG base64）与日志启动行，属于零成本的持续回归哨兵。
 
 ## 历史事故回归点索引
@@ -221,8 +221,6 @@ resource: src/tools/
 | editor_layout.cfg open_scenes 残留漂移 | 4 | e2e 批量异常先查 `.godot/editor` 生成物 | changelog/2026-09-26-log.md、2026-09-29-log.md |
 | 授权拒绝路径无自动断言缺口 | 2 | 47 号默认拒绝态结构化断言 | `47_authorization_gate.json` |
 | Godot 4.7.2 启动期 root certificate store ERROR（环境敏感） | 10 | 错误计数用增量游标而非绝对计数 | 旧 tests.md isolated 名单节（git 历史） |
-
-> 附注：旧协议 SDK（已移除）的客户端响应等待缺陷属已删除测试客户端（`tests/runner`）的缺陷，生产服务端不受影响，不构成引擎行为验收点，此处仅存目（旧 tests.md「已知遗留」）。
 
 ## A 类迁移对照表
 

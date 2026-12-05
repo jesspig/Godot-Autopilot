@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import type { GlobalOptions } from "../args";
-import { callTool } from "../rpc/client";
+import { nativeToolInvoke } from "../discovery";
 import { CliError, ExitCode } from "../errors";
 import { err } from "../output";
 import { joinPath, projectPathKey } from "../platform";
@@ -16,7 +16,7 @@ import {
   resolveProbeLevel,
   type ActiveInstance,
 } from "../preflight";
-import { isAlive, resolveGodotBin, spawnEditor, terminateProcess, terminationNote } from "../process";
+import { isAlive, processStartTime, resolveGodotBin, spawnEditor, terminateProcess, terminationNote } from "../process";
 import { withRegistryLock, stateDir, type InstanceEntry } from "../registry";
 import { parseWaitSec } from "./stop";
 import { writeJson } from "./json-output";
@@ -53,8 +53,8 @@ export async function start(opts: GlobalOptions, runOpts: StartRunOptions = {}):
   if (opts.portText !== undefined) {
     throw new CliError(
       ExitCode.Usage,
-      "gda start no longer selects or injects a port; the plugin owns the control-plane port.",
-      "Remove --port. Use --port only on connection commands such as gda call/status.",
+      "--port 不再支持；请使用 --id 或 --project",
+      "Remove --port; instances are addressed by --id or --project only.",
     );
   }
 
@@ -97,13 +97,13 @@ export async function start(opts: GlobalOptions, runOpts: StartRunOptions = {}):
     finalLogPath = pendingLogPath;
   }
 
-  const port = record?.port ?? 0;
+  const port = record?.port ?? record?.ipcEndpoint?.port ?? 0;
   const entry: InstanceEntry = {
     id,
     project: projectDir,
     port,
     pid,
-    startedAt: new Date().toISOString(),
+    startedAt: new Date(processStartTime(pid) ?? Date.now()).toISOString(),
     headless,
     godot: bin,
     log: finalLogPath,
@@ -118,7 +118,13 @@ export async function start(opts: GlobalOptions, runOpts: StartRunOptions = {}):
 
   if (opts.play === true) {
     try {
-      await callTool("play_editor_current_scene", {}, { port: entry.port, timeoutSec: PLAY_TIMEOUT_SEC });
+      await nativeToolInvoke(
+        { kind: "tcp", host: "127.0.0.1", port: entry.port, token: process.env.GODOT_AUTOPILOT_IPC_TOKEN ?? "" },
+        "",
+        "play_editor_current_scene",
+        {},
+        { timeoutMs: PLAY_TIMEOUT_SEC * 1000 },
+      );
     } catch (error) {
       err(`play request failed (non-fatal): ${(error as Error).message}`);
     }

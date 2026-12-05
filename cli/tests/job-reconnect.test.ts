@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { encodeNativeFrame, nativeAuthResponse, registerNativeServer } from "./support/native-ipc";
+import { writePluginInstances } from "./support/plugin-instances";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -50,6 +52,10 @@ async function serveNative(
         const text = buffer.subarray(4, 4 + size).toString("utf8");
         buffer = buffer.subarray(4 + size);
         const request = JSON.parse(text) as Record<string, unknown>;
+        if (request.kind === "auth") {
+          socket.write(encodeNativeFrame(nativeAuthResponse()));
+          continue;
+        }
         const method = String(request.method ?? "");
         const map = paramsOf(request);
         requests.push({ method, params: map });
@@ -76,8 +82,10 @@ async function serveNative(
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const boundPort = (server.address() as net.AddressInfo).port;
+  registerNativeServer(boundPort);
   return {
-    port: (server.address() as net.AddressInfo).port,
+    port: boundPort,
     requests,
     get closes() { return closes; },
     close: async () => {
@@ -88,22 +96,17 @@ async function serveNative(
 }
 
 function writePluginIndex(tmp: string, port: number, instanceId: string): void {
-  const dir = path.join(tmp, ".godot-autopilot");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "instances.json"), JSON.stringify({
-    instances: [{
-      instance_id: instanceId,
-      port,
-      pid: process.pid,
-      project_path: path.join(tmp, "proj"),
-      endpoints: {
-        ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
-      },
-      started_at: Date.now(),
-      version: "0.3.6",
-      port_source: "persisted",
-    }],
-  }));
+  writePluginInstances(tmp, [{
+    instance_id: instanceId,
+    port,
+    pid: process.pid,
+    project_path: path.join(tmp, "proj"),
+    endpoints: {
+      ipc: { kind: "tcp", host: "127.0.0.1", port, protocol: "gda-ipc-v1", framing: "length-prefixed-json", auth: "token", version: 1 },
+    },
+    started_at: Date.now(),
+    version: "0.3.6",
+  }]);
 }
 
 function capture(): { stdout(): string; stderr(): string; restore(): void } {
@@ -131,7 +134,7 @@ async function captureRun(fn: () => Promise<number>): Promise<{ code: number; st
 
 const TASK = (taskId: string): unknown => ({
   task_id: taskId,
-  instance_id: "t10-reconnect",
+  instance_id: `gda-test-native-${native!.port}`,
   generation: 3,
   state: "succeeded",
   progress: 100,
@@ -178,7 +181,7 @@ async function withNative(
 ): Promise<GlobalOptions> {
   native = await serveNative(handler);
   writePluginIndex(tmp, native.port, "t10-reconnect");
-  return { portText: String(native.port) } as unknown as GlobalOptions;
+  return { id: "gda-test-native-" + String(native.port) } as unknown as GlobalOptions;
 }
 
 describe("T-10 断线重连与过期", () => {

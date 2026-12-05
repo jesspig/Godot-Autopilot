@@ -21,17 +21,6 @@ public:
   InvocationResult dispatch(const InvocationRequest &request) override;
 };
 
-class FakeWaiter : public DeferredWaiter {
-public:
-  bool completed = false;
-  InvocationResult result;
-  int calls = 0;
-  std::string last_task_id;
-
-  bool wait(const std::string &task_id, std::int64_t deadline_ms,
-            InvocationResult &out) override;
-};
-
 std::string traceparent(unsigned int seed = 11);
 
 gcp::Params sample_params();

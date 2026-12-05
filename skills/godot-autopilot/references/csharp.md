@@ -3,8 +3,7 @@
 ## 前置检查
 
 ```bash
-gda setup init --with-csharp-runtime
-gda plugin install --with-csharp-runtime
+gda install plugin --with-csharp-runtime
 gda doctor run --ci
 ```
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { usageText } from "../src/args";
+import { rootHelpText as usageText } from "../src/command-spec";
 import {
   buildManifest,
   COMMAND_ALIASES,
@@ -20,7 +20,7 @@ describe("Alias 与迁移映射", () => {
 
   test("每个旧顶层命令保留 alias", () => {
     for (const name of [
-      "ping", "status", "categories", "search", "describe", "call", "batch", "list",
+      "ping", "status", "categories", "search", "describe", "call", "list",
       "start", "stop", "restart", "logs", "docs", "skills", "tools",
       "projects", "cache", "install", "update", "trace", "monitor",
     ]) {
@@ -48,7 +48,9 @@ describe("Alias 与迁移映射", () => {
     const manifest = buildManifest();
     expect(manifest.schema_version).toBe(1);
     expect(manifest.command_count).toBe(COMMAND_SPECS.length);
-    expect(manifest.flag_migrations.length).toBe(FLAG_MIGRATIONS.length);
-    expect(manifest.exit_codes.map((entry) => entry.code)).toEqual([0, 1, 2, 3, 4, 5, 130]);
+    expect(manifest.flag_migrations.length).toBe(FLAG_MIGRATIONS.filter((entry) => entry.from !== "--port").length);
+    expect(manifest.flag_migrations.some((entry) => entry.from === "--port")).toBe(false);
+    expect(manifest.exit_codes.map((entry) => entry.code)).toEqual([0, 1, 2, 3, 4, 130]);
+    expect(help).not.toContain("user declined confirmation");
   });
 });

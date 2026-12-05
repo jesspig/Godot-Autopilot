@@ -1,0 +1,1 @@
+{"v":1,"kind":"response","id":"r-gda-call-1","request_id":"gda-call-1","instance_id":"gda-test-contract","method":"call.start","status":"ok","error":0,"error_message":"","params":[{"key":"result","value":"{\"payload\":{\"echo\":{\"k\":1,\"nested\":{\"a\":[1,2]}}},\"task_id\":\"\",\"request_id\":\"gda-call-1\"}"}]}

@@ -1,4 +1,5 @@
 #include "tools/base/tool_pipeline.hpp"
+#include "tools/base/tool_lifecycle.hpp"
 #include "tools/base/tool_spec.hpp"
 #include "util/tool_image_content.hpp"
 
@@ -35,6 +36,68 @@ void expect_native_image(const godot_autopilot::util::JsonValue &image,
 }
 
 } // namespace
+
+TEST(ToolLifecycleBuilderTest, DerivesFlagsAndRiskFromSideEffect) {
+  const auto read = godot_autopilot::ToolSpec::builder()
+                        .name("read_probe")
+                        .desc("read only")
+                        .category("Test")
+                        .side_effect(godot_autopilot::SideEffect::None)
+                        .flags(godot_autopilot::tool_flags::kMeta)
+                        .build();
+  EXPECT_EQ(read.flags, godot_autopilot::tool_flags::kMeta);
+  EXPECT_EQ(read.risk, godot_autopilot::ToolRisk::kNone);
+
+  const auto write = godot_autopilot::ToolSpec::builder()
+                         .name("write_probe")
+                         .desc("scene write")
+                         .category("Test")
+                         .side_effect(godot_autopilot::SideEffect::WritesScene)
+                         .flags(godot_autopilot::tool_flags::kSceneTarget)
+                         .build();
+  EXPECT_NE(write.flags & godot_autopilot::tool_flags::kMutating, 0u);
+  EXPECT_NE(write.flags & godot_autopilot::tool_flags::kUndoable, 0u);
+  EXPECT_NE(write.flags & godot_autopilot::tool_flags::kSceneTarget, 0u);
+  EXPECT_EQ(write.risk, godot_autopilot::ToolRisk::kLow);
+
+  const auto danger = godot_autopilot::ToolSpec::builder()
+                          .name("danger_probe")
+                          .desc("code execution")
+                          .category("Test")
+                          .side_effect(godot_autopilot::SideEffect::CodeExecute)
+                          .flags(godot_autopilot::tool_flags::kMeta |
+                                 godot_autopilot::tool_flags::kLongBlocking)
+                          .risk(godot_autopilot::ToolRisk::kHigh)
+                          .build();
+  EXPECT_NE(danger.flags & godot_autopilot::tool_flags::kMutating, 0u);
+  EXPECT_NE(danger.flags & godot_autopilot::tool_flags::kMeta, 0u);
+  EXPECT_NE(danger.flags & godot_autopilot::tool_flags::kLongBlocking, 0u);
+  EXPECT_EQ(danger.risk, godot_autopilot::ToolRisk::kHigh);
+}
+
+TEST(ToolLifecycleBuilderTest, RejectsDerivedFlagsAndMismatchedRisk) {
+  EXPECT_THROW(godot_autopilot::ToolSpec::builder()
+                   .name("bad")
+                   .desc("bad")
+                   .category("Test")
+                   .side_effect(godot_autopilot::SideEffect::None)
+                   .flags(godot_autopilot::tool_flags::kMutating)
+                   .build(),
+               std::invalid_argument);
+  EXPECT_THROW(godot_autopilot::ToolSpec::builder()
+                   .name("bad_risk")
+                   .desc("bad")
+                   .category("Test")
+                   .side_effect(godot_autopilot::SideEffect::None)
+                   .risk(godot_autopilot::ToolRisk::kHigh)
+                   .build(),
+               std::invalid_argument);
+}
+
+TEST(ToolLifecycleVersionTest, ConstantsAreCentralized) {
+  EXPECT_STREQ(godot_autopilot::tool_lifecycle::kDeprecatedSince, "0.4.0");
+  EXPECT_STREQ(godot_autopilot::tool_lifecycle::kRemovalVersion, "0.6.0");
+}
 
 TEST(ToolPipelineTraitsTest, AttachImageDataTopLevel) {
   godot_autopilot::util::JsonValue result =

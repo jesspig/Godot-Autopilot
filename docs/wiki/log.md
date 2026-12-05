@@ -1,21 +1,29 @@
 # 维护日志摘要
 
-> 详细记录见 `changelog/<YYYY-MM-DD>-log.md`，每条记录 `<YYYY-MM-DD-HH>` 精确到小时；本摘要仅保留最近 7 天（按有变更的日期段计，最新一段 2026-11-30；更早的批次留档在 changelog 目录，如 [2026-10-10-log.md](changelog/2026-10-10-log.md)）。
+> 详细记录见 `changelog/<YYYY-MM-DD>-log.md`，每条记录 `<YYYY-MM-DD-HH>` 精确到小时；本摘要仅保留最近 7 天（按有变更的日期段计，最新一段 2026-12-05；更早的批次留档在 changelog 目录，如 [2026-10-10-log.md](changelog/2026-10-10-log.md)）。
 >
 > changelog 内的相对链接指向记录当时的源码路径；部分目标已随后续重构删除或迁移，按历史记录阅读，不代表当前文件布局。
 
+## 2026-12-05
+
+- **0.3.7 发布收口**：根 `VERSION` / `CLI_VERSION` 去 `-dev` 后缀为 `0.3.7`，`cli/assets/skills.json` 由官方脚本重建；新增发布说明 [release-notes/0.3.7.md](../release-notes/0.3.7.md)，汇总 GCP 原生控制面收敛、JSON-RPC 与 HTTP 传输残留退场、ed25519 签名清单信任锚、工具面收缩与端到端修复。`build.md` / `modules/cli.md` / `modules/ports.md` / `tool_surface_report.md` 的“当前正式版”表述与 `timestamp` 同步。本轮只更新版本与文档，发布动作另行执行。详见 [changelog/2026-12-05-log.md](changelog/2026-12-05-log.md)。
+- **发布面文档口径校正与守卫补盲**：退出码统一为六态（`INSTALL.md` 与 `modules/cli.md`）；五语 README 徽章与正文统一为 251 工具 / 317 别名 / 24 篇技能书，`gamejam.md` 的 e2e 硬验收口径同改；`gda status` 端点说明改为 `ipc_kind` + 登记 `endpoints.ipc`；0.3.6 发布说明两处死链改为行内代码。[wiki_guard](../../tests/guard/wiki_guard.ts) 新增发布说明相对链接检查与五语 README 数值核对（自测 16 例），守卫 38/38 通过。详见 [changelog/2026-12-05-log.md](changelog/2026-12-05-log.md)。
+- **工具页与 CLI 口径复算**：B 组补齐 Monitor 域并复算为 21 域 114 工具（A 133 + B 114 = 247），修正 5 处副作用列；A 组 2 处副作用列改 `WritesFile`、`resource_import` 补 `import_status`；`gda --help` 顶层入口更正为 21 个、常用入口表 38 条；tool_base_design 的 flag 计数改按 builder 派生口径。`wiki_guard` 新增工具页一致性检查（`tool-page-drift`），自测 19 例，守卫 38/38 通过。详见 [changelog/2026-12-05-log.md](changelog/2026-12-05-log.md)。
+
 ## 2026-11-30
+
+- **0.3.7-dev 开发周期启动**：根 `VERSION` / `CLI_VERSION` 由 `0.3.6` 升为 `0.3.7-dev`，`cli/assets/skills.json` 由官方脚本重建（仅 `version` 与 `content_digest` 变化）；`build.md` / `modules/cli.md` / `modules/tools_ops_a.md` / `tool_surface_report.md` 的“当前版本”表述同步为开发版并更新 `timestamp`。`cmake --preset debug` 重新 configure 成功，`GDA_VERSION` 为 `0.3.7-dev`，守卫 ctest 12/12 通过。未打 tag / 推送 / 发布。详见 [changelog/2026-11-30-log.md](changelog/2026-11-30-log.md)。
 
 - **0.3.6 发布收口**：根 `VERSION` / `CLI_VERSION` 去 `-dev` 后缀为 `0.3.6`，`cli/assets/skills.json` 由官方脚本重建；新增发布说明 [release-notes/0.3.6.md](../release-notes/0.3.6.md)，汇总 CLI 原生控制面迁移、技能书单语化、可靠性修复与真实引擎 smoke 门禁。`build.md` / `modules/cli.md` / `modules/tools_ops_a.md` / `tool_surface_report.md` 的“当前正式版”表述与 `timestamp` 同步。本轮只更新本地版本与文档，发布动作另行执行。详见 [changelog/2026-11-30-log.md](changelog/2026-11-30-log.md)。
 
 ## 2026-11-25
 
 - **0.3.5 正式发布收口**：根 `VERSION` / `CLI_VERSION` 去 `-dev` 后缀为 `0.3.5`，`cli/assets/skills.json` 由官方脚本重新生成；新增发布说明 [release-notes/0.3.5.md](../release-notes/0.3.5.md)，汇总脚本能力、确认协议、hello 握手、C# 供给、场景持久化与 CI 跨平台稳定性修复。`build.md` / `modules/cli.md` / `modules/skills.md` / `modules/tools_ops_a.md` / `tool_surface_report.md` 的“当前正式版”表述与 `timestamp` 同步。仅改本地文件，未打 tag / 推送 / 触发发布流程。详见 [changelog/2026-11-25-log.md](changelog/2026-11-25-log.md)。
-- **根因修复批次**：脚本能力模型统一编辑器可运行性与运行时可挂载性，`update_autoloads` 接受非 Tool C# 脚本；call_tool 确认协议归一；`gda:hello` 握手替代 fire-and-forget ready 并提供 `ready_diagnosis`；C# autoload 显式供给与缺桥诊断；play 响应显式报告 Godot 运行前 autosave。详见 `.handoff/evidence/ST-01/summary.txt` 与 `.handoff/STATE.md`。
+- **根因修复批次**：脚本能力模型统一编辑器可运行性与运行时可挂载性，`update_autoloads` 接受非 Tool C# 脚本；GCP 原生 call.start 确认参数归一；`gda:hello` 握手替代 fire-and-forget ready 并提供 `ready_diagnosis`；C# autoload 显式供给与缺桥诊断；play 响应显式报告 Godot 运行前 autosave。详见 `.handoff/evidence/ST-01/summary.txt` 与 `.handoff/STATE.md`。
 
 ## 2026-11-24
 
-- **游戏运行时监视器**：编辑器启动的游戏运行逐帧记录 59 项引擎监视器与自动发现的标准 API 自定义监控，JSONL 落盘；新增 `game_monitor` MCP 工具与 `gda monitor` CLI，支持按会话调取与离线分析。工具面 252→253、ctest 1101 全绿。详见 [changelog/2026-11-24-log.md](changelog/2026-11-24-log.md) 与 [modules/game_monitor.md](modules/game_monitor.md)。
+- **游戏运行时监视器**：编辑器启动的游戏运行逐帧记录 59 项引擎监视器与自动发现的标准 API 自定义监控，JSONL 落盘；新增 `game_monitor` 工具与 `gda monitor` CLI，支持按会话调取与离线分析。工具面 252→253、ctest 1101 全绿。详见 [changelog/2026-11-24-log.md](changelog/2026-11-24-log.md) 与 [modules/game_monitor.md](modules/game_monitor.md)。
 
 ## 2026-11-23
 
@@ -47,7 +55,7 @@
 
 ## 2026-11-16
 
-- **版本标记改为开发版 `0.3.4-dev`**：根 `VERSION` 与 `CLI_VERSION` 同步为 `0.3.4-dev`；CMake 取数字前缀 `0.3.4` 建 project，完整字符串写入 `GDA_VERSION`，`gda status` / `--version` / MCP `server_info` 均显示后缀；`version_sync_guard` 放行预发布后缀，技能资产重新生成；五语 README 安装钉改为 `develop`。递增规则写入 `AGENTS.md`：发布格式固定 `0.y.x`，默认只增 `x`；只有用户明确要求才增 `y`；未经许可不得去掉 `-dev` 或发布。release workflow 的 tag 校验会阻止带后缀发布。
+- **版本标记改为开发版 `0.3.4-dev`**：根 `VERSION` 与 `CLI_VERSION` 同步为 `0.3.4-dev`；CMake 取数字前缀 `0.3.4` 建 project，完整字符串写入 `GDA_VERSION`，`gda status` / `--version` / GCP 状态信息 均显示后缀；`version_sync_guard` 放行预发布后缀，技能资产重新生成；五语 README 安装钉改为 `develop`。递增规则写入 `AGENTS.md`：发布格式固定 `0.y.x`，默认只增 `x`；只有用户明确要求才增 `y`；未经许可不得去掉 `-dev` 或发布。release workflow 的 tag 校验会阻止带后缀发布。
 
 - **工具面压缩收口（T-25 文档）**：catalog 459→**252**（246 域 + 5 元 + `system_status`）、生产别名 **325**、schema **235/17**、能力矩阵 561 行 mapped 315 / missing 0；35 个域文件（新增 Image、Mesh）。重写 [overview.md](overview.md) 工具面与 [modules/tools_ops_a.md](modules/tools_ops_a.md) / [modules/tools_ops_b.md](modules/tools_ops_b.md)（按 canonical action 工具列表，旧名只留别名列与迁移说明），[tool_surface_baseline.md](tool_surface_baseline.md) 改为最终 252 基线，新增 [changelog/2026-11-16-log.md](changelog/2026-11-16-log.md) 压缩段；五语 README 的 badge/描述改为 252 并换用 canonical 示例名，非 EN/ZH 版标注以 EN 为准。旧名残留与相对链接已自查；本轮未编译、未测试，真实引擎 e2e 留待 T-26。详见 [changelog/2026-11-16-log.md](changelog/2026-11-16-log.md)。
 

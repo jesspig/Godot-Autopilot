@@ -5,6 +5,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
 import { sendHandshake, startNativeServer, type NativeServer } from "./support/native-ipc";
+import { nativeOutcomeForPayload } from "../src/discovery";
+import { ExitCode, GCP_EXIT_CODES } from "../src/errors";
+import { extractPayload, nativeExitCode, toolOutcomeEnvelope, toolOutcomeExitCode } from "../src/payload";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const CLI_SCRIPT = path.join(ROOT, "cli", "bin", "gda.ts");
@@ -16,168 +19,117 @@ const PNG_B64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQG" +
   "AhKmMIQAAAABJRU5ErkJggg==";
 const SEARCH_RESULTS = [{ name: "mock_tool", score: 0.99 }];
-
-interface MockState {
-  initialized: boolean;
-  methods: string[];
-  lastSearchArgs: unknown;
-  lastDirectName: unknown;
-  lastWrappedParams: unknown;
+const FIXTURE_DIR = path.join(ROOT, "tests", "contract", "fixtures");
+function loadFixture(name: string): Record<string, unknown> {
+  return JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, name), "utf8")) as Record<string, unknown>;
 }
+const CATALOG_ENTRY = loadFixture("catalog_entry.json");
+const RESULT_OK_FIXTURE = loadFixture("result_ok.json");
 
-const state: MockState = {
-  initialized: false,
-  methods: [],
-  lastSearchArgs: undefined,
-  lastDirectName: undefined,
-  lastWrappedParams: undefined,
-};
-
-function errorEnvelope(_status: number, body: unknown): Record<string, unknown> {
-  return body as Record<string, unknown>;
-}
-
-function frameEnvelope(envelope: Record<string, unknown>, _multiline = false): Record<string, unknown> {
-  return envelope;
-}
-
-function okResponse(reqId: unknown, business: unknown): Record<string, unknown> {
-  return frameEnvelope({
-    jsonrpc: "2.0",
-    id: reqId,
-    result: { content: [{ type: "text", text: JSON.stringify(business) }] },
-  });
-}
-
-function rpcErrorResponse(reqId: unknown, message: string): Record<string, unknown> {
-  return frameEnvelope({
-    jsonrpc: "2.0",
-    id: reqId,
-    error: { code: -32602, message },
-  });
-}
-
-function routeDirect(reqId: unknown, name: unknown, args: Record<string, unknown>): Record<string, unknown> {
-  if (name === "ping") {
-    state.lastWrappedParams = { name: "call_tool", arguments: { name: "ping", arguments: args } };
-    return routeWrapped(reqId, "ping", args);
+function gcpParams(params: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!Array.isArray(params)) return out;
+  for (const item of params) {
+    if (item === null || typeof item !== "object") continue;
+    const record = item as { key?: unknown; value?: unknown; typed_value?: unknown };
+    if (typeof record.key !== "string") continue;
+    let value: unknown = record.value;
+    if (record.typed_value !== undefined) {
+      value = record.typed_value;
+    } else if (typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value)) {
+      value = Number(value);
+    }
+    out[record.key] = value;
   }
-  if (name === "list_categories") return okResponse(reqId, { categories: ["mock-cat"] });
-  if (name === "search_tools") {
-    state.lastSearchArgs = args;
-    return frameEnvelope(
-      {
-        jsonrpc: "2.0",
-        id: reqId,
-        result: {
-          content: [
-            { type: "text", text: JSON.stringify({ results: SEARCH_RESULTS }) },
-          ],
-        },
-      },
-      true,
-    );
+  return out;
+}
+
+function gcpResponse(
+  message: Record<string, unknown>,
+  status: string,
+  business?: unknown,
+  errorCode = 0,
+  errorMessage = "",
+): Record<string, unknown> {
+  const response: Record<string, unknown> = { ...RESULT_OK_FIXTURE };
+  response.id = "r-" + String(message.id);
+  response.request_id = message.id;
+  response.instance_id = message.instance_id ?? "";
+  response.method = message.method ?? "";
+  response.status = status;
+  response.error = errorCode;
+  response.error_message = errorMessage;
+  response.params = business === undefined ? [] : [{ key: "result", value: JSON.stringify(business) }];
+  return response;
+}
+
+function routeGcp(message: Record<string, unknown>): Record<string, unknown> {
+  const method = typeof message.method === "string" ? message.method : "";
+  state.methods.push(method);
+  const args = gcpParams(message.params);
+  state.lastGcpMethod = method;
+  state.lastGcpParams = args;
+  if (method === "call.start") {
+    const tool = String(args.tool ?? "");
+    const callArgs: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(args)) {
+      if (key !== "tool") callArgs[key] = value;
+    }
+    const ok = (payload: unknown) => gcpResponse(message, "ok", {
+      payload,
+      task_id: "",
+      request_id: String(message.id),
+    });
+    if (tool === "ping") return ok({ pong: true });
+    if (tool === "system_status") return ok({ ok: true, engine: "mock", status: "ready" });
+    if (tool === "mock_echo") return ok({ echo: callArgs });
+    if (tool === "mock_image") {
+      return gcpResponse(message, "ok", {
+        content: [{ type: "image", data: PNG_B64, mimeType: "image/png" }],
+      });
+    }
+    if (tool === "mock_gcp_error") {
+      return gcpResponse(message, "error", undefined, -32000, "mock top-level native error");
+    }
+    if (tool === "mock_503") return gcpResponse(message, "error", undefined, -32003, "editor busy");
+    return ok({ error: { code: -32602, message: "unknown tool: " + tool } });
   }
-  if (name === "get_tool_detail") {
-    const tool = typeof args.name === "string" ? args.name : "mock_tool";
-    return okResponse(reqId, {
-      name: tool,
+  if (method === "catalog.list") return gcpResponse(message, "ok", [CATALOG_ENTRY]);
+  if (method === "catalog.search") return gcpResponse(message, "ok", [{ ...CATALOG_ENTRY, score: 0.99 }]);
+  if (method === "catalog.describe") {
+    return gcpResponse(message, "ok", {
+      name: args.name,
       description: "mock tool",
       inputSchema: { type: "object", properties: {} },
     });
   }
-  if (name === "mock_503") {
-    return errorEnvelope(503, { error: { code: -32603, message: "editor busy" } });
-  }
-  if (name === "mock_rpc_error") return rpcErrorResponse(reqId, "mock top-level JSON-RPC error");
-  return okResponse(reqId, { error: { code: -32602, message: `unknown tool: ${String(name)}` } });
+  return gcpResponse(message, "error", undefined, -32601, "unknown method: " + method);
 }
 
-function routeWrapped(reqId: unknown, inner: unknown, innerArgs: unknown): Record<string, unknown> {
-  if (inner === "ping") return okResponse(reqId, { pong: true });
-  if (inner === "system_status") {
-    return okResponse(reqId, { ok: true, engine: "mock", status: "ready" });
-  }
-  if (inner === "mock_echo") return okResponse(reqId, { echo: innerArgs });
-  if (inner === "mock_image") {
-    return frameEnvelope({
-      jsonrpc: "2.0",
-      id: reqId,
-      result: { content: [{ type: "image", data: PNG_B64, mimeType: "image/png" }] },
-    });
-  }
-  if (inner === "mock_503") {
-    return errorEnvelope(503, { error: { code: -32603, message: "editor busy" } });
-  }
-  if (inner === "mock_rpc_error") return rpcErrorResponse(reqId, "mock top-level JSON-RPC error");
-  return okResponse(reqId, { error: { code: -32602, message: `unknown tool: ${String(inner)}` } });
+interface MockState {
+  methods: string[];
+  lastGcpMethod: string | undefined;
+  lastGcpParams: Record<string, unknown> | undefined;
 }
+
+const state: MockState = {
+  methods: [],
+  lastGcpMethod: undefined,
+  lastGcpParams: undefined,
+};
 
 async function handle(message: Record<string, unknown>): Promise<Record<string, unknown> | null> {
-  const body: unknown = message;
-  if (body === null || typeof body !== "object" || Array.isArray(body)) {
-    return errorEnvelope(400, { error: { code: -32600, message: "invalid request" } });
-  }
-  const record = body as Record<string, unknown>;
-  const method = record.method;
-  state.methods.push(typeof method === "string" ? method : String(method));
-  const reqId = record.id;
-  if (method === "initialize") {
-    state.initialized = true;
-    return frameEnvelope({
-      jsonrpc: "2.0",
-      id: reqId,
-      result: {
-        capabilities: { tools: {} },
-        protocolVersion: "1",
-        serverInfo: { name: "mock-gda", version: "0.3.7" },
-      },
-    });
-  }
-  if (method === "notifications/initialized") return null;
-  if (method !== "tools/call") {
-    return errorEnvelope(400, {
-      jsonrpc: "2.0",
-      id: reqId,
-      error: { code: -32600, message: "bad method" },
-    });
-  }
-  if (!state.initialized) {
-    return errorEnvelope(400, {
-      jsonrpc: "2.0",
-      id: reqId,
-      error: { code: -32600, message: "invalid request: tools/call" },
-    });
-  }
-  const paramsRaw = record.params;
-  const params: Record<string, unknown> =
-    paramsRaw !== null && typeof paramsRaw === "object" && !Array.isArray(paramsRaw)
-      ? (paramsRaw as Record<string, unknown>)
-      : {};
-  const argsRaw = params.arguments;
-  const args: Record<string, unknown> =
-    argsRaw !== null && typeof argsRaw === "object" && !Array.isArray(argsRaw)
-      ? (argsRaw as Record<string, unknown>)
-      : {};
-  const name = params.name;
-  if (name === "call_tool") {
-    state.lastWrappedParams = Object.fromEntries(
-      Object.entries(params).filter(([key]) => key !== "_meta"),
-    );
-    const innerName = args.name;
-    const innerArgs = Object.prototype.hasOwnProperty.call(args, "arguments")
-      ? args.arguments
-      : {};
-    return routeWrapped(reqId, innerName, innerArgs);
-  }
-  state.lastDirectName = name;
-  return routeDirect(reqId, name, args);
+  if (message.kind === "auth") return loadFixture("auth_response.json");
+  if (message.kind === "request") return routeGcp(message);
+  return gcpResponse(message, "error", undefined, -32600, "invalid request");
 }
 
 let server: NativeServer | undefined;
 let port = 0;
 
 beforeAll(async () => {
+  process.env.GODOT_AUTOPILOT_HOME = TMP_ROOT;
+  process.env.GODOT_AUTOPILOT_CLI_HOME = path.join(TMP_ROOT, "cli");
   server = await startNativeServer(async (message, _socket, send) => {
     const response = await handle(message as Record<string, unknown>);
     if (response !== null) send({ ...response, id: message.id });
@@ -187,6 +139,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await server?.close();
+  delete process.env.GODOT_AUTOPILOT_HOME;
+  delete process.env.GODOT_AUTOPILOT_CLI_HOME;
   try {
     fs.rmSync(TMP_ROOT, { recursive: true, force: true });
   } catch {
@@ -195,9 +149,8 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-  state.lastSearchArgs = undefined;
-  state.lastDirectName = undefined;
-  state.lastWrappedParams = undefined;
+  state.lastGcpMethod = undefined;
+  state.lastGcpParams = undefined;
 });
 
 interface RunOptions {
@@ -264,7 +217,7 @@ async function runCli(args: string[], options: RunOptions = {}): Promise<RunResu
 }
 
 async function cliRun(args: string[], options: RunOptions = {}): Promise<RunResult> {
-  return runCli([...args, "--port", String(port)], options);
+  return runCli(["--id", "gda-test-native-" + String(port), ...args], options);
 }
 
 async function freePort(): Promise<number> {
@@ -293,30 +246,22 @@ function checkStatus(result: RunResult, status: number): void {
 
 describe("CLI native IPC contract", () => {
   test(
-    "ping: direct tools/call name=ping, compact stdout",
+    "ping: 发送 call.start/tool=ping，stdout 紧凑",
     async () => {
-      state.initialized = false;
       state.methods = [];
       const result = await cliRun(["ping"]);
       checkStatus(result, 0);
       expect((parseJson(result.stdout) as { data: unknown }).data).toEqual({ pong: true });
       expect(result.stdout.trim()).not.toContain("\n");
-      expect(state.lastDirectName).toBe("ping");
-      expect(state.lastWrappedParams).toEqual({
-        name: "call_tool",
-        arguments: { name: "ping", arguments: {} },
-      });
-      expect(state.methods).toEqual([
-        "initialize",
-        "notifications/initialized",
-        "tools/call",
-      ]);
+      expect(state.lastGcpMethod).toBe("call.start");
+      expect(state.lastGcpParams).toEqual({ tool: "ping" });
+      expect(state.methods).toEqual(["call.start"]);
     },
     TEST_TIMEOUT_MS,
   );
 
   test(
-    "status: rich status body wraps system_status",
+    "status: 经 call.start 调用 system_status 并输出富状态",
     async () => {
       const result = await cliRun(["status"]);
       checkStatus(result, 0);
@@ -328,32 +273,33 @@ describe("CLI native IPC contract", () => {
       expect(body.ok).toBe(true);
       expect(body.command).toBe("editor.status");
       expect(body.data.server).toEqual({ ok: true, engine: "mock", status: "ready" });
-      expect(state.lastWrappedParams).toEqual({
-        name: "call_tool",
-        arguments: { name: "system_status", arguments: {} },
-      });
+      expect(state.lastGcpMethod).toBe("call.start");
+      expect(state.lastGcpParams).toEqual({ tool: "system_status" });
     },
     TEST_TIMEOUT_MS,
   );
 
   test(
-    "categories: direct meta tool",
+    "categories: 发送 catalog.list 并携带 limit",
     async () => {
       const result = await cliRun(["categories"]);
       checkStatus(result, 0);
       expect((parseJson(result.stdout) as { data: unknown }).data).toEqual({ categories: ["mock-cat"] });
-      expect(state.lastDirectName).toBe("list_categories");
+      expect(state.lastGcpMethod).toBe("catalog.list");
+      expect(state.lastGcpParams?.limit).toBe(4096);
     },
     TEST_TIMEOUT_MS,
   );
 
   test(
-    "search: projection of tools/call payload",
+    "search: 投影 catalog.search 的业务载荷",
     async () => {
       const result = await cliRun(["search", "q"]);
       checkStatus(result, 0);
       expect((parseJson(result.stdout) as { data: unknown }).data).toEqual({ results: SEARCH_RESULTS });
-      expect(state.lastDirectName).toBe("search_tools");
+      expect(state.lastGcpMethod).toBe("catalog.search");
+      expect(state.lastGcpParams?.query).toBe("q");
+      expect(state.lastGcpParams?.limit).toBe(64);
     },
     TEST_TIMEOUT_MS,
   );
@@ -364,36 +310,41 @@ describe("CLI native IPC contract", () => {
       const result = await cliRun(["search", "mock", "--category", "mock-cat", "--tags", "a,b"]);
       checkStatus(result, 0);
       expect((parseJson(result.stdout) as { data: unknown }).data).toEqual({ results: SEARCH_RESULTS });
-      const seen = state.lastSearchArgs as Record<string, unknown> | undefined;
+      expect(state.lastGcpMethod).toBe("catalog.search");
+      const seen = state.lastGcpParams;
+      expect(seen?.query).toBe("mock");
       expect(seen?.category).toBe("mock-cat");
-      expect(seen?.tags).toEqual(["a", "b"]);
+      expect(seen?.tags).toBe("a,b");
+      expect(seen?.limit).toBe(64);
     },
     TEST_TIMEOUT_MS,
   );
 
   test(
-    "describe: direct get_tool_detail",
+    "describe: 发送 catalog.describe 并携带 name",
     async () => {
       const result = await cliRun(["describe", "mock_tool"]);
       checkStatus(result, 0);
       const body = parseJson(result.stdout) as { data: Record<string, unknown> };
       expect(body.data.name).toBe("mock_tool");
       expect("inputSchema" in body.data).toBe(true);
-      expect(state.lastDirectName).toBe("get_tool_detail");
+      expect(state.lastGcpMethod).toBe("catalog.describe");
+      expect(state.lastGcpParams).toEqual({ name: "mock_tool" });
     },
     TEST_TIMEOUT_MS,
   );
 
   test(
-    "call: wraps call_tool and ignores traceparent _meta",
+    "call: 发送 call.start/tool=mock_echo 且忽略 traceparent",
     async () => {
       const result = await cliRun(["call", "mock_echo", "--args", '{"k":1}']);
       checkStatus(result, 0);
       expect((parseJson(result.stdout) as { data: unknown }).data).toEqual({ echo: { k: 1 } });
-      expect(state.lastWrappedParams).toEqual({
-        name: "call_tool",
-        arguments: { name: "mock_echo", arguments: { k: 1 } },
-      });
+      expect(state.lastGcpMethod).toBe("call.start");
+      expect(state.lastGcpParams?.tool).toBe("mock_echo");
+      expect(state.lastGcpParams?.k).toBe(1);
+      expect("_meta" in (state.lastGcpParams ?? {})).toBe(false);
+      expect("traceparent" in (state.lastGcpParams ?? {})).toBe(false);
     },
     TEST_TIMEOUT_MS,
   );
@@ -410,17 +361,20 @@ describe("CLI native IPC contract", () => {
       checkStatus(second, 0);
       expect((parseJson(first.stdout) as { data: unknown }).data).toEqual({ echo: payload });
       expect((parseJson(second.stdout) as { data: unknown }).data).toEqual({ echo: payload });
+      expect(state.lastGcpMethod).toBe("call.start");
+      expect(state.lastGcpParams?.tool).toBe("mock_echo");
     },
     TEST_TIMEOUT_MS,
   );
 
   test(
-    "call: meta tool goes direct",
+    "call: 元工具 ping 通过 call.start 调用",
     async () => {
       const result = await cliRun(["call", "ping"]);
       checkStatus(result, 0);
       expect((parseJson(result.stdout) as { data: unknown }).data).toEqual({ pong: true });
-      expect(state.lastDirectName).toBe("ping");
+      expect(state.lastGcpMethod).toBe("call.start");
+      expect(state.lastGcpParams?.tool).toBe("ping");
     },
     TEST_TIMEOUT_MS,
   );
@@ -430,16 +384,20 @@ describe("CLI native IPC contract", () => {
     async () => {
       const result = await cliRun(["call", "no_such_tool_xyz"]);
       checkStatus(result, 1);
+      expect(state.lastGcpMethod).toBe("call.start");
+      expect(state.lastGcpParams?.tool).toBe("no_such_tool_xyz");
     },
     TEST_TIMEOUT_MS,
   );
 
   test(
-    "top-level JSON-RPC error exits 1 and surfaces the message",
+    "GCP 顶层错误退出 1 并透出服务端消息",
     async () => {
-      const result = await cliRun(["call", "mock_rpc_error"]);
+      const result = await cliRun(["call", "mock_gcp_error"]);
       checkStatus(result, 1);
-      expect(result.stderr).toContain("mock top-level JSON-RPC error");
+      expect(result.stderr).toContain("mock top-level native error");
+      expect(state.lastGcpMethod).toBe("call.start");
+      expect(state.lastGcpParams?.tool).toBe("mock_gcp_error");
       const body = parseJson(result.stdout) as {
         ok: boolean;
         data: unknown;
@@ -456,13 +414,13 @@ describe("CLI native IPC contract", () => {
     "native IPC disconnect exits 2",
     async () => {
       const local = await startNativeServer((message, socket) => {
-        if (message.method === "initialize") {
+        if (message.kind === "auth") {
           sendHandshake(message, () => {});
           socket.destroy();
         }
       });
       try {
-        const result = await runCli(["--port", String(local.port), "ping"]);
+        const result = await runCli(["--id", "gda-test-native-" + String(local.port), "ping"]);
         checkStatus(result, 2);
         expect(result.stderr).toContain("IPC");
       } finally {
@@ -476,7 +434,7 @@ describe("CLI native IPC contract", () => {
     "connection refused exits 2",
     async () => {
       const closed = await freePort();
-      const result = await runCli(["--port", String(closed), "ping"]);
+      const result = await runCli(["--id", "gda-test-native-" + String(closed), "ping"]);
       checkStatus(result, 2);
     },
     TEST_TIMEOUT_MS,
@@ -499,6 +457,8 @@ describe("CLI native IPC contract", () => {
       const imageDir = fs.mkdtempSync(path.join(TMP_ROOT, "images-"));
       const result = await cliRun(["call", "mock_image", "--save-images", imageDir]);
       checkStatus(result, 0);
+      expect(state.lastGcpMethod).toBe("call.start");
+      expect(state.lastGcpParams?.tool).toBe("mock_image");
       expect(result.stdout).not.toContain(PNG_B64.slice(0, 40));
       const body = parseJson(result.stdout) as {
         data: { images?: Array<{ saved?: boolean }> };
@@ -515,22 +475,21 @@ describe("CLI native IPC contract", () => {
   );
 
   test(
-    "--port wins over GODOT_AUTOPILOT_PORT",
+    "--port 不再支持并给出明确错误",
     async () => {
-      const closed = await freePort();
-      const result = await runCli(["--port", String(port), "ping"], { envPort: closed });
-      checkStatus(result, 0);
-      expect(result.stdout).toContain("pong");
+      const result = await runCli(["--port", String(port), "ping"]);
+      checkStatus(result, 3);
+      expect(result.stderr).toContain("--port 不再支持");
     },
     TEST_TIMEOUT_MS,
   );
 
   test(
-    "GODOT_AUTOPILOT_PORT is used when --port is absent",
+    "GODOT_AUTOPILOT_PORT 不再支持",
     async () => {
       const result = await runCli(["ping"], { envPort: port });
-      checkStatus(result, 0);
-      expect(result.stdout).toContain("pong");
+      checkStatus(result, 3);
+      expect(result.stderr).toContain("GODOT_AUTOPILOT_PORT");
     },
     TEST_TIMEOUT_MS,
   );
@@ -551,7 +510,7 @@ describe("CLI native IPC contract", () => {
     "invalid JSON frame exits 2",
     async () => {
       const local = await startNativeServer((message, socket, send) => {
-        if (message.method === "initialize") {
+        if (message.kind === "auth") {
           sendHandshake(message, send);
           return;
         }
@@ -561,7 +520,7 @@ describe("CLI native IPC contract", () => {
         socket.write(Buffer.concat([header, payload]));
       });
       try {
-        const result = await runCli(["--port", String(local.port), "ping"]);
+        const result = await runCli(["--id", "gda-test-native-" + String(local.port), "ping"]);
         checkStatus(result, 2);
         expect(result.stderr).toContain("not valid JSON");
       } finally {
@@ -575,15 +534,15 @@ describe("CLI native IPC contract", () => {
     "client timeout exits 2",
     async () => {
       const local = await startNativeServer(async (message, _socket, send) => {
-        if (message.method === "initialize") {
+        if (message.kind === "auth") {
           sendHandshake(message, send);
           return;
         }
         await Bun.sleep(300);
-        send({ jsonrpc: "2.0", id: message.id, result: { content: [] } });
+        send(gcpResponse(message, "ok", {}));
       });
       try {
-        const result = await runCli(["--port", String(local.port), "ping", "--timeout", "0.05"]);
+        const result = await runCli(["--id", "gda-test-native-" + String(local.port), "ping", "--timeout", "0.05"]);
         checkStatus(result, 2);
         expect(result.stderr).toContain("timed out");
       } finally {
@@ -592,4 +551,81 @@ describe("CLI native IPC contract", () => {
     },
     TEST_TIMEOUT_MS,
   );
+});
+
+describe("CLI golden output contract", () => {
+  test(
+    "CLI 输出适配与 GCP 业务载荷产生相同的 stdout 形状与退出码",
+    () => {
+      const callStart = loadFixture("call_start.json");
+      const resultOk = loadFixture("result_ok.json");
+      const resultError = loadFixture("result_error.json");
+      const encoded = gcpParams(callStart.params);
+      expect(encoded.nested).toEqual({ a: [1, 2] });
+      expect(CATALOG_ENTRY.name).toBe("mock_tool");
+
+      const resultParams = resultOk.params as Array<{ key: string; value: string }>;
+      const resultRecord = JSON.parse(resultParams[0].value) as { payload: unknown };
+      const outputAdaptedOk = {
+        id: 1,
+        result: { content: [{ type: "text", text: JSON.stringify(resultRecord.payload) }] },
+      };
+      const nativeOk = nativeOutcomeForPayload(resultRecord.payload);
+      const before = extractPayload(outputAdaptedOk, {});
+      const after = extractPayload(nativeOk, {});
+      expect(after.display).toEqual(before.display);
+      expect(after.toolFailed).toBe(before.toolFailed);
+      expect(nativeOk.ok).toBe(true);
+
+      const outputAdaptedError = {
+        id: 1,
+        error: { code: -32000, message: resultError.error_message },
+      };
+      const nativeError = nativeOutcomeForPayload(
+        null,
+        Number(resultError.error),
+        String(resultError.error_message),
+      );
+      const beforeError = extractPayload(
+        outputAdaptedError as { id: number; error: { code: number; message: string } },
+        {},
+      );
+      const afterError = extractPayload(nativeError, {});
+      expect(Object.keys(afterError.display as object).sort()).toEqual(
+        Object.keys(beforeError.display as object).sort(),
+      );
+      expect((afterError.display as { error: { message: string } }).error.message).toBe(
+        (beforeError.display as { error: { message: string } }).error.message,
+      );
+      expect(afterError.toolFailed).toBe(beforeError.toolFailed);
+      expect(nativeExitCode(nativeError)).toBe(ExitCode.ConfirmationRequired);
+    },
+    TEST_TIMEOUT_MS,
+  );
+});
+describe("ToolOutcome boundary mapping", () => {
+  test("CLI exit table matches the shared error-code fixture", () => {
+    const fixture = loadFixture("error_codes.json") as Record<string, number>;
+    for (const [code, exitCode] of Object.entries(fixture)) {
+      expect(GCP_EXIT_CODES[Number(code)]).toBe(exitCode);
+    }
+  });
+
+  test("ToolOutcome error envelope preserves display and exit mapping", () => {
+    const failed = {
+      ok: false,
+      code: Number(loadFixture("result_error.json").error),
+      message: String(loadFixture("result_error.json").error_message),
+      retryable: false,
+      payload: null,
+    };
+    expect(toolOutcomeExitCode(failed)).toBe(ExitCode.ConfirmationRequired);
+    const extracted = extractPayload(toolOutcomeEnvelope(failed), {});
+    expect(extracted.toolFailed).toBe(true);
+    expect((extracted.display as { error: { code: number; message: string } }).error.code).toBe(failed.code);
+    expect((extracted.display as { error: { code: number; message: string } }).error.message).toBe(failed.message);
+    const ok = { ok: true, code: 0, message: "", retryable: false, payload: { pong: true } };
+    expect(toolOutcomeExitCode(ok)).toBe(ExitCode.Success);
+    expect(extractPayload(toolOutcomeEnvelope(ok), {}).display).toEqual({ pong: true });
+  });
 });

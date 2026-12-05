@@ -232,7 +232,8 @@ TEST_F(AliasResolutionTest, DestructiveAliasRequiresConfirm) {
   godot_autopilot::util::JsonValue denied_args = object();
   denied_args["payload"] = godot_autopilot::util::JsonValue("data");
   const godot_autopilot::util::JsonValue denied = call("old_destructive", denied_args);
-  EXPECT_EQ(string_field(denied, "code"), "confirmation_required");
+  EXPECT_EQ(string_field(denied, "code"), "risk_ack_required");
+  EXPECT_TRUE(denied.Find("risk") != nullptr);
 
   godot_autopilot::util::JsonValue allowed_args = object();
   allowed_args["payload"] = godot_autopilot::util::JsonValue("data");

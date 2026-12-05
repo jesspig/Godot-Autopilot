@@ -33,6 +33,54 @@ namespace {
 
 constexpr const char *kProtectedSettingPrefixes[] = {"autoload/"};
 
+bool canonicalize_viewport_key(std::string &key) {
+  const std::string prefix = "display/window/size/";
+  if (key == prefix + "width") {
+    key = prefix + "viewport_width";
+    return true;
+  }
+  if (key == prefix + "height") {
+    key = prefix + "viewport_height";
+    return true;
+  }
+  return false;
+}
+
+bool setting_expects_integer(const std::string &key) {
+  return key == "display/window/size/viewport_width" ||
+         key == "display/window/size/viewport_height" ||
+         key == "display/window/size/width" ||
+         key == "display/window/size/height";
+}
+
+std::string disk_key_for(const std::string &key) {
+  static const std::string kDisplayPrefix = "display/";
+  if (key.compare(0, kDisplayPrefix.size(), kDisplayPrefix) == 0) {
+    return key.substr(kDisplayPrefix.size());
+  }
+  return key;
+}
+
+std::string disk_setting_value(const std::string &text, const std::string &key) {
+  const std::string needle = disk_key_for(key) + "=";
+  size_t cursor = 0;
+  while (cursor < text.size()) {
+    const size_t end = text.find('\n', cursor);
+    const std::string line = text.substr(cursor, end == std::string::npos ? std::string::npos : end - cursor);
+    if (line.compare(0, needle.size(), needle) == 0) {
+      std::string value = line.substr(needle.size());
+      if (!value.empty() && value.back() == '\r') value.pop_back();
+      if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
+        value = value.substr(1, value.size() - 2);
+      }
+      return value;
+    }
+    if (end == std::string::npos) break;
+    cursor = end + 1;
+  }
+  return std::string();
+}
+
 godot_autopilot::util::JsonValue parse_enum_hint_options(const std::string &hint_string) {
   godot_autopilot::util::JsonValue options(godot_autopilot::util::JsonValue::array_tag);
   size_t start = 0;
@@ -122,11 +170,43 @@ int64_t find_autoload(const std::vector<AutoloadEntry> &entries,
   return -1;
 }
 
-godot_autopilot::util::JsonValue autoload_save_error(godot::Error err) {
+void restore_autoloads(godot::ProjectSettings *ps,
+                       const std::vector<AutoloadEntry> &snapshot) {
+  godot::TypedArray<godot::Dictionary> props = ps->get_property_list();
+  std::vector<std::string> current_keys;
+  const std::string prefix(kAutoloadSettingPrefix);
+  for (int64_t i = 0; i < props.size(); i++) {
+    godot::Dictionary dict = props[i];
+    if (!dict.has("name")) {
+      continue;
+    }
+    const std::string setting =
+        util::to_std(dict["name"].operator godot::String());
+    if (setting.size() > prefix.size() &&
+        setting.compare(0, prefix.size(), prefix) == 0) {
+      current_keys.push_back(setting);
+    }
+  }
+  for (const std::string &key : current_keys) {
+    ps->clear(godot::String(key.c_str()));
+  }
+  for (const AutoloadEntry &entry : snapshot) {
+    const std::string key = prefix + entry.name;
+    const std::string stored =
+        (entry.enabled ? std::string("*") : std::string()) + entry.path;
+    ps->set_setting(godot::String(key.c_str()),
+                    godot::Variant(godot::String(stored.c_str())));
+    ps->set_order(godot::String(key.c_str()), entry.order);
+  }
+}
+
+godot_autopilot::util::JsonValue autoload_save_error(godot::Error err,
+                                                       bool rolled_back) {
   godot_autopilot::util::JsonValue e(godot_autopilot::util::JsonValue::object_tag);
   e["error"] = godot_autopilot::util::JsonValue(
       "project settings save failed (error code " +
       std::to_string(static_cast<int64_t>(err)) + ")");
+  e["rolled_back"] = godot_autopilot::util::JsonValue(rolled_back);
   return e;
 }
 
@@ -294,6 +374,7 @@ godot_autopilot::util::JsonValue handle_project_settings_set(const godot_autopil
     return e;
   }
   std::string name = np->GetString();
+  const bool canonical_key = canonicalize_viewport_key(name);
   if (setting_key_is_protected(name)) {
     godot_autopilot::util::JsonValue e(godot_autopilot::util::JsonValue::object_tag);
     e["error"] = godot_autopilot::util::JsonValue(
@@ -323,21 +404,42 @@ godot_autopilot::util::JsonValue handle_project_settings_set(const godot_autopil
 
     value = VariantJson::deserialize(*vp, "bool");
   } else if (vp->IsString()) {
-
-    auto existing = godot::ProjectSettings::get_singleton()->get_setting(
-        godot::String(name.c_str()));
-    if (existing.get_type() != godot::Variant::NIL) {
-      value = VariantJson::deserialize(
-          *vp, util::to_std(godot::Variant::get_type_name(existing.get_type())));
+    if (setting_expects_integer(name)) {
+      const std::string text = vp->GetString();
+      char *end = nullptr;
+      long long parsed = std::strtoll(text.c_str(), &end, 10);
+      if (end != text.c_str() && *end == '\0') {
+        value = godot::Variant(static_cast<std::int64_t>(parsed));
+      } else {
+        value = godot::Variant(text.c_str());
+      }
     } else {
-      value = VariantJson::deserialize(*vp, "String");
+      auto existing = godot::ProjectSettings::get_singleton()->get_setting(
+          godot::String(name.c_str()));
+      if (existing.get_type() != godot::Variant::NIL) {
+        value = VariantJson::deserialize(
+            *vp, util::to_std(godot::Variant::get_type_name(existing.get_type())));
+      } else {
+        value = VariantJson::deserialize(*vp, "String");
+      }
     }
   } else {
     value = VariantJson::deserialize(*vp);
   }
   ps->set_setting(godot::String(name.c_str()), value);
+  const godot::Variant observed = ps->get_setting(godot::String(name.c_str()));
+  const bool verified = observed.get_type() == value.get_type() &&
+                        util::to_std(observed.operator godot::String()) ==
+                            util::to_std(value.operator godot::String());
   godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
   r["result"] = godot_autopilot::util::JsonValue("ok");
+  r["name"] = godot_autopilot::util::JsonValue(name);
+  r["canonical_key"] = godot_autopilot::util::JsonValue(canonical_key);
+  r["value"] = VariantJson::serialize(observed);
+  r["verified"] = godot_autopilot::util::JsonValue(verified);
+  if (!verified) {
+    r["error"] = godot_autopilot::util::JsonValue("write verification failed: stored value differs from requested value");
+  }
   LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                             "set_project_settings completed");
   return r;
@@ -386,6 +488,27 @@ godot_autopilot::util::JsonValue handle_project_settings_save(const godot_autopi
   }
   godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
   r["result"] = godot_autopilot::util::JsonValue("ok");
+  godot::Ref<godot::FileAccess> fa = godot::FileAccess::open(
+      godot::String("res://project.godot"), godot::FileAccess::READ);
+  if (fa.is_null()) {
+    r["readback_verified"] = godot_autopilot::util::JsonValue(false);
+    r["readback_error"] = godot_autopilot::util::JsonValue("cannot reopen project.godot for readback");
+    return r;
+  }
+  const std::string disk = util::to_std(fa->get_as_text());
+  fa->close();
+  bool verified = true;
+  godot_autopilot::util::JsonValue readback(godot_autopilot::util::JsonValue::object_tag);
+  for (const char *key : {"display/window/size/viewport_width", "display/window/size/viewport_height"}) {
+    const godot::Variant value = ps->get_setting(godot::String(key));
+    if (value.get_type() == godot::Variant::NIL) continue;
+    const std::string expected = util::to_std(value.operator godot::String());
+    const std::string actual = disk_setting_value(disk, key);
+    readback[key] = godot_autopilot::util::JsonValue(actual);
+    if (actual != expected) verified = false;
+  }
+  r["readback"] = std::move(readback);
+  r["readback_verified"] = godot_autopilot::util::JsonValue(verified);
   LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                             "save_project_settings completed");
   return r;
@@ -794,12 +917,14 @@ godot_autopilot::util::JsonValue handle_autoload_add(const godot_autopilot::util
   }
   const std::string stored =
       (enabled ? std::string("*") : std::string()) + checked.value;
+  const std::vector<AutoloadEntry> snapshot = existing;
   ps->set_setting(godot::String(key.c_str()),
                   godot::Variant(godot::String(stored.c_str())));
   ps->set_order(godot::String(key.c_str()), order);
   const godot::Error save_err = ps->save();
   if (save_err != godot::Error::OK) {
-    return autoload_save_error(save_err);
+    restore_autoloads(ps, snapshot);
+    return autoload_save_error(save_err, true);
   }
   godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
   r["result"] = godot_autopilot::util::JsonValue("ok");
@@ -855,10 +980,13 @@ godot_autopilot::util::JsonValue handle_autoload_remove(const godot_autopilot::u
   }
   bool scan_truncated = false;
   godot_autopilot::util::JsonValue stale = scan_autoload_refs(name, old_path, scan_truncated);
+  std::vector<AutoloadEntry> snapshot;
+  collect_autoloads(ps, snapshot);
   ps->clear(key_gs);
   const godot::Error save_err = ps->save();
   if (save_err != godot::Error::OK) {
-    return autoload_save_error(save_err);
+    restore_autoloads(ps, snapshot);
+    return autoload_save_error(save_err, true);
   }
   godot_autopilot::util::JsonValue removed(godot_autopilot::util::JsonValue::object_tag);
   removed["name"] = godot_autopilot::util::JsonValue(name);
@@ -933,6 +1061,7 @@ godot_autopilot::util::JsonValue handle_autoload_move(const godot_autopilot::uti
     return e;
   }
   if (new_index != old_index) {
+    const std::vector<AutoloadEntry> snapshot = entries;
     AutoloadEntry moved = entries[static_cast<size_t>(old_index)];
     entries.erase(entries.begin() + old_index);
     entries.insert(entries.begin() + new_index, moved);
@@ -945,7 +1074,8 @@ godot_autopilot::util::JsonValue handle_autoload_move(const godot_autopilot::uti
     }
     const godot::Error save_err = ps->save();
     if (save_err != godot::Error::OK) {
-      return autoload_save_error(save_err);
+      restore_autoloads(ps, snapshot);
+      return autoload_save_error(save_err, true);
     }
   }
   godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);

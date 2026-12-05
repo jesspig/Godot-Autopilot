@@ -13,6 +13,7 @@
 #include "tools/domains/os/os_ops.hpp"
 #include "tools/domains/text/text_ops.hpp"
 #include <tools/base/tool_spec.hpp>
+#include <tools/base/tool_lifecycle.hpp>
 
 namespace godot_autopilot {
 namespace os_tools {
@@ -130,8 +131,8 @@ inline ToolAlias os_alias(const char *name, const char *canonical,
   alias.adapt_args = [action](const godot_autopilot::util::JsonValue &args) {
     return os_args_with_action(args, action);
   };
-  alias.deprecated_since = "0.4.0";
-  alias.removal_version = "0.6.0";
+  alias.deprecated_since = tool_lifecycle::kDeprecatedSince;
+  alias.removal_version = tool_lifecycle::kRemovalVersion;
   return alias;
 }
 
@@ -142,17 +143,18 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
   v.reserve(12);
   v.push_back(make_spec_tool(with_aliases(
       os_action_spec(
-          ToolSpec{
-              "os_process",
-              "Manage external processes, actions: create, execute, kill, status, exit_code, is_running. create starts an executable as a detached background process and returns its PID immediately for long-running or fire-and-forget programs. execute runs a command and returns exit_code plus optional stdout/stderr while the editor main thread stays responsive; timeout_ms defaults to 5000 and bounds the wait, and the process is ended with code main_thread_timeout when the deadline passes. status reports is_running plus exit_code (null while running) and available; exit_code reports the same exit-code view; is_running reports only the liveness boolean; all three take pid and return structured unavailable fields instead of failing when the platform cannot report the state. The kill action (pid) stops the process identified by pid immediately, so unsaved data in the target is lost. Requires the process capability and confirm=true; create and execute capture output capped at 2 MiB per stream. Deprecated aliases: create_os_process, execute_os_process, kill_os_process.",
-              "OS",
-              {"os", "process", "execute", "kill", "status", "exit_code",
+          ToolSpec::builder()
+              .name("os_process")
+              .desc("Manage external processes, actions: create, execute, kill, status, exit_code, is_running. create starts an executable as a detached background process and returns its PID immediately for long-running or fire-and-forget programs. execute runs a command and returns exit_code plus optional stdout/stderr while the editor main thread stays responsive; timeout_ms defaults to 5000 and bounds the wait, and the process is ended with code main_thread_timeout when the deadline passes. status reports is_running plus exit_code (null while running) and available; exit_code reports the same exit-code view; is_running reports only the liveness boolean; all three take pid and return structured unavailable fields instead of failing when the platform cannot report the state. The kill action (pid) stops the process identified by pid immediately, so unsaved data in the target is lost. Requires confirm=true for mutating actions; create and execute capture output capped at 2 MiB per stream. Deprecated aliases: create_os_process, execute_os_process, kill_os_process.")
+              .category("OS")
+              .tags({"os", "process", "execute", "kill", "status", "exit_code",
                "is_running", "create_os_process", "execute_os_process",
-               "kill_os_process"},
-              SideEffect::Process,
-              tool_flags::kMutating,
-              kOsProcessParams,
-              os_ops::handle_os_process},
+               "kill_os_process"})
+              .side_effect(SideEffect::Process)
+              .flags(tool_flags::kNone)
+              .params(kOsProcessParams)
+              .handler(os_ops::handle_os_process)
+              .build(),
           {"create", "execute", "kill", "status", "exit_code", "is_running"},
           {"{\"action\":\"execute\",\"path\":\"git\",\"arguments\":[\"status\"],\"output\":true}",
            "{\"action\":\"create\",\"path\":\"notepad.exe\",\"arguments\":[]}",
@@ -166,16 +168,17 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       os_action_spec(
-          ToolSpec{
-              "os_environment",
-              "Read and write environment variables of the editor process, actions: get (value string, empty when unset), set (session-only change, not persisted) and has (boolean existence check). variable is the variable name; value is only used by set. The editor process environment inherits the launch shell and can carry cloud credentials or tokens, so the tool is gated by the process capability. Deprecated aliases: get_os_environment, set_os_environment.",
-              "OS",
-              {"os", "environment", "variable", "get_os_environment",
-               "set_os_environment"},
-              SideEffect::Process,
-              tool_flags::kMutating,
-              kOsEnvironmentParams,
-              os_ops::handle_os_environment},
+          ToolSpec::builder()
+              .name("os_environment")
+              .desc("Read and write environment variables of the editor process, actions: get (value string, empty when unset), set (session-only change, not persisted) and has (boolean existence check). variable is the variable name; value is only used by set. The editor process environment inherits the launch shell and can carry cloud credentials or tokens, the set action is a mutating Process-tier call. Deprecated aliases: get_os_environment, set_os_environment.")
+              .category("OS")
+              .tags({"os", "environment", "variable", "get_os_environment",
+               "set_os_environment"})
+              .side_effect(SideEffect::Process)
+              .flags(tool_flags::kNone)
+              .params(kOsEnvironmentParams)
+              .handler(os_ops::handle_os_environment)
+              .build(),
           {"get", "set", "has"},
           {"{\"action\":\"get\",\"variable\":\"PATH\"}",
            "{\"action\":\"has\",\"variable\":\"PATH\"}",
@@ -186,16 +189,17 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       os_action_spec(
-          ToolSpec{
-              "os_time",
-              "Read system time, actions: datetime (calendar dictionary with year, month, day, weekday, hour, minute, second, dst and related fields; utc selects UTC over local time) and unix_time (floating-point seconds since the epoch, preserving sub-second precision). Deprecated aliases: get_os_datetime, get_os_unix_time.",
-              "OS",
-              {"os", "time", "datetime", "unix_time", "get_os_datetime",
-               "get_os_unix_time"},
-              SideEffect::None,
-              tool_flags::kNone,
-              kOsTimeParams,
-              os_ops::handle_os_time},
+          ToolSpec::builder()
+              .name("os_time")
+              .desc("Read system time, actions: datetime (calendar dictionary with year, month, day, weekday, hour, minute, second, dst and related fields; utc selects UTC over local time) and unix_time (floating-point seconds since the epoch, preserving sub-second precision). Deprecated aliases: get_os_datetime, get_os_unix_time.")
+              .category("OS")
+              .tags({"os", "time", "datetime", "unix_time", "get_os_datetime",
+               "get_os_unix_time"})
+              .side_effect(SideEffect::None)
+              .flags(tool_flags::kNone)
+              .params(kOsTimeParams)
+              .handler(os_ops::handle_os_time)
+              .build(),
           {"datetime", "unix_time"},
           {"{\"action\":\"datetime\",\"utc\":true}",
            "{\"action\":\"unix_time\"}"}),
@@ -205,17 +209,18 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       os_action_spec(
-          ToolSpec{
-              "os_system_info",
-              "Read host system information that needs no process capability, actions: info (name, version, processor_count and processor_name of the host), locale (system locale string such as 'en' or 'zh_CN'), fonts (names of installed system fonts), memory_info (OS.get_memory_info dictionary such as physical/free/available/stack), static_memory ({usage, peak_usage} of the engine static allocator), video_adapter (driver info fields from the active rendering adapter, typically vendor/model/api/version) and cmdline_args (editor process command-line arguments). Machine identity and user data paths remain separate process-gated tools. Deprecated aliases: get_os_system_info, get_os_locale, get_os_system_fonts.",
-              "OS",
-              {"os", "system", "info", "locale", "fonts", "memory_info",
+          ToolSpec::builder()
+              .name("os_system_info")
+              .desc("Read host system information, actions: info (name, version, processor_count and processor_name of the host), locale (system locale string such as 'en' or 'zh_CN'), fonts (names of installed system fonts), memory_info (OS.get_memory_info dictionary such as physical/free/available/stack), static_memory ({usage, peak_usage} of the engine static allocator), video_adapter (driver info fields from the active rendering adapter, typically vendor/model/api/version) and cmdline_args (editor process command-line arguments). Machine identity and user data paths are separate read-only tools. Deprecated aliases: get_os_system_info, get_os_locale, get_os_system_fonts.")
+              .category("OS")
+              .tags({"os", "system", "info", "locale", "fonts", "memory_info",
                "static_memory", "video_adapter", "cmdline_args",
-               "get_os_system_info", "get_os_locale", "get_os_system_fonts"},
-              SideEffect::None,
-              tool_flags::kNone,
-              kOsSystemInfoParams,
-              os_ops::handle_os_system_info},
+               "get_os_system_info", "get_os_locale", "get_os_system_fonts"})
+              .side_effect(SideEffect::None)
+              .flags(tool_flags::kNone)
+              .params(kOsSystemInfoParams)
+              .handler(os_ops::handle_os_system_info)
+              .build(),
           {"info", "locale", "fonts", "memory_info", "static_memory",
            "video_adapter", "cmdline_args"},
           {"{\"action\":\"info\"}",
@@ -230,28 +235,39 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
           os_alias("get_os_locale", "os_system_info", "locale"),
           os_alias("get_os_system_fonts", "os_system_info", "fonts"),
       })));
-  v.push_back(make_spec_tool(ToolSpec{
-      "get_os_unique_id",
-      "Read the machine unique identifier string. Use it to distinguish machines or persist device-bound state across sessions. Returns the unique ID string, which is stable for the machine; takes no parameters. It is derived from hardware characteristics and identifies the machine uniquely, so the call is gated by the 'process' capability: without 'process' in the allow list (GODOT_AUTOPILOT_ALLOW=process) it is rejected with code authorization_required.",
-      "OS", {"os", "unique_id"}, SideEffect::Process, tool_flags::kNone,
-      kGetOsUniqueIdParams, os_ops::handle_os_get_unique_id}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "get_os_user_data_dir",
-      "Read the user data directory path where the project stores persistent files. Use it to locate game logs (user://logs) or write user files from scripts. Returns an absolute path string; takes no parameters. The directory is platform-dependent and shared across project instances. The path exposes the host layout of the editor process, so the call is gated by the 'process' capability: without 'process' in the allow list (GODOT_AUTOPILOT_ALLOW=process) it is rejected with code authorization_required.",
-      "OS", {"os", "data_dir"}, SideEffect::Process, tool_flags::kNone,
-      kGetOsUserDataDirParams, os_ops::handle_os_get_user_data_dir}));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("get_os_unique_id")
+      .desc("Read the machine unique identifier string. Use it to distinguish machines or persist device-bound state across sessions. Returns the unique ID string, which is stable for the machine; takes no parameters. This is a read-only call: it reads host identity state and does not execute a process or modify the host.")
+      .category("OS")
+      .tags({"os", "unique_id"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kGetOsUniqueIdParams)
+      .handler(os_ops::handle_os_get_unique_id)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("get_os_user_data_dir")
+      .desc("Read the user data directory path where the project stores persistent files. Use it to locate game logs (user://logs) or write user files from scripts. Returns an absolute path string; takes no parameters. The directory is platform-dependent and shared across project instances. This is a read-only call: it reports the host path without creating directories or executing a process.")
+      .category("OS")
+      .tags({"os", "data_dir"})
+      .side_effect(SideEffect::None)
+      .flags(tool_flags::kNone)
+      .params(kGetOsUserDataDirParams)
+      .handler(os_ops::handle_os_get_user_data_dir)
+      .build()));
   v.push_back(make_spec_tool(with_aliases(
       os_action_spec(
-          ToolSpec{
-              "os_file_text",
-              "Read and search text files with plain file I/O and no editor resource tracking, actions: read (full text content of path; files larger than 2 MiB fail with structured_error.code file_too_large carrying max_bytes and size_bytes) and find (recursive text search under dir for query; optional extensions, case_sensitive and max_results; stops early with truncated: true). Paths accept res:// and user:// below the namespace root, and absolute paths only inside the project root. Writing text lives in os_file_write action='write'. Deprecated aliases: read_file, find_in_files.",
-              "OS",
-              {"os", "file", "text", "read", "find", "read_file",
-               "find_in_files"},
-              SideEffect::None,
-              tool_flags::kNone,
-              kOsFileTextParams,
-              file_dir_ops::handle_os_file_text},
+          ToolSpec::builder()
+              .name("os_file_text")
+              .desc("Read and search text files with plain file I/O and no editor resource tracking, actions: read (full text content of path; files larger than 2 MiB fail with structured_error.code file_too_large carrying max_bytes and size_bytes) and find (recursive text search under dir for query; optional extensions, case_sensitive and max_results; stops early with truncated: true). Paths accept res:// and user:// below the namespace root, and absolute paths only inside the project root. Writing text lives in os_file_write action='write'. Deprecated aliases: read_file, find_in_files.")
+              .category("OS")
+              .tags({"os", "file", "text", "read", "find", "read_file",
+               "find_in_files"})
+              .side_effect(SideEffect::None)
+              .flags(tool_flags::kNone)
+              .params(kOsFileTextParams)
+              .handler(file_dir_ops::handle_os_file_text)
+              .build(),
           {"read", "find"},
           {"{\"action\":\"read\",\"path\":\"res://project.godot\"}",
            "{\"action\":\"find\",\"query\":\"autoload\",\"dir\":\"res://\",\"max_results\":50}"}),
@@ -261,17 +277,18 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       os_action_spec(
-          ToolSpec{
-              "os_file_write",
-              "Write-side file operations with plain byte-for-byte filesystem I/O, actions: write (write or append text content; res:// paths are engine-managed with automatic reimport/update_file sync and script diagnostics, user:// and absolute paths are plain I/O), copy (copy path to dest_path, creating missing parents; an existing destination is rejected unless overwrite=true and confirm=true are both supplied, and the staged copy is hash-verified before atomic replacement), ensure (create a directory and missing parents; idempotent with already_existed) and trash (move a file or folder to the system trash; path is validated against the project namespaces first). Paths accept res:// and user:// below the namespace root. The .import and .uid sidecars are not copied by copy. Deprecated aliases: write_file, copy_file, ensure_directory, move_os_file_to_trash.",
-              "OS",
-              {"os", "file", "write", "copy", "directory", "trash",
+          ToolSpec::builder()
+              .name("os_file_write")
+              .desc("Write-side file operations with plain byte-for-byte filesystem I/O, actions: write (write or append text content; res:// paths are engine-managed with automatic reimport/update_file sync and script diagnostics, user:// and absolute paths are plain I/O), copy (copy path to dest_path, creating missing parents; an existing destination is rejected unless overwrite=true and confirm=true are both supplied, and the staged copy is hash-verified before atomic replacement), ensure (create a directory and missing parents; idempotent with already_existed) and trash (move a file or folder to the system trash; path is validated against the project namespaces first). Paths accept res:// and user:// below the namespace root. The .import and .uid sidecars are not copied by copy. Deprecated aliases: write_file, copy_file, ensure_directory, move_os_file_to_trash.")
+              .category("OS")
+              .tags({"os", "file", "write", "copy", "directory", "trash",
                "write_file", "copy_file", "ensure_directory",
-               "move_os_file_to_trash"},
-              SideEffect::WritesFile,
-              tool_flags::kMutating,
-              kOsFileWriteParams,
-              file_dir_ops::handle_os_file_write},
+               "move_os_file_to_trash"})
+              .side_effect(SideEffect::WritesFile)
+              .flags(tool_flags::kNone)
+              .params(kOsFileWriteParams)
+              .handler(file_dir_ops::handle_os_file_write)
+              .build(),
           {"write", "copy", "ensure", "trash"},
           {"{\"action\":\"write\",\"path\":\"user://notes.txt\",\"content\":\"hello\"}",
            "{\"action\":\"copy\",\"path\":\"res://a.txt\",\"dest_path\":\"res://b.txt\"}",
@@ -285,16 +302,17 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       })));
   v.push_back(make_spec_tool(with_aliases(
       os_action_spec(
-          ToolSpec{
-              "os_file_manager",
-              "Read-only file and directory inspection with plain filesystem I/O and no editor resource tracking, actions: list (entries of a directory as {name, path, is_dir} objects, with include_hidden and max_entries; sets truncated when more entries exist) and info (path, exists, is_dir, is_file, size in bytes, modified_time plus sha256 and md5 for files, empty strings otherwise). Paths accept res:// and user:// below the namespace root. Mutating file operations live in os_file_write. Deprecated aliases: list_directory, get_file_info.",
-              "OS",
-              {"os", "file", "directory", "list", "info", "sha256", "md5",
-               "list_directory", "get_file_info"},
-              SideEffect::None,
-              tool_flags::kNone,
-              kOsFileManagerParams,
-              file_dir_ops::handle_os_file_manager},
+          ToolSpec::builder()
+              .name("os_file_manager")
+              .desc("Read-only file and directory inspection with plain filesystem I/O and no editor resource tracking, actions: list (entries of a directory as {name, path, is_dir} objects, with include_hidden and max_entries; sets truncated when more entries exist) and info (path, exists, is_dir, is_file, size in bytes, modified_time plus sha256 and md5 for files, empty strings otherwise). Paths accept res:// and user:// below the namespace root. Mutating file operations live in os_file_write. Deprecated aliases: list_directory, get_file_info.")
+              .category("OS")
+              .tags({"os", "file", "directory", "list", "info", "sha256", "md5",
+               "list_directory", "get_file_info"})
+              .side_effect(SideEffect::None)
+              .flags(tool_flags::kNone)
+              .params(kOsFileManagerParams)
+              .handler(file_dir_ops::handle_os_file_manager)
+              .build(),
           {"list", "info"},
           {"{\"action\":\"list\",\"path\":\"res://\",\"max_entries\":100}",
            "{\"action\":\"info\",\"path\":\"res://project.godot\"}"}),
@@ -302,21 +320,36 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
           os_alias("list_directory", "os_file_manager", "list"),
           os_alias("get_file_info", "os_file_manager", "info"),
       })));
-  v.push_back(make_spec_tool(ToolSpec{
-      "create_csharp_script",
-      "Create a new C# script file under res:// with pre-write validation. Requires path (must end in .cs) and source_code; overwrite defaults to false. Three gates fail with an actionable patch instead of a silent ok: the file stem must equal the declared class name, the class must be partial and derive from a ClassDB-known Godot base class, and the res:// root .csproj must reference the file (SDK-style globs count as referenced). Returns the CSharpFileRecord {path, class_name, csproj_ref_exists} plus base_class, project_file, is_dotnet_editor, verified/readback and a diagnostics object; the .cs diagnostics hint reports the .NET-editor state, the assembly build state and where in get_debugger_log to look. C# compiles out of band: run build_csharp_assembly afterwards and confirm via get_debugger_log, since nothing hot-reloads.",
-      "Scripts", {"script", "csharp", "create"}, SideEffect::WritesFile, tool_flags::kMutating,
-      kCreateCSharpScriptParams, text_ops::handle_create_csharp_script}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "open_os_path",
-      "Open a URL or file path with the default application (for example a browser or file manager). Use it to show documentation, folders or web resources to the user. Returns a Godot error code (0 means OK); requires 'uri' (string).",
-      "OS", {"os", "shell"}, SideEffect::Process, tool_flags::kMutating,
-      kOpenOsPathParams, os_ops::handle_os_shell_open}));
-  v.push_back(make_spec_tool(ToolSpec{
-      "show_os_alert",
-      "Ask the editor to show an alert to the user. By default the call does NOT open a dialog: it returns a structured notice (shown=false, requires_confirmation=true) carrying the text and title and explaining that the alert needs human confirmation. A modal alert blocks the editor main thread until the user dismisses it, so unattended or automated runs would hang — only pass modal=true when a human is watching the editor. Requires 'text' (string); optional 'title' (default: Alert!) and 'modal' (boolean, default false). Returns result 'ok' plus shown.",
-      "OS", {"os", "alert"}, SideEffect::ShowsAlert, tool_flags::kMutating,
-      kShowOsAlertParams, os_ops::handle_os_alert}));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("create_csharp_script")
+      .desc("Create a new C# script file under res:// with pre-write validation. Requires path (must end in .cs) and source_code; overwrite defaults to false. Three gates fail with an actionable patch instead of a silent ok: the file stem must equal the declared class name, the class must be partial and derive from a ClassDB-known Godot base class, and the res:// root .csproj must reference the file (SDK-style globs count as referenced). Returns the CSharpFileRecord {path, class_name, csproj_ref_exists} plus base_class, project_file, is_dotnet_editor, verified/readback and a diagnostics object; the .cs diagnostics hint reports the .NET-editor state, the assembly build state and where in get_debugger_log to look. C# compiles out of band: run build_csharp_assembly afterwards and confirm via get_debugger_log, since nothing hot-reloads.")
+      .category("Scripts")
+      .tags({"script", "csharp", "create"})
+      .side_effect(SideEffect::WritesFile)
+      .flags(tool_flags::kNone)
+      .params(kCreateCSharpScriptParams)
+      .handler(text_ops::handle_create_csharp_script)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("open_os_path")
+      .desc("Open a URL or file path with the default application (for example a browser or file manager). Use it to show documentation, folders or web resources to the user. Returns a Godot error code (0 means OK); requires 'uri' (string).")
+      .category("OS")
+      .tags({"os", "shell"})
+      .side_effect(SideEffect::Process)
+      .flags(tool_flags::kNone)
+      .params(kOpenOsPathParams)
+      .handler(os_ops::handle_os_shell_open)
+      .build()));
+  v.push_back(make_spec_tool(ToolSpec::builder()
+      .name("show_os_alert")
+      .desc("Ask the editor to show an alert to the user. By default the call does NOT open a dialog: it returns a structured notice (shown=false, requires_confirmation=true) carrying the text and title and explaining that the alert needs human confirmation. A modal alert blocks the editor main thread until the user dismisses it, so unattended or automated runs would hang — only pass modal=true when a human is watching the editor. Requires 'text' (string); optional 'title' (default: Alert!) and 'modal' (boolean, default false). Returns result 'ok' plus shown.")
+      .category("OS")
+      .tags({"os", "alert"})
+      .side_effect(SideEffect::ShowsAlert)
+      .flags(tool_flags::kNone)
+      .params(kShowOsAlertParams)
+      .handler(os_ops::handle_os_alert)
+      .build()));
   return v;
 }
 

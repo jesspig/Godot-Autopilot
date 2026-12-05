@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { GLOBAL_SCOPE_FLAGS, parseArgv, usageText } from "../src/args";
 import {
+  buildManifest,
   COMMAND_SPECS,
   FLAG_MIGRATIONS,
   findSpec,
   globalFlags,
   parseCommandArgs,
+  parseGlobalOptions,
+  rootHelpText,
 } from "../src/command-spec";
 import { CliError, ExitCode } from "../src/errors";
 
@@ -31,19 +33,19 @@ const REMOVED_FLAGS = ["--direct", "--input", "--async"];
 describe("Flag 作用域与已退役 flag 删除", () => {
   test("已退役 flag 不再被全局解析", () => {
     for (const removed of REMOVED_FLAGS) {
-      expect(catchUsage(() => parseArgv([removed, "value", "ping"])).code).toBe(ExitCode.Usage);
-      expect(GLOBAL_SCOPE_FLAGS.has(removed)).toBe(false);
+      expect(catchUsage(() => parseGlobalOptions([removed, "value", "ping"])).code).toBe(ExitCode.Usage);
+      expect(globalFlags().some((flag) => flag.name === removed)).toBe(false);
     }
   });
 
   test("帮助文本不暴露已退役 flag", () => {
-    const help = usageText();
+    const help = rootHelpText();
     for (const removed of REMOVED_FLAGS) {
       expect(help).not.toMatch(new RegExp(`(^|\\s)${removed}(?=\\s|$)`));
     }
-    expect(usageText()).not.toContain("--force ");
-    expect(usageText()).not.toContain("--all ");
-    expect(usageText()).not.toContain("--probe ");
+    expect(rootHelpText()).not.toContain("--force ");
+    expect(rootHelpText()).not.toContain("--all ");
+    expect(rootHelpText()).not.toContain("--probe ");
   });
 
   test("命令 spec 不声明已删除 flag", () => {
@@ -54,18 +56,32 @@ describe("Flag 作用域与已退役 flag 删除", () => {
     }
   });
 
+  test("--port 只保留迁移提示，不出现在帮助、flag 清单与 manifest", () => {
+    expect(rootHelpText()).not.toContain("--port");
+    expect(globalFlags().some((flag) => flag.name === "--port")).toBe(false);
+    for (const entry of COMMAND_SPECS) {
+      expect(entry.flags.some((flag) => flag.name === "--port")).toBe(false);
+    }
+    const manifest = buildManifest();
+    for (const entry of manifest.commands) {
+      for (const flag of entry.flags) expect(flag.name).not.toBe("--port");
+    }
+    expect(manifest.flag_migrations.some((migration) => migration.from === "--port")).toBe(false);
+    expect(catchUsage(() => parseGlobalOptions(["--port", "9527", "ping"])).message).toContain("--port 不再支持");
+  });
+
   test("--json 归一为 --format json 兼容 alias", () => {
-    const { opts } = parseArgv(["--json", "ping"]);
-    expect(opts.formatText).toBe("json");
+    const options = parseGlobalOptions(["--json", "ping"]).options;
+    expect(options.formatText).toBe("json");
   });
 
   test("--tag/--include 可重复，单值 flag 重复报错", () => {
-    const repeated = parseArgv(["--tag", "a", "--tag", "b", "--include", "x", "--include", "y", "ping"]);
-    expect(repeated.opts.tag).toEqual(["a", "b"]);
-    expect(repeated.opts.include).toEqual(["x", "y"]);
-    expect(catchUsage(() => parseArgv(["--port", "1", "--port", "2", "ping"])).message)
+    const repeatedOptions = parseGlobalOptions(["--tag", "a", "--tag", "b", "--include", "x", "--include", "y", "ping"]).options;
+    expect(repeatedOptions.tag).toEqual(["a", "b"]);
+    expect(repeatedOptions.include).toEqual(["x", "y"]);
+    expect(catchUsage(() => parseGlobalOptions(["--id", "1", "--id", "2", "ping"])).message)
       .toContain("specified more than once");
-    expect(parseArgv(["--args-file", "-", "batch"]).opts.argsFile).toBe("-");
+    expect(parseGlobalOptions(["--args-file", "-", "batch"]).options.argsFile).toBe("-");
   });
 
   test("命令局部 flag 由 spec 校验：tool.call 拒绝已退役 flag", () => {
@@ -87,7 +103,7 @@ describe("Flag 作用域与已退役 flag 删除", () => {
       .toBe(ExitCode.Usage);
     expect(parseCommandArgs(spec("docs.clear"), ["--all-buckets", "--force-clear"]).options["--all-buckets"])
       .toBe(true);
-    expect(parseCommandArgs(spec("skill.show"), ["name", "--skill-file", "ref.md"]).options["--skill-file"])
+    expect(parseCommandArgs(spec("skills.show"), ["name", "--skill-file", "ref.md"]).options["--skill-file"])
       .toBe("ref.md");
     expect(parseCommandArgs(spec("trace.export"), ["--export-format", "otlp"]).options["--export-format"])
       .toBe("otlp");

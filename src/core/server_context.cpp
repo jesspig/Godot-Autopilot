@@ -3,16 +3,15 @@
 #include "core/observability/log_system.hpp"
 #include "plugin_config.hpp"
 #include <version.hpp>
-#include "tools/base/register_all.hpp"
-#include "tools/base/dispatch.hpp"
-#include "tools/base/tool_catalog.hpp"
+#include "core/control/tool_interfaces.hpp"
+#include "util/tool_outcome.hpp"
 #include "util/bm25_index.hpp"
 #include "core/observability/monitor.hpp"
-#include "core/control/native_call.hpp"
 #include <cstdlib>
 #include <chrono>
 #include <cctype>
 #include <functional>
+#include <atomic>
 #include <exception>
 #include <map>
 #include <string_view>
@@ -23,6 +22,7 @@
 
 #include "core/control/control_service.hpp"
 #include "core/control/gcp_dispatcher.hpp"
+#include "core/control/gcp_tool_arguments.hpp"
 #include "core/control/invocation_service.hpp"
 #include "core/control/trace_service.hpp"
 #include "core/protocol/gcp_envelope.hpp"
@@ -31,12 +31,14 @@
 #include "core/path_util.hpp"
 #include "core/storage/gda_home.hpp"
 #include "core/transport/ipc_endpoint.hpp"
+#include "core/transport/ipc_framing.hpp"
 #include "core/transport/ipc_transport.hpp"
 #include "core/transport/ipc_waiters.hpp"
 #include "core/storage/project_store.hpp"
 #include "core/storage/storage_paths.hpp"
 #include "core/storage/instance_guard.hpp"
 #include "core/storage/instance_registry.hpp"
+#include "core/transport/port_recovery.hpp"
 #include "util/api_host_context.hpp"
 
 namespace godot_autopilot {
@@ -51,65 +53,43 @@ bool is_loopback_host(std::string_view host) {
 
 ServerContext *g_server_context_instance = nullptr;
 
+void cleanup_stale_instance_records() {
+  const int current_pid = util::api_host_process_id();
+  for (const InstanceRecord &record : InstanceRegistry::list_all()) {
+    if (record.pid == current_pid || record.instance_id.empty()) {
+      continue;
+    }
+    if (process_is_alive(record.pid)) {
+      continue;
+    }
+    port_recovery::remove_owned_socket(record.endpoints.ipc);
+    InstanceRegistry::remove(record.instance_id);
+  }
+}
+
 int64_t now_epoch_ms() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
              std::chrono::system_clock::now().time_since_epoch())
       .count();
 }
 
-bool is_sensitive_param_key(const std::string &key) {
-  std::string lowered;
-  for (char character : key) {
-    lowered.push_back(
-        static_cast<char>(std::tolower(static_cast<unsigned char>(character))));
+void populate_gcp_catalog(gda::control::CatalogService &destination,
+                          const std::shared_ptr<gda::control::ToolRuntime> &runtime) {
+  if (!runtime) {
+    return;
   }
-  return lowered.find("token") != std::string::npos ||
-         lowered.find("secret") != std::string::npos ||
-         lowered.find("password") != std::string::npos ||
-         lowered.find("credential") != std::string::npos ||
-         lowered.find("api_key") != std::string::npos ||
-         lowered.find("apikey") != std::string::npos;
-}
-
-void populate_gcp_catalog(const ToolCatalog &source,
-                          gda::control::CatalogService &destination) {
-  const std::shared_ptr<ToolRegistry> registry = get_active_registry();
-  const std::vector<std::string> aliases = source.alias_names();
-  for (const ToolInfo &info : source.get_all_tools()) {
-    SideEffect effect = SideEffect::None;
-    if (registry != nullptr) {
-      const std::shared_ptr<ToolBase> target = registry->find_any(info.name);
-      if (target != nullptr) {
-        effect = side_effect_of(*target);
-      }
-    }
-    gda::control::CatalogEntry entry;
-    entry.name = info.name;
-    entry.description = info.description;
-    entry.category = info.category;
-    entry.tags = info.tags;
-    for (const std::string &alias : aliases) {
-      std::optional<ToolAlias> resolved;
-      if (registry != nullptr) {
-        resolved = registry->resolve_alias(alias);
-      }
-      if (resolved.has_value() && resolved->canonical == info.name) {
-        entry.aliases.push_back(alias);
-      }
-    }
-    entry.mutating = info.mutating;
-    entry.high_risk = confirmation::required_for(effect);
-    destination.add(entry);
-  }
+  destination.replace(runtime->catalog_entries());
 }
 
 class GcpInvocationSink final : public gda::control::InvocationSink {
 public:
-  GcpInvocationSink(IpcWaiterSet *waiters, CommandQueue *queue,
+  GcpInvocationSink(std::shared_ptr<gda::control::ToolRuntime> runtime,
+                    IpcWaiterSet *waiters, CommandQueue *queue,
                     gda::control::JobService *jobs,
                     std::function<void()> release_in_flight,
                     std::string instance_id)
-      : waiters_(waiters),
+      : runtime_(std::move(runtime)),
+        waiters_(waiters),
         queue_(queue),
         jobs_(jobs),
         release_in_flight_(std::move(release_in_flight)),
@@ -124,25 +104,19 @@ public:
       result.error_message = "GCP dispatch sink unavailable";
       return result;
     }
-    JsonValue arguments(JsonValue::object_tag);
-    for (const gda::gcp::Param &param : request.params) {
-      if (param.key == "tool" || param.key == "generation" ||
-          param.key == "wait" || param.key == "deferred" ||
-          param.key == "await_async" || is_sensitive_param_key(param.key)) {
-        continue;
-      }
-      if (param.key == "confirm") {
-        arguments[param.key] =
-            JsonValue(param.value == "true" || param.value == "1" ||
-                      param.value == "yes");
-      } else if (param.value == "true") {
-        arguments[param.key] = JsonValue(true);
-      } else if (param.value == "false") {
-        arguments[param.key] = JsonValue(false);
-      } else {
-        arguments[param.key] = JsonValue(param.value);
-      }
+    std::map<std::string, std::string> declared_types =
+        godot_autopilot::control::gcp_declared_param_types(runtime_.get(),
+                                                           request.tool);
+    const godot_autopilot::control::GcpArgumentBuildResult assembled =
+        godot_autopilot::control::build_gcp_tool_arguments(request.params,
+                                                           declared_types);
+    if (!assembled.ok) {
+      result.status = gda::gcp::Status::error;
+      result.error = gda::gcp::ErrorCode::result_unknown;
+      result.error_message = assembled.error;
+      return result;
     }
+    JsonValue arguments = assembled.arguments;
     std::string traceparent = request.traceparent;
     if (!gda::gcp::valid_traceparent(traceparent)) {
       traceparent = gda::control::TraceService::make_traceparent(
@@ -155,38 +129,82 @@ public:
     const std::string instance_id = request.instance_id;
     const std::int64_t generation = request.generation;
     const std::string tool = request.tool;
+    const std::uint64_t connection_id = request.connection_id;
+    const std::string request_id = request.request_id;
     const std::int64_t deadline_ms = request.deadline_ms > 0
                                          ? request.deadline_ms
                                          : gda::gcp::kDefaultDeadlineMs;
     bool spawned = false;
+    auto released = std::make_shared<std::atomic<bool>>(false);
+    auto release_once = [release = release_in_flight_, released]() {
+      if (!released->exchange(true, std::memory_order_acq_rel) && release) {
+        release();
+      }
+    };
+    auto on_exception = [queue = queue_, jobs = jobs_, task_id, instance_id,
+                         generation, release_once, request_id, connection_id]() {
+      gda::gcp::GcpEnvelope envelope;
+      envelope.v = gda::gcp::kEnvelopeVersion;
+      envelope.kind = gda::gcp::Kind::response;
+      envelope.id = request_id;
+      envelope.instance_id = instance_id;
+      envelope.status = gda::gcp::Status::error;
+      envelope.error = gda::gcp::ErrorCode::result_unknown;
+      envelope.error_message = "GCP worker exception";
+      envelope.request_id = request_id;
+      std::string frame;
+      if (gda::control::GcpDispatcher::encode(envelope, frame)) {
+        ipc_transport::ipc_transport_instance().queue_line(connection_id,
+                                                           std::move(frame));
+      }
+      queue->submit([jobs, task_id, instance_id, generation, release_once]() {
+        const gda::control::TaskKey key{instance_id, generation, task_id};
+        jobs->fail(key, gda::gcp::ErrorCode::result_unknown,
+                   "GCP worker exception", now_epoch_ms());
+        release_once();
+      });
+    };
     try {
       spawned = waiters_->spawn(
           [tool, arguments, traceparent, deadline_ms, queue = queue_,
-           jobs = jobs_, task_id, instance_id, generation,
-           release = release_in_flight_](const auto &cancelled) {
-            gda::control::native::NativeCallResult call =
-                gda::control::native::call_tool(tool, arguments, traceparent);
-            if (call.pending) {
-              call = gda::control::native::await_pending(call, deadline_ms);
+           jobs = jobs_, runtime = runtime_, task_id, instance_id, generation, release_once](
+              const auto &cancelled) {
+            (void)traceparent;
+            (void)deadline_ms;
+            JsonValue payload(JsonValue::object_tag);
+            try {
+              payload = runtime->invoke(tool, arguments);
+            } catch (const std::exception &error) {
+              payload = JsonValue(JsonValue::object_tag);
+              payload["error"] = JsonValue(std::string(error.what()));
+              payload["code"] = JsonValue("internal_error");
+            } catch (...) {
+              payload = JsonValue(JsonValue::object_tag);
+              payload["error"] = JsonValue("unexpected C++ exception");
+              payload["code"] = JsonValue("internal_error");
             }
             if (cancelled->load(std::memory_order_acquire)) {
-              if (release) {
-                release();
-              }
+              release_once();
               return;
             }
+            const godot_autopilot::util::ToolOutcome outcome =
+                godot_autopilot::util::ToolOutcome::from_json(payload);
             gda::control::InvocationResult final;
-            if (godot_autopilot::tool_result_is_error(call.payload)) {
+            if (!outcome.ok) {
               final.status = gda::gcp::Status::error;
-              final.error = gda::gcp::ErrorCode::result_unknown;
-              final.error_message = call.payload.Dump();
+              const gda::gcp::ErrorCode mapped = gda::gcp::error_from_numeric(
+                  godot_autopilot::util::to_gcp(outcome.code));
+              final.error = mapped == gda::gcp::ErrorCode::none
+                                ? gda::gcp::ErrorCode::result_unknown
+                                : mapped;
+              final.error_message = outcome.to_json().Dump();
             } else {
               final.status = gda::gcp::Status::ok;
-              final.payload = call.result.Dump();
+              final.payload = outcome.to_json().Dump();
             }
             final.task_id = task_id;
             queue->submit([jobs, task_id, instance_id, generation,
-                           final = std::move(final), release]() {
+                           final = std::move(final), release_once]() {
               const gda::control::TaskKey key{instance_id, generation, task_id};
               const std::int64_t now = now_epoch_ms();
               if (final.status == gda::gcp::Status::ok) {
@@ -195,11 +213,9 @@ public:
               } else {
                 jobs->fail(key, final.error, final.error_message, now);
               }
-              if (release) {
-                release();
-              }
+              release_once();
             });
-          });
+          }, on_exception);
     } catch (...) {
       spawned = false;
     }
@@ -219,6 +235,7 @@ public:
   }
 
 private:
+  std::shared_ptr<gda::control::ToolRuntime> runtime_;
   IpcWaiterSet *waiters_;
   CommandQueue *queue_;
   gda::control::JobService *jobs_;
@@ -226,116 +243,32 @@ private:
   std::string instance_id_;
 };
 
-struct NativeParsed {
-  bool ok{false};
-  bool is_request{false};
-  JsonValue id;
-  std::string method;
-  JsonValue params;
-  std::string error;
-};
-
-NativeParsed parse_native_request(const std::string &body) {
-  NativeParsed parsed;
-  JsonValue doc;
-  try {
-    doc = JsonValue::Parse(body);
-  } catch (const godot_autopilot::util::JsonError &error) {
-    parsed.error = std::string("message parse failed: ") + error.what();
-    return parsed;
-  } catch (...) {
-    parsed.error = "message parse failed: unknown exception";
-    return parsed;
-  }
-  if (!doc.IsObject()) {
-    parsed.error = "message parse failed: root is not an object";
-    return parsed;
-  }
-  const JsonValue *jsonrpc = doc.Find("jsonrpc");
-  if (jsonrpc == nullptr || !jsonrpc->IsString() ||
-      jsonrpc->GetString() != "2.0") {
-    parsed.error = "message parse failed: jsonrpc must be 2.0";
-    return parsed;
-  }
-  const JsonValue *method = doc.Find("method");
-  if (method == nullptr || !method->IsString()) {
-    parsed.error = "message parse failed: method must be a string";
-    return parsed;
-  }
-  parsed.method = method->GetString();
-  const JsonValue *id = doc.Find("id");
-  if (id != nullptr) {
-    parsed.is_request = true;
-    parsed.id = *id;
-  }
-  const JsonValue *params = doc.Find("params");
-  parsed.params = params != nullptr && params->IsObject()
-                      ? *params
-                      : JsonValue(JsonValue::object_tag);
-  parsed.ok = true;
-  return parsed;
-}
-
-std::string task_state_text(gda::gcp::TaskState state) {
-  switch (state) {
-    case gda::gcp::TaskState::succeeded:
-      return "completed";
-    case gda::gcp::TaskState::failed:
-      return "failed";
-    case gda::gcp::TaskState::cancelled:
-      return "cancelled";
-    case gda::gcp::TaskState::cancelling:
-      return "cancelling";
-    case gda::gcp::TaskState::running:
-      return "working";
-    case gda::gcp::TaskState::blocked:
-      return "blocked";
-    case gda::gcp::TaskState::pending:
-      return "pending";
-  }
-  return "pending";
-}
-
 } // namespace
 
 ServerContext *ServerContext::instance() { return g_server_context_instance; }
 
-int ServerContext::resolve_explicit_port() {
-  const char *env_port = std::getenv("GODOT_AUTOPILOT_PORT");
-  if (env_port == nullptr || *env_port == '\0') {
-    return 0;
-  }
-  const int parsed = std::atoi(env_port);
-  if (parsed <= 0 || parsed > 65535) {
-    return 0;
-  }
-  return parsed;
+bool ServerContext::legacy_transport_env_set() {
+  return std::getenv("GODOT_AUTOPILOT_PORT") != nullptr ||
+         std::getenv("GODOT_AUTOPILOT_HOST") != nullptr;
 }
 
-int ServerContext::resolve_preferred_port() {
-  const int saved_port = PluginConfig::load_port();
-  if (saved_port <= 0 || saved_port > 65535) {
-    return 0;
+std::string ServerContext::legacy_transport_env_refusal() {
+  util::JsonValue::Object error;
+  error["code"] = "transport_env_refused";
+  error["message"] =
+      "GODOT_AUTOPILOT_PORT and GODOT_AUTOPILOT_HOST are no longer supported; "
+      "remove both variables and let the plugin select a loopback IPC endpoint";
+  error["retryable"] = false;
+  return util::JsonValue(std::move(error)).Dump();
+}
+
+ServerContext::ServerContext(CommandQueue &queue) : queue_(queue) {
+  port_ = GDA_DEFAULT_PORT;
+  host_ = "127.0.0.1";
+  legacy_transport_env_refused_ = legacy_transport_env_set();
+  if (legacy_transport_env_refused_) {
+    last_error_ = legacy_transport_env_refusal();
   }
-  return saved_port;
-}
-
-std::string ServerContext::resolve_host() {
-  const char *env = std::getenv("GODOT_AUTOPILOT_HOST");
-  if (env && *env)
-    return std::string(env);
-  return "127.0.0.1";
-}
-
-ServerContext::ServerContext(CommandQueue &queue)
-    : queue_(queue),
-      catalog_(std::make_unique<ToolCatalog>()),
-      bm25_index_(std::make_unique<Bm25Index>()) {
-  const int explicit_port = resolve_explicit_port();
-  const int preferred_port =
-      explicit_port > 0 ? 0 : resolve_preferred_port();
-  port_ = explicit_port > 0 ? explicit_port : preferred_port;
-  host_ = resolve_host();
   g_server_context_instance = this;
   LogSystem::instance().log(LogLevel::Info, LogCategory::Transport,
                             "Native control plane configured on " + host_ +
@@ -354,28 +287,21 @@ ServerContext::~ServerContext() {
   }
 }
 
-bool ServerContext::bind_transport() {
-  const int explicit_port = resolve_explicit_port();
-  const int preferred_port = resolve_preferred_port();
-  if (explicit_port > 0) {
-    port_ = explicit_port;
-    port_assignment_.port = port_;
-    port_assignment_.source = PortSource::kEnvExplicit;
-  } else if (preferred_port > 0) {
-    port_ = preferred_port;
-    port_assignment_.port = port_;
-    port_assignment_.source = PortSource::kConfigExplicit;
-  } else {
-    port_ = GDA_DEFAULT_PORT;
-    port_assignment_.port = port_;
-    port_assignment_.source = PortSource::kFirstRandom;
-  }
-  return true;
-}
-
 bool ServerContext::start() {
   std::string endpoint = host_ + ":" + std::to_string(port_);
   last_error_.clear();
+  if (legacy_transport_env_refused_) {
+    last_error_ = legacy_transport_env_refusal();
+    LogSystem::instance().log(LogLevel::Error, LogCategory::Transport,
+                              "Native control plane start rejected: " +
+                                  last_error_);
+    LogSystem::instance().log_detailed(
+        LogLevel::Error, LogCategory::Transport,
+        "Native control plane start rejected",
+        "endpoint=" + endpoint + " msg=" + last_error_);
+    monitor::error_event("server_start_failed", "server", last_error_);
+    return false;
+  }
   try {
     if (!is_loopback_host(host_)) {
       last_error_ = "refusing non-loopback listen address '" + host_ +
@@ -389,6 +315,33 @@ bool ServerContext::start() {
           "endpoint=" + endpoint + " msg=" + last_error_);
       monitor::error_event("server_start_failed", "server", last_error_);
       return false;
+    }
+
+    const auto reject_start = [this, &endpoint](const std::string &reason) {
+      last_error_ = reason;
+      LogSystem::instance().log(LogLevel::Error, LogCategory::Transport,
+                                "Native control plane start rejected: " +
+                                    last_error_);
+      LogSystem::instance().log_detailed(
+          LogLevel::Error, LogCategory::Transport,
+          "Native control plane start rejected",
+          "endpoint=" + endpoint + " msg=" + last_error_);
+      monitor::error_event("server_start_failed", "server", last_error_);
+      return false;
+    };
+
+    std::string limits_error;
+    if (!ipc_transport::load_admission_limits(
+            ipc_transport::kMaxUnauthenticatedConnections,
+            ipc_transport::kIpcHandshakeTimeout,
+            ipc_transport::kMaxAuthFailuresPerConnection,
+            ipc_transport::kAuthFailureBackoff, limits_error)) {
+      return reject_start("IPC admission limits rejected: " + limits_error);
+    }
+    if (!ipc_framing::load_frame_limits(
+            ipc_framing::kMaxUnauthenticatedFrameBytes,
+            ipc_framing::kMaxFrameBytes, limits_error)) {
+      return reject_start("IPC frame limits rejected: " + limits_error);
     }
 
     if (!instance_started_ && !InstanceGuard::multi_instance_allowed()) {
@@ -406,20 +359,6 @@ bool ServerContext::start() {
         monitor::error_event("server_start_failed", "server", last_error_);
         return false;
       }
-    }
-
-    if (!bind_transport()) {
-      last_error_ = "native control plane bind failed";
-      LogSystem::instance().log(LogLevel::Error, LogCategory::Transport,
-                                "Native control plane start rejected: " +
-                                    last_error_);
-      LogSystem::instance().log_detailed(
-          LogLevel::Error, LogCategory::Transport,
-          "Native control plane start rejected",
-          "endpoint=" + endpoint + " msg=" + last_error_);
-      rollback_start();
-      monitor::error_event("server_start_failed", "server", last_error_);
-      return false;
     }
 
     endpoint = host_ + ":" + std::to_string(port_);
@@ -457,10 +396,10 @@ bool ServerContext::start() {
       std::error_code ec;
       std::filesystem::create_directories(run_dir, ec);
       const std::string socket_path = ipc_endpoint::derive_socket_path(
-          project_name, project_root, run_dir.string(), fallback_dir.string());
+          project_name, project_root, run_dir.string(), fallback_dir.string(),
+          util::api_host_process_id(), ipc_endpoint::generate_socket_suffix());
       std::filesystem::create_directories(
           std::filesystem::path(socket_path).parent_path(), ec);
-      std::filesystem::remove(socket_path, ec);
       std::string ipc_error;
       if (ipc_transport::ipc_transport_instance().listen_unix(
               socket_path, ipc_token_, ipc_error)) {
@@ -477,230 +416,110 @@ bool ServerContext::start() {
     gcp_instance_id_ =
         "gda-gcp-" + std::to_string(util::api_host_process_id());
     gcp_control_ = std::make_unique<gda::control::ControlService>();
-    populate_gcp_catalog(*catalog_, gcp_control_->catalog());
+    if (tool_runtime_) {
+      populate_gcp_catalog(gcp_control_->catalog(), tool_runtime_);
+    }
     gcp_sink_ = std::make_unique<GcpInvocationSink>(
-        &ipc_waiters_, &queue_, &gcp_control_->jobs(),
+        tool_runtime_, &ipc_waiters_, &queue_, &gcp_control_->jobs(),
         []() {
           ipc_transport::ipc_transport_instance().release_in_flight();
         },
         gcp_instance_id_);
     gcp_dispatcher_ = std::make_unique<gda::control::GcpDispatcher>(
         *gcp_control_, gcp_instance_id_, gcp_sink_.get());
+    ipc_transport::ipc_transport_instance().set_connection_close_handler(
+        [this](std::uint64_t connection_id) {
+          if (gcp_dispatcher_ != nullptr) {
+            gcp_dispatcher_->close_connection(connection_id);
+          }
+        });
+
+    const auto queue_protocol_error = [this](std::uint64_t connection_id,
+                                             const std::string &message) {
+      gda::gcp::GcpEnvelope envelope;
+      envelope.v = gda::gcp::kEnvelopeVersion;
+      envelope.kind = gda::gcp::Kind::response;
+      envelope.id = "gcp-protocol-error";
+      envelope.instance_id = gcp_instance_id_;
+      envelope.status = gda::gcp::Status::error;
+      envelope.error = gda::gcp::ErrorCode::result_unknown;
+      envelope.error_message = message;
+      envelope.request_id = std::string("unknown");
+      std::string frame;
+      if (gda::control::GcpDispatcher::encode(envelope, frame)) {
+        ipc_transport::ipc_transport_instance().queue_line(connection_id,
+                                                           std::move(frame));
+      }
+    };
 
     ipc_transport::ipc_transport_instance().set_line_handler(
-        [this](std::uint64_t connection_id, const std::string &line) {
+        [this, &queue_protocol_error](std::uint64_t connection_id,
+                                      const std::string &line) {
           auto &ipc = ipc_transport::ipc_transport_instance();
-          if (gcp_dispatcher_ != nullptr &&
-              gda::control::GcpDispatcher::looks_like_gcp(line)) {
-            if (!ipc.acquire_in_flight()) {
-              gda::gcp::GcpEnvelope envelope;
-              envelope.v = gda::gcp::kEnvelopeVersion;
-              envelope.kind = gda::gcp::Kind::response;
-              envelope.id = "gcp-backpressure";
-              envelope.instance_id = gcp_instance_id_;
-              envelope.method = "hello";
-              envelope.trace.traceparent =
-                  gda::control::TraceService::make_traceparent(
-                      gda::control::TraceService::new_trace_id(),
-                      gda::control::TraceService::new_span_id());
-              envelope.status = gda::gcp::Status::error;
-              envelope.error = gda::gcp::ErrorCode::backpressure_exceeded;
-              envelope.error_message = "too many in-flight IPC requests";
-              envelope.request_id = std::string("unknown");
-              std::string frame;
-              if (gda::control::GcpDispatcher::encode(envelope, frame)) {
-                ipc.queue_line(connection_id, std::move(frame));
-              }
-              return;
-            }
-            const gda::control::DispatchResult result =
-                gcp_dispatcher_->handle_frame(connection_id, line);
-            if (!result.response_text.empty()) {
-              ipc.queue_line(connection_id, result.response_text);
-            }
-            for (const gda::control::OutboxEntry &event :
-                 gcp_dispatcher_->drain_events()) {
-              ipc.queue_line(event.connection_id, event.frame);
-            }
-            if (result.state != gda::control::DispatchState::awaiting) {
-              ipc.release_in_flight();
-            }
+          JsonValue doc;
+          try {
+            doc = JsonValue::Parse(
+                line, godot_autopilot::util::DuplicateKeyPolicy::strict,
+                ipc_transport::ipc_parse_limits());
+          } catch (...) {
+            queue_protocol_error(connection_id, "message parse failed");
+            return;
+          }
+          if (gcp_dispatcher_ == nullptr ||
+              !gda::control::GcpDispatcher::looks_like_gcp(doc)) {
+            queue_protocol_error(connection_id,
+                                 "only GCP frames are supported");
             return;
           }
           if (!ipc.acquire_in_flight()) {
-            ipc.queue_line(connection_id,
-                           gda::control::native::jsonrpc_error(
-                               JsonValue(), -32003,
-                               "too many in-flight IPC requests"));
+            gda::gcp::GcpEnvelope envelope;
+            envelope.v = gda::gcp::kEnvelopeVersion;
+            envelope.kind = gda::gcp::Kind::response;
+            envelope.id = "gcp-backpressure";
+            envelope.instance_id = gcp_instance_id_;
+            envelope.method = "hello";
+            envelope.trace.traceparent =
+                gda::control::TraceService::make_traceparent(
+                    gda::control::TraceService::new_trace_id(),
+                    gda::control::TraceService::new_span_id());
+            envelope.status = gda::gcp::Status::error;
+            envelope.error = gda::gcp::ErrorCode::backpressure_exceeded;
+            envelope.error_message = "too many in-flight IPC requests";
+            envelope.request_id = std::string("unknown");
+            std::string frame;
+            if (gda::control::GcpDispatcher::encode(envelope, frame)) {
+              ipc.queue_line(connection_id, std::move(frame));
+            }
             return;
           }
-          const NativeParsed parsed = parse_native_request(line);
-          if (!parsed.ok) {
-            ipc.queue_line(connection_id,
-                           gda::control::native::jsonrpc_error(
-                               JsonValue(), -32700, parsed.error));
+          const gda::control::DispatchResult result =
+              gcp_dispatcher_->handle_frame(connection_id, doc);
+          if (!result.response_text.empty()) {
+            ipc.queue_line(connection_id, result.response_text);
+          }
+          for (const gda::control::OutboxEntry &event :
+               gcp_dispatcher_->drain_events()) {
+            ipc.queue_line(event.connection_id, event.frame);
+          }
+          if (result.state != gda::control::DispatchState::awaiting) {
             ipc.release_in_flight();
-            return;
           }
-          if (!parsed.is_request) {
-            ipc.release_in_flight();
-            return;
-          }
-          const std::string method = parsed.method;
-          if (method == "tools/call") {
-            const JsonValue *name = parsed.params.Find("name");
-            if (name == nullptr || !name->IsString() ||
-                name->GetString().empty()) {
-              ipc.queue_line(connection_id,
-                             gda::control::native::jsonrpc_error(
-                                 parsed.id, -32602, "name is required"));
-              ipc.release_in_flight();
-              return;
-            }
-            JsonValue arguments(JsonValue::object_tag);
-            if (const JsonValue *raw = parsed.params.Find("arguments");
-                raw != nullptr && raw->IsObject()) {
-              arguments = *raw;
-            }
-            std::string traceparent;
-            if (const JsonValue *meta = parsed.params.Find("_meta");
-                meta != nullptr && meta->IsObject()) {
-              if (const JsonValue *value = meta->Find("traceparent");
-                  value != nullptr && value->IsString()) {
-                traceparent = value->GetString();
-              }
-            }
-            const JsonValue *input_responses =
-                parsed.params.Find("inputResponses");
-            bool accepted = false;
-            try {
-              accepted = ipc_waiters_.spawn(
-                  [connection_id, id = parsed.id, name = name->GetString(),
-                   arguments, traceparent,
-                   input_responses_copy =
-                       input_responses == nullptr
-                           ? JsonValue()
-                           : *input_responses](const auto &cancelled) {
-                    gda::control::native::NativeCallResult call =
-                        gda::control::native::call_tool(
-                            name, arguments, traceparent,
-                            input_responses_copy.IsObject()
-                                ? &input_responses_copy
-                                : nullptr);
-                    if (call.pending) {
-                      call = gda::control::native::await_pending(call,
-                                                                 60000);
-                    }
-                    if (cancelled->load(std::memory_order_acquire)) {
-                      ipc_transport::ipc_transport_instance()
-                          .release_in_flight();
-                      return;
-                    }
-                    ipc_transport::ipc_transport_instance().queue_line(
-                        connection_id,
-                        gda::control::native::jsonrpc_result(id,
-                                                             call.result));
-                    ipc_transport::ipc_transport_instance()
-                        .release_in_flight();
-                  });
-            } catch (...) {
-              accepted = false;
-            }
-            if (!accepted) {
-              ipc.queue_line(connection_id,
-                             gda::control::native::jsonrpc_error(
-                                 parsed.id, -32003, "too many IPC waiters"));
-              ipc.release_in_flight();
-            }
-            return;
-          }
-          if (method == "initialize") {
-            JsonValue result(JsonValue::object_tag);
-            result["protocolVersion"] = JsonValue("2025-11-25");
-            result["capabilities"] = JsonValue(JsonValue::object_tag);
-            JsonValue server_info(JsonValue::object_tag);
-            server_info["name"] = JsonValue("godot-autopilot");
-            server_info["version"] = JsonValue(GDA_VERSION);
-            result["serverInfo"] = std::move(server_info);
-            ipc.queue_line(connection_id,
-                           gda::control::native::jsonrpc_result(parsed.id,
-                                                                result));
-            ipc.release_in_flight();
-            return;
-          }
-          if (method == "ping") {
-            ipc.queue_line(connection_id,
-                           gda::control::native::jsonrpc_result(
-                               parsed.id, JsonValue(JsonValue::object_tag)));
-            ipc.release_in_flight();
-            return;
-          }
-          if (method == "tools/list") {
-            JsonValue tools(JsonValue::array_tag);
-            if (catalog_ != nullptr) {
-              for (const ToolInfo &info : catalog_->get_all_tools()) {
-                JsonValue item(JsonValue::object_tag);
-                item["name"] = JsonValue(info.name);
-                item["description"] = JsonValue(info.description);
-                item["inputSchema"] = info.input_schema;
-                tools.PushBack(std::move(item));
-              }
-            }
-            JsonValue result(JsonValue::object_tag);
-            result["tools"] = std::move(tools);
-            ipc.queue_line(connection_id,
-                           gda::control::native::jsonrpc_result(parsed.id,
-                                                                result));
-            ipc.release_in_flight();
-            return;
-          }
-          if (method == "tasks/get") {
-            const JsonValue *task_id = parsed.params.Find("taskId");
-            const std::string id = task_id != nullptr && task_id->IsString()
-                                       ? task_id->GetString()
-                                       : std::string();
-            JsonValue result(JsonValue::object_tag);
-            result["taskId"] = JsonValue(id);
-            if (id.empty() || gcp_control_ == nullptr) {
-              result["status"] = JsonValue("failed");
-              result["error"] = JsonValue("task not found");
-            } else {
-              std::int64_t generation = 0;
-              if (const JsonValue *value = parsed.params.Find("generation");
-                  value != nullptr && value->IsInt()) {
-                generation = value->GetInt();
-              }
-              const gda::control::TaskKey key{instance_id_, generation, id};
-              const auto record = gcp_control_->jobs().get(key);
-              if (!record.has_value()) {
-                result["status"] = JsonValue("failed");
-                result["error"] = JsonValue("task not found");
-              } else {
-                result["status"] = JsonValue(task_state_text(record->state));
-                result["state"] = JsonValue(task_state_text(record->state));
-                result["result"] = JsonValue(record->result);
-                result["error"] = JsonValue(record->error_message);
-              }
-            }
-            ipc.queue_line(connection_id,
-                           gda::control::native::jsonrpc_result(parsed.id,
-                                                                result));
-            ipc.release_in_flight();
-            return;
-          }
-          ipc.queue_line(connection_id,
-                         gda::control::native::jsonrpc_error(
-                             parsed.id, -32601,
-                             "method not supported: " + method));
-          ipc.release_in_flight();
         });
 
     register_tools();
-    populate_gcp_catalog(*catalog_, gcp_control_->catalog());
+    if (tool_runtime_) {
+      populate_gcp_catalog(gcp_control_->catalog(), tool_runtime_);
+    }
+
+    if (!InstanceGuard::multi_instance_allowed()) {
+      cleanup_stale_instance_records();
+    }
+    port_recovery::cleanup_stale_for_start(util::api_host_project_root(),
+                                           util::api_host_process_id());
+    write_instance_record();
 
     running_ = true;
     instance_started_ = true;
-    write_instance_record();
     if (gcp_dispatcher_ != nullptr && !instance_id_.empty()) {
       gcp_instance_id_ = instance_id_;
       gcp_dispatcher_->set_instance_id(instance_id_);
@@ -750,14 +569,16 @@ bool ServerContext::start() {
 
 void ServerContext::rollback_start() {
   running_ = false;
+  ipc_transport::ipc_transport_instance().set_connection_close_handler({});
   ipc_waiters_.cancel();
   ipc_transport::ipc_transport_instance().stop();
   ipc_waiters_.join();
   gcp_dispatcher_.reset();
   gcp_sink_.reset();
   gcp_control_.reset();
-  dispatch::clear_handlers();
-  clear_active_registry();
+  if (tool_runtime_) {
+    tool_runtime_->clear();
+  }
   remove_instance_record();
   ipc_token_.clear();
 }
@@ -770,7 +591,6 @@ void ServerContext::write_instance_record() {
   record.instance_id = "gda-" + ProjectStore::project_path_hash(project_path) +
                         "-" + std::to_string(pid) + "-" +
                         std::to_string(started_at);
-  record.port = port_;
   record.pid = pid;
   record.project_path = project_path;
   if (ipc_transport::ipc_transport_instance().is_listening()) {
@@ -784,16 +604,19 @@ void ServerContext::write_instance_record() {
     record.endpoints.ipc.framing = "length-prefixed-json";
     record.endpoints.ipc.auth = "token";
     record.endpoints.ipc.version = 1;
+    record.endpoints.ipc.dev = ipc.bound_dev();
+    record.endpoints.ipc.ino = ipc.bound_ino();
+    record.endpoints.ipc.pid = pid;
+    record.endpoints.ipc.created_at = started_at;
     record.endpoints.ipc.present = true;
   }
   record.gda_home = HomeResolver::gda_home();
   record.started_at = started_at;
   record.version = GDA_VERSION;
-  record.port_source = port_source_name(port_assignment_.source);
   if (!InstanceRegistry::write(record)) {
     LogSystem::instance().log(LogLevel::Error, LogCategory::System,
-                              "Instance registry write failed for port " +
-                                  std::to_string(port_));
+                              "Instance registry write failed for instance " +
+                                  record.instance_id);
     return;
   }
   instance_id_ = record.instance_id;
@@ -812,6 +635,7 @@ void ServerContext::remove_instance_record() {
 }
 
 void ServerContext::stop() {
+  ipc_transport::ipc_transport_instance().set_connection_close_handler({});
   ipc_waiters_.cancel();
   ipc_transport::ipc_transport_instance().stop();
   if (!running_ && !gcp_dispatcher_) {
@@ -829,8 +653,9 @@ void ServerContext::stop() {
   gcp_dispatcher_.reset();
   gcp_sink_.reset();
   gcp_control_.reset();
-  dispatch::clear_handlers();
-  clear_active_registry();
+  if (tool_runtime_) {
+    tool_runtime_->clear();
+  }
   remove_instance_record();
   ipc_token_.clear();
   LogSystem::instance().log(LogLevel::Info, LogCategory::Transport,
@@ -846,13 +671,18 @@ const std::string &ServerContext::get_host() const { return host_; }
 
 bool ServerContext::is_running() const { return running_; }
 
+void ServerContext::set_tool_runtime(
+    std::shared_ptr<gda::control::ToolRuntime> runtime) {
+  tool_runtime_ = std::move(runtime);
+}
+
 void ServerContext::register_tools() {
-  const ToolSurface surface = resolve_tool_surface();
-  install_tool_handlers(queue_, *catalog_, *bm25_index_, port_, surface);
-  monitor::lifecycle(
-      "tool_surface",
-      monitor::build_attrs(
-          {{"surface", surface == ToolSurface::Full ? "full" : "meta"}}));
+  if (tool_runtime_) {
+    tool_runtime_->install(queue_, port_);
+    monitor::lifecycle(
+        "tool_surface",
+        monitor::build_attrs({{"surface", tool_runtime_->surface_label()}}));
+  }
 }
 
 } // namespace godot_autopilot

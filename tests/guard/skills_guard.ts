@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { FLAG_MIGRATIONS } from "../../cli/src/args";
+import { COMMAND_ALIASES, COMMAND_GROUPS, COMMAND_SPECS, buildManifest, globalFlags } from "../../cli/src/command-spec";
+import { buildStatus } from "../../cli/src/commands/status";
+import { successEnvelope } from "../../cli/src/output";
+
 type Tree = Record<string, string>;
 
 export interface Violation {
@@ -15,6 +20,7 @@ export interface Contract {
   commands: Set<string>;
   commandPaths: Set<string>;
   groups: Set<string>;
+  reachableGroups: Set<string>;
   aliases: Map<string, string>;
   flags: Set<string>;
   globalFlags: Set<string>;
@@ -132,109 +138,56 @@ export function collectTree(root: string): Tree {
   return files;
 }
 
-function section(source: string, startMarker: string, endMarker: string): string {
-  const start = source.indexOf(startMarker);
-  if (start === -1) {
-    throw new Error(`could not derive the CLI contract: missing ${startMarker}`);
-  }
-  const end = endMarker === "" ? source.length : source.indexOf(endMarker, start);
-  return end === -1 ? source.slice(start) : source.slice(start, end);
-}
-
-export function readContract(root: string): Contract {
-  const args = fs.readFileSync(path.join(root, "cli", "src", "args.ts"), "utf8");
-  const spec = fs.readFileSync(path.join(root, "cli", "src", "command-spec.ts"), "utf8");
-  const status = fs.readFileSync(path.join(root, "cli", "src", "commands", "status.ts"), "utf8");
-  const output = fs.readFileSync(path.join(root, "cli", "src", "output.ts"), "utf8");
-
-  const globalFlags = new Set<string>();
-  const argsSection = section(args, "const STRING_FLAGS", "export function parseArgv");
-  for (const match of argsSection.matchAll(/"(--[a-z][a-z0-9-]*)"/g)) {
-    globalFlags.add(match[1]);
-  }
-
-  const groups = new Set<string>();
-  const groupSection = section(spec, "export const COMMAND_GROUPS", "export const COMMAND_SPECS");
-  for (const match of groupSection.matchAll(/name:\s*"([a-z][a-z0-9-]*)"/g)) {
-    groups.add(match[1]);
-  }
-
-  const commands = new Set<string>();
-  const commandPaths = new Set<string>();
-  const localFlags = new Map<string, Set<string>>();
-  const actions = new Set<string>(TOOL_ACTIONS);
-  const specsSection = section(spec, "export const COMMAND_SPECS", "export const LEGACY_ALIASES");
-  for (const block of specsSection.split(/\bdefine\(\{/).slice(1)) {
-    const group = /group:\s*"([^"]+)"/.exec(block)?.[1];
-    const subcommand = /subcommand:\s*"([^"]+)"/.exec(block)?.[1];
-    if (group === undefined || subcommand === undefined) {
-      continue;
-    }
-    commands.add(`${group} ${subcommand}`);
-    const commandPath = `${group}.${subcommand}`;
-    commandPaths.add(commandPath);
-    actions.add(`gcp.${commandPath}`);
-    const flags = new Set<string>();
-    for (const match of block.matchAll(/(--[a-z][a-z0-9-]*)/g)) {
-      flags.add(match[0]);
-    }
-    localFlags.set(commandPath, flags);
-    for (const match of block.matchAll(/action:\s*"([^"]+)"/g)) {
-      actions.add(match[1]);
-    }
-  }
-
-  const aliases = new Map<string, string>();
-  const aliasSection = section(spec, "export const LEGACY_ALIASES", "export interface FlagMigration");
-  for (const match of aliasSection.matchAll(/\[\s*"([^"]+)",\s*"([^"]+)"\s*\]/g)) {
-    aliases.set(match[1], match[2]);
-  }
-
-  const migratedFlags = new Map<string, { to: string; reason: string }>();
-  const migrationSection = section(spec, "export const FLAG_MIGRATIONS", "export const EXIT_CODE_HELP");
-  for (const match of migrationSection.matchAll(/\{\s*from:\s*"([^"]+)",\s*to:\s*"([^"]*)",\s*reason:\s*"([^"]*)"\s*\}/g)) {
-    if (!match[1].startsWith("--")) {
-      continue;
-    }
-    migratedFlags.set(match[1], { to: match[2], reason: match[3] });
-  }
-
-  const flags = new Set<string>(globalFlags);
+export function readContract(_root: string): Contract {
+  const manifest = buildManifest();
+  const groups = new Set<string>(COMMAND_GROUPS.map((group) => group.name));
+  const reachableGroups = new Set<string>(COMMAND_SPECS.map((spec) => spec.group));
+  const commands = new Set<string>(COMMAND_SPECS.map((spec) => `${spec.group} ${spec.subcommand}`));
+  const commandPaths = new Set<string>(COMMAND_SPECS.map((spec) => spec.path));
+  const localFlags = new Map<string, Set<string>>(
+    COMMAND_SPECS.map((spec) => [spec.path, new Set(spec.flags.map((flag) => flag.name))]),
+  );
+  const globalFlagsSet = new Set<string>(globalFlags().map((flag) => flag.name));
+  const flags = new Set<string>(globalFlagsSet);
   for (const value of localFlags.values()) {
-    for (const flag of value) {
-      flags.add(flag);
-    }
+    for (const flag of value) flags.add(flag);
+  }
+  for (const entry of manifest.commands) {
+    for (const flag of entry.flags) flags.add(flag.name);
   }
 
-  const statusFields = new Set<string>(["error"]);
-  const start = status.indexOf("function buildStatus");
-  const end = status.indexOf("export async function run", start);
-  const body = start === -1 || end === -1 ? "" : status.slice(start, end);
-  for (const match of body.matchAll(/^\s{4}([a-z][a-z0-9_]*):/gm)) {
-    statusFields.add(match[1]);
-  }
-  for (const match of body.matchAll(/^\s{4}([a-z][a-z0-9_]*),$/gm)) {
-    statusFields.add(match[1]);
+  const aliases = new Map<string, string>(COMMAND_ALIASES);
+  const migratedFlags = new Map<string, { to: string; reason: string }>();
+  for (const migration of FLAG_MIGRATIONS) {
+    if (!migration.from.startsWith("--")) continue;
+    migratedFlags.set(migration.from, { to: migration.to, reason: migration.reason });
   }
 
-  const envelopeKeys = new Set<string>();
-  const controlKeysMatch = /const controlKeys = new Set\(\[([^\]]*)\]\)/.exec(output);
-  if (controlKeysMatch !== null) {
-    for (const match of controlKeysMatch[1].matchAll(/"([^"]+)"/g)) {
-      envelopeKeys.add(match[1]);
-    }
+  const statusFields = new Set<string>(["error", ...Object.keys(buildStatus({} as never, {}))]);
+  const envelopeKeys = new Set<string>(Object.keys(successEnvelope("gda-contract-probe", null)));
+  const actions = new Set<string>(TOOL_ACTIONS);
+  for (const spec of COMMAND_SPECS) {
+    actions.add(spec.action);
+    for (const tool of spec.tools) actions.add(tool);
   }
+  for (const entry of manifest.commands) actions.add(entry.action);
 
   if (commands.size === 0 || flags.size === 0 || statusFields.size <= 1 || groups.size === 0 || migratedFlags.size === 0 || envelopeKeys.size === 0) {
-    throw new Error("could not derive the CLI contract from cli/src");
+    throw new Error("could not derive the CLI contract from cli/src/command-spec.ts");
+  }
+  for (const group of groups) {
+    if (!reachableGroups.has(group)) {
+      throw new Error(`command group "${group}" has no command spec; manifest commands must be executable`);
+    }
   }
   return {
     commands,
     commandPaths,
     groups,
+    reachableGroups,
     aliases,
     flags,
-    globalFlags,
+    globalFlags: globalFlagsSet,
     localFlags,
     statusFields,
     migratedFlags,
@@ -389,7 +342,7 @@ function checkCommands(file: string, content: string, contract: Contract, violat
         file,
         line: span.line,
         rule: "unknown-flag",
-        message: `${flag} is not registered in cli/src/args.ts or the matched command spec`,
+        message: `${flag} is not registered in the CLI command specification`,
         token: flag,
       });
     }

@@ -2,12 +2,18 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 
 #include "core/control/catalog_service.hpp"
 #include "core/control/control_service.hpp"
+#include "core/control/request_ledger.hpp"
 #include "core/control/gcp_dispatcher.hpp"
+#include "core/control/gcp_tool_arguments.hpp"
 #include "core/control/invocation_service.hpp"
 #include "core/export_guard.hpp"
 #include "core/protocol/gcp_envelope.hpp"
@@ -18,6 +24,22 @@ namespace {
 using namespace gda;
 using namespace gda::control;
 using namespace gda::control::fixture;
+
+std::string read_contract_fixture(const std::string &name) {
+  const std::vector<std::string> roots = {
+      "tests/contract/fixtures/",
+      "../tests/contract/fixtures/",
+      "../../tests/contract/fixtures/",
+      "../../../tests/contract/fixtures/"};
+  for (const std::string &root : roots) {
+    std::ifstream stream(root + name);
+    if (!stream.good()) continue;
+    std::ostringstream buffer;
+    buffer << stream.rdbuf();
+    return buffer.str();
+  }
+  return std::string();
+}
 
 } // namespace
 
@@ -127,42 +149,44 @@ TEST(GcpDispatcherTest, CatalogListSearchAndDescribe) {
   EXPECT_NE(describe_body->find("true"), std::string::npos);
 }
 
-TEST(GcpDispatcherTest, HighRiskCallNeedsConfirmationThenDispatches) {
+TEST(GcpDispatcherTest, ConfirmArgumentPassesThroughCallStart) {
   ControlService service;
   RecordingSink sink;
   GcpDispatcher dispatcher(service, "inst-1", &sink);
   StaticRiskProbe probe;
   probe.add("danger");
   service.invocation().set_risk_probe(&probe);
-
-  const gcp::Params params = {{"action", "drop"}, {"tool", "danger"}};
-  const DispatchResult first = dispatcher.handle_frame(
+  const gcp::Params params = {{"action", "drop"}, {"confirm", "true"},
+                              {"tool", "danger"}};
+  const DispatchResult started = dispatcher.handle_frame(
       9, fixture::make_request_json("call.start", "call-1", "inst-1", params));
   bool ok = false;
-  const gcp::GcpEnvelope challenge_response =
-      fixture::parse_response(first.response_text, ok);
+  const gcp::GcpEnvelope response = fixture::parse_response(started.response_text, ok);
   ASSERT_TRUE(ok);
-  EXPECT_EQ(challenge_response.status, gcp::Status::needs_confirmation);
-  EXPECT_EQ(challenge_response.error, gcp::ErrorCode::confirmation_required);
-  EXPECT_GT(challenge_response.confirmation.ttl_ms, 0);
-  EXPECT_FALSE(challenge_response.confirmation.param_digest.empty());
-  EXPECT_EQ(sink.call_count(), 0u);
-
-  const gcp::Params confirm_params = {{"action", "drop"},
-                                      {"confirm", "true"},
-                                      {"request_id", "call-1"},
-                                      {"tool", "danger"}};
-  const DispatchResult second = dispatcher.handle_frame(
-      9, fixture::make_request_json("call.confirm", "confirm-1", "inst-1",
-                                    confirm_params));
-  const gcp::GcpEnvelope accepted = fixture::parse_response(second.response_text, ok);
-  ASSERT_TRUE(ok);
-  EXPECT_EQ(accepted.status, gcp::Status::ok);
+  EXPECT_EQ(response.status, gcp::Status::ok);
   EXPECT_EQ(sink.call_count(), 1u);
   ASSERT_FALSE(sink.requests().empty());
   EXPECT_EQ(sink.requests().back().tool, "danger");
+  const std::string *confirm =
+      gcp::find_param(sink.requests().back().params, "confirm");
+  ASSERT_NE(confirm, nullptr);
+  EXPECT_EQ(*confirm, "true");
 }
-
+TEST(GcpDispatcherTest, CallConfirmMethodIsAbsent) {
+  ControlService service;
+  RecordingSink sink;
+  GcpDispatcher dispatcher(service, "inst-1", &sink);
+  EXPECT_FALSE(gcp::is_known_method("call.confirm"));
+  const DispatchResult rejected = dispatcher.handle_frame(
+      9, fixture::make_request_json("call.confirm", "confirm-1", "inst-1",
+                                    {{"request_id", "call-1"},
+                                     {"nonce", "nonce-1"}}));
+  bool ok = false;
+  const gcp::GcpEnvelope response = fixture::parse_response(rejected.response_text, ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(response.status, gcp::Status::error);
+  EXPECT_EQ(sink.call_count(), 0u);
+}
 TEST(GcpDispatcherTest, DeferredCallReportsPendingAndCreatesTask) {
   ControlService service;
   InvocationResult pending;
@@ -229,8 +253,8 @@ TEST(GcpDispatcherTest, TokenStaysOutOfEnvelopeTraceAndErrors) {
   RecordingSink sink;
   GcpDispatcher dispatcher(service, "inst-1", &sink);
 
-  const std::string auth_frame =
-      R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"_meta":{"gda_token":"super-secret-token"}}})";
+  const std::string auth_frame = read_contract_fixture("auth_request.json");
+  ASSERT_FALSE(auth_frame.empty());
   const DispatchResult ignored = dispatcher.handle_frame(11, auth_frame);
   EXPECT_EQ(ignored.state, DispatchState::auth_ignored);
   EXPECT_TRUE(ignored.response_text.empty());
@@ -245,6 +269,37 @@ TEST(GcpDispatcherTest, TokenStaysOutOfEnvelopeTraceAndErrors) {
   EXPECT_EQ(response.status, gcp::Status::ok);
   EXPECT_EQ(result.response_text.find("super-secret-token"), std::string::npos);
   EXPECT_NE(response.trace.traceparent.find("00-"), std::string::npos);
+}
+
+TEST(GcpDispatcherTest, UnsubscribeTokenReachesHandlerAsInteger) {
+  ControlService service;
+  RecordingSink sink;
+  GcpDispatcher dispatcher(service, "inst-1", &sink);
+
+  const gcp::Params params = {{"action", "unsubscribe"},
+                              {"token", "7"},
+                              {"tool", "csharp_unsubscribe_event"}};
+  const DispatchResult result = dispatcher.handle_frame(
+      11, fixture::make_request_json("call.start", "call-token", "inst-1",
+                                     params));
+  bool ok = false;
+  const gcp::GcpEnvelope response = fixture::parse_response(result.response_text, ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(response.status, gcp::Status::ok);
+  ASSERT_EQ(sink.requests().size(), 1u);
+  const std::string *token = gcp::find_param(sink.requests().front().params, "token");
+  ASSERT_NE(token, nullptr);
+  EXPECT_EQ(*token, "7");
+
+  const std::map<std::string, std::string> types = {{"token", "integer"}};
+  const godot_autopilot::control::GcpArgumentBuildResult built =
+      godot_autopilot::control::build_gcp_tool_arguments(
+          sink.requests().front().params, types);
+  ASSERT_TRUE(built.ok) << built.error;
+  const godot_autopilot::util::JsonValue *seen = built.arguments.Find("token");
+  ASSERT_NE(seen, nullptr);
+  EXPECT_TRUE(seen->IsInt());
+  EXPECT_EQ(seen->GetInt(), 7);
 }
 
 TEST(GcpDispatcherTest, EventOutboxEnforcesHardLimitAndBackpressure) {
@@ -308,6 +363,89 @@ TEST(GcpDispatcherTest, EventsSubscribeAndResumeDeliverEnvelopes) {
   EXPECT_EQ(dispatcher.pending_events(), 2u);
 }
 
+TEST(GcpDispatcherTest, EventsResumeTruncatesUnderHardBackpressure) {
+  ControlService service;
+  service.events().set_limits(2, 4);
+  GcpDispatcher dispatcher(service, "inst-1");
+  bool ok = false;
+  const DispatchResult subscribed = dispatcher.handle_frame(
+      21, fixture::make_request_json("events.subscribe", "sub-1", "inst-1",
+                                      {{"cursor", "0"},
+                                       {"event_type", "task.updated"}}));
+  const gcp::GcpEnvelope sub_response = fixture::parse_response(subscribed.response_text, ok);
+  ASSERT_TRUE(ok);
+  ASSERT_EQ(sub_response.status, gcp::Status::ok);
+  const std::string *sub_body = gcp::find_param(sub_response.params, "result");
+  ASSERT_NE(sub_body, nullptr);
+  const std::size_t marker = sub_body->find("sub-");
+  ASSERT_NE(marker, std::string::npos);
+  const std::size_t end_quote = sub_body->find('"', marker);
+  const std::string subscription_id = sub_body->substr(
+      marker, end_quote == std::string::npos ? std::string::npos : end_quote - marker);
+  for (std::size_t index = 0; index < 6; ++index) {
+    service.events().publish("inst-1", "task.updated", std::to_string(index));
+  }
+  ASSERT_EQ(service.events().pending_for(subscription_id), 6u);
+  const DispatchResult resumed = dispatcher.handle_frame(
+      21, fixture::make_request_json(
+              "events.resume", "resume-1", "inst-1",
+              {{"limit", "2"}, {"subscription_id", subscription_id}}));
+  const gcp::GcpEnvelope resume_response = fixture::parse_response(resumed.response_text, ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(resume_response.status, gcp::Status::ok);
+  const std::string *resume_body = gcp::find_param(resume_response.params, "result");
+  ASSERT_NE(resume_body, nullptr);
+  EXPECT_NE(resume_body->find("backpressure_truncated"), std::string::npos);
+  EXPECT_NE(resume_body->find("\"delivered\":2"), std::string::npos);
+  EXPECT_EQ(service.events().pending_for(subscription_id), 4u);
+}
+
+TEST(GcpDispatcherTest, EventsUnsubscribeReleasesSubscription) {
+  ControlService service;
+  GcpDispatcher dispatcher(service, "inst-1");
+  ASSERT_TRUE(dispatcher.publish_event("task.updated", "first", 21));
+  const DispatchResult subscribed = dispatcher.handle_frame(
+      21, fixture::make_request_json("events.subscribe", "sub-1", "inst-1",
+                                     {{"cursor", "0"}}));
+  bool ok = false;
+  const gcp::GcpEnvelope sub_response =
+      fixture::parse_response(subscribed.response_text, ok);
+  ASSERT_TRUE(ok);
+  ASSERT_EQ(sub_response.status, gcp::Status::ok);
+  const std::string *sub_body = gcp::find_param(sub_response.params, "result");
+  ASSERT_NE(sub_body, nullptr);
+  const std::size_t marker = sub_body->find("sub-");
+  ASSERT_NE(marker, std::string::npos);
+  const std::size_t end = sub_body->find('"', marker);
+  const std::string subscription_id = sub_body->substr(
+      marker, end == std::string::npos ? std::string::npos : end - marker);
+
+  const DispatchResult removed = dispatcher.handle_frame(
+      21, fixture::make_request_json(
+              "events.unsubscribe", "unsub-1", "inst-1",
+              {{"subscription_id", subscription_id}}));
+  const gcp::GcpEnvelope remove_response =
+      fixture::parse_response(removed.response_text, ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(remove_response.status, gcp::Status::ok);
+  const std::string *remove_body =
+      gcp::find_param(remove_response.params, "result");
+  ASSERT_NE(remove_body, nullptr);
+  EXPECT_NE(remove_body->find("\"removed\":true"), std::string::npos);
+
+  const DispatchResult resumed = dispatcher.handle_frame(
+      21, fixture::make_request_json(
+              "events.resume", "resume-2", "inst-1",
+              {{"limit", "10"}, {"subscription_id", subscription_id}}));
+  const gcp::GcpEnvelope resume_response =
+      fixture::parse_response(resumed.response_text, ok);
+  ASSERT_TRUE(ok);
+  const std::string *resume_body =
+      gcp::find_param(resume_response.params, "result");
+  ASSERT_NE(resume_body, nullptr);
+  EXPECT_NE(resume_body->find("\"delivered\":0"), std::string::npos);
+}
+
 TEST(GcpDispatcherTest, ValidationRejectsVersionInstanceAndMalformedFrames) {
   ControlService service;
   GcpDispatcher dispatcher(service, "inst-1");
@@ -343,73 +481,116 @@ TEST(GcpDispatcherTest, ValidationRejectsVersionInstanceAndMalformedFrames) {
   EXPECT_FALSE(malformed_response.trace.traceparent.empty());
 }
 
-TEST(GcpDispatcherTest, CallConfirmRetryableAcrossExport) {
+TEST(GcpDispatcherTest, ExportBlocksCallStartAndConfirmArgumentSurvives) {
   ControlService service;
   RecordingSink sink;
   GcpDispatcher dispatcher(service, "inst-1", &sink);
   service.catalog().add(CatalogEntry{"danger", "Destructive tool", "scene",
                                      {"remove"}, {"dangerous"}, false, true});
-
-  const gcp::Params params = {{"action", "drop"}, {"tool", "danger"}};
-  const DispatchResult started = dispatcher.handle_frame(
-      9, fixture::make_request_json("call.start", "call-1", "inst-1", params));
-  bool ok = false;
-  const gcp::GcpEnvelope challenge =
-      fixture::parse_response(started.response_text, ok);
-  ASSERT_TRUE(ok);
-  ASSERT_EQ(challenge.status, gcp::Status::needs_confirmation);
-  EXPECT_EQ(sink.call_count(), 0u);
-
+  const gcp::Params params = {{"action", "drop"}, {"confirm", "true"},
+                              {"tool", "danger"}};
   godot_autopilot::ExportState export_state;
   {
     godot_autopilot::ExportState::Scope scope(export_state);
     const DispatchResult blocked = dispatcher.handle_frame(
-        9, fixture::make_request_json("call.confirm", "confirm-1", "inst-1",
-                                      {{"request_id", "call-1"}}));
-    const gcp::GcpEnvelope blocked_response =
-        fixture::parse_response(blocked.response_text, ok);
+        9, fixture::make_request_json("call.start", "call-1", "inst-1", params));
+    bool ok = false;
+    const gcp::GcpEnvelope response = fixture::parse_response(blocked.response_text, ok);
     ASSERT_TRUE(ok);
-    EXPECT_EQ(blocked_response.status, gcp::Status::error);
-    EXPECT_EQ(blocked_response.error, gcp::ErrorCode::export_in_progress);
-    EXPECT_TRUE(service.confirmation().has_pending("call-1"));
+    EXPECT_EQ(response.status, gcp::Status::error);
+    EXPECT_EQ(response.error, gcp::ErrorCode::export_in_progress);
     EXPECT_EQ(sink.call_count(), 0u);
   }
-
   const DispatchResult retried = dispatcher.handle_frame(
-      9, fixture::make_request_json("call.confirm", "confirm-2", "inst-1",
-                                    {{"request_id", "call-1"}}));
-  const gcp::GcpEnvelope accepted =
-      fixture::parse_response(retried.response_text, ok);
+      9, fixture::make_request_json("call.start", "call-2", "inst-1", params));
+  bool ok = false;
+  const gcp::GcpEnvelope accepted = fixture::parse_response(retried.response_text, ok);
   ASSERT_TRUE(ok);
   EXPECT_EQ(accepted.status, gcp::Status::ok);
   EXPECT_EQ(sink.call_count(), 1u);
-  ASSERT_FALSE(sink.requests().empty());
-  EXPECT_EQ(sink.requests().back().tool, "danger");
   const std::string *confirm =
       gcp::find_param(sink.requests().back().params, "confirm");
   ASSERT_NE(confirm, nullptr);
   EXPECT_EQ(*confirm, "true");
 }
-
-TEST(GcpDispatcherTest, ExportBlocksCallStartBeforeChallenge) {
+TEST(GcpDispatcherTest, ExportBlocksCallStartWithoutChallenge) {
   ControlService service;
   RecordingSink sink;
   GcpDispatcher dispatcher(service, "inst-1", &sink);
   service.catalog().add(CatalogEntry{"danger", "Destructive tool", "scene",
                                      {"remove"}, {"dangerous"}, false, true});
-
   godot_autopilot::ExportState export_state;
   godot_autopilot::ExportState::Scope scope(export_state);
   const DispatchResult result = dispatcher.handle_frame(
       9, fixture::make_request_json("call.start", "call-1", "inst-1",
                                     {{"tool", "danger"}}));
   bool ok = false;
-  const gcp::GcpEnvelope response =
-      fixture::parse_response(result.response_text, ok);
+  const gcp::GcpEnvelope response = fixture::parse_response(result.response_text, ok);
   ASSERT_TRUE(ok);
   EXPECT_EQ(response.status, gcp::Status::error);
   EXPECT_EQ(response.error, gcp::ErrorCode::export_in_progress);
-  EXPECT_TRUE(response.confirmation.param_digest.empty());
-  EXPECT_FALSE(service.confirmation().has_pending("call-1"));
   EXPECT_EQ(sink.call_count(), 0u);
 }
+TEST(RequestLedgerTest, DispatchCapacityReclaimedByDisconnect) {
+  RequestLedger ledger;
+  const LedgerOwner owner{55, "inst-1", 1};
+  for (std::size_t index = 0; index < RequestLedger::kRequestLimit; ++index) {
+    ASSERT_TRUE(ledger.register_inflight(
+        owner, "req-" + std::to_string(index), 1000));
+  }
+  EXPECT_FALSE(ledger.register_inflight(owner, "overflow", 1000));
+  ledger.close_connection(55);
+  EXPECT_TRUE(ledger.register_inflight(owner, "after-disconnect", 1000));
+  EXPECT_EQ(ledger.inflight_count(owner), 1u);
+}
+
+TEST(GcpDispatcherTest, CloseConnectionDropsSubscriptionAndRequiresResubscribe) {
+  ControlService service;
+  GcpDispatcher dispatcher(service, "inst-1");
+  ASSERT_TRUE(dispatcher.publish_event("task.updated", "first", 41));
+  bool ok = false;
+  const DispatchResult subscribed = dispatcher.handle_frame(
+      41, fixture::make_request_json("events.subscribe", "sub-a", "inst-1",
+                                     {{"cursor", "0"},
+                                      {"event_type", "task.updated"}}));
+  const gcp::GcpEnvelope response =
+      fixture::parse_response(subscribed.response_text, ok);
+  ASSERT_TRUE(ok);
+  ASSERT_EQ(response.status, gcp::Status::ok);
+  const std::string *body = gcp::find_param(response.params, "result");
+  ASSERT_NE(body, nullptr);
+  const std::size_t marker = body->find("sub-");
+  ASSERT_NE(marker, std::string::npos);
+  const std::string id = body->substr(
+      marker, body->find('"', marker) == std::string::npos
+                  ? std::string::npos
+                  : body->find('"', marker) - marker);
+  EXPECT_EQ(service.events().pending_for(id), 1u);
+
+  dispatcher.close_connection(41);
+  EXPECT_EQ(service.events().pending_for(id), 0u);
+  const DispatchResult stale = dispatcher.handle_frame(
+      41, fixture::make_request_json(
+              "events.resume", "resume-a", "inst-1",
+              {{"subscription_id", id}, {"limit", "10"}}));
+  const gcp::GcpEnvelope stale_response =
+      fixture::parse_response(stale.response_text, ok);
+  ASSERT_TRUE(ok);
+  const std::string *stale_body =
+      gcp::find_param(stale_response.params, "result");
+  ASSERT_NE(stale_body, nullptr);
+  EXPECT_NE(stale_body->find("\"delivered\":0"), std::string::npos);
+
+  const DispatchResult again = dispatcher.handle_frame(
+      42, fixture::make_request_json("events.subscribe", "sub-b", "inst-1",
+                                     {{"cursor", "0"}}));
+  const gcp::GcpEnvelope again_response =
+      fixture::parse_response(again.response_text, ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(again_response.status, gcp::Status::ok);
+  const std::string *again_body =
+      gcp::find_param(again_response.params, "result");
+  ASSERT_NE(again_body, nullptr);
+  EXPECT_NE(again_body->find("sub-"), std::string::npos);
+}
+

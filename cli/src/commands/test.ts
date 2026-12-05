@@ -9,7 +9,7 @@ import {
 } from "../discovery";
 import { CliError, ExitCode } from "../errors";
 import type { IpcEndpoint } from "../ipc/client";
-import { promptConfirmation, type ConfirmationSummary } from "../output";
+import { requireConfirmation, type ConfirmationSummary } from "../output";
 import { findById, findLiveByProject } from "../registry";
 import { resolveNativeTarget } from "../target";
 import { writeJson } from "./json-output";
@@ -297,7 +297,7 @@ export async function run(positional: string[], opts: GlobalOptions): Promise<nu
       risk: "high",
       args: { ...scenarioArgs },
     };
-    await promptConfirmation(confirmationSummary, opts);
+    requireConfirmation(confirmationSummary, opts);
     const args = commonArgs(opts, scenarioArgs);
     const { outcome } = await invokeTest(target, "test.scenario", "game_input", args, opts);
     const errors = await nativeToolInvoke(target.endpoint, target.instanceId, "get_debugger_stream", {
