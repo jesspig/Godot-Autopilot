@@ -1,8 +1,14 @@
 # 维护日志摘要
 
-> 详细记录见 `changelog/<YYYY-MM-DD>-log.md`，每条记录 `<YYYY-MM-DD-HH>` 精确到小时；本摘要仅保留最近 7 天（按有变更的日期段计，最新一段 2026-11-30；更早的批次留档在 changelog 目录，如 [2026-10-10-log.md](changelog/2026-10-10-log.md)）。
+> 详细记录见 `changelog/<YYYY-MM-DD>-log.md`，每条记录 `<YYYY-MM-DD-HH>` 精确到小时；本摘要仅保留最近 7 天（按有变更的日期段计，最新一段 2026-12-05；更早的批次留档在 changelog 目录，如 [2026-10-10-log.md](changelog/2026-10-10-log.md)）。
 >
 > changelog 内的相对链接指向记录当时的源码路径；部分目标已随后续重构删除或迁移，按历史记录阅读，不代表当前文件布局。
+
+## 2026-12-05
+
+- **0.3.7 发布收口**：根 `VERSION` / `CLI_VERSION` 去 `-dev` 后缀为 `0.3.7`，`cli/assets/skills.json` 由官方脚本重建；新增发布说明 [release-notes/0.3.7.md](../release-notes/0.3.7.md)，汇总 GCP 原生控制面收敛、JSON-RPC 与 HTTP 传输残留退场、ed25519 签名清单信任锚、工具面收缩与端到端修复。`build.md` / `modules/cli.md` / `modules/ports.md` / `tool_surface_report.md` 的“当前正式版”表述与 `timestamp` 同步。本轮只更新版本与文档，发布动作另行执行。详见 [changelog/2026-12-05-log.md](changelog/2026-12-05-log.md)。
+- **发布面文档口径校正与守卫补盲**：退出码统一为六态（`INSTALL.md` 与 `modules/cli.md`）；五语 README 徽章与正文统一为 251 工具 / 317 别名 / 24 篇技能书，`gamejam.md` 的 e2e 硬验收口径同改；`gda status` 端点说明改为 `ipc_kind` + 登记 `endpoints.ipc`；0.3.6 发布说明两处死链改为行内代码。[wiki_guard](../../tests/guard/wiki_guard.ts) 新增发布说明相对链接检查与五语 README 数值核对（自测 16 例），守卫 38/38 通过。详见 [changelog/2026-12-05-log.md](changelog/2026-12-05-log.md)。
+- **工具页与 CLI 口径复算**：B 组补齐 Monitor 域并复算为 21 域 114 工具（A 133 + B 114 = 247），修正 5 处副作用列；A 组 2 处副作用列改 `WritesFile`、`resource_import` 补 `import_status`；`gda --help` 顶层入口更正为 21 个、常用入口表 38 条；tool_base_design 的 flag 计数改按 builder 派生口径。`wiki_guard` 新增工具页一致性检查（`tool-page-drift`），自测 19 例，守卫 38/38 通过。详见 [changelog/2026-12-05-log.md](changelog/2026-12-05-log.md)。
 
 ## 2026-11-30
 

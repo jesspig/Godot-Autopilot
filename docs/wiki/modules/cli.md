@@ -9,7 +9,7 @@ tags:
   - TypeScript
   - CLI-only
   - IPC
-timestamp: "2026-12-03T12:00:00+08:00"
+timestamp: "2026-12-05T16:22:00+08:00"
 resource:
   - cli/
   - package.json
@@ -18,7 +18,7 @@ resource:
 
 # CLI 载体（`cli/`，命令 `gda`）
 
-> 审计日期：2026-12-03（GCP 原生 IPC 鉴权帧与 9 个现役方法、四级寻址链与退役 `--port`、CLI 自有 `cli-instances.json`、插件 per-instance 登记；命令与测试数值以命令参考表与 [tests.md](../tests.md) 为准）
+> 审计日期：2026-12-05（GCP 原生 IPC 鉴权帧与 9 个现役方法、四级寻址链与退役 `--port`、CLI 自有 `cli-instances.json`、插件 per-instance 登记；命令与测试数值以命令参考表与 [tests.md](../tests.md) 为准；退出码与 flag 迁移以 `gda commands --json` 运行时输出为准，退出码共六态）
 
 ## 定位与分发
 
@@ -28,7 +28,7 @@ resource:
 
 | 路径 | 命令 | 用途 |
 |---|---|---|
-| bunx（技能书默认，钉版本） | `bunx "github:jesspig/Godot-Autopilot#<VERSION>" <cmd>` | 阶梯第二级的 bunx 分发；`<VERSION>` 取根 `VERSION`（当前开发版 `0.3.7-dev`；README 使用动态 release badge、不写版本钉），由 `version_sync_guard` 兜底与全部版本钉同值 |
+| bunx（技能书默认，钉版本） | `bunx "github:jesspig/Godot-Autopilot#<VERSION>" <cmd>` | 阶梯第二级的 bunx 分发；`<VERSION>` 取根 `VERSION`（当前正式版 `0.3.7`；README 使用动态 release badge、不写版本钉），由 `version_sync_guard` 兜底与全部版本钉同值 |
 | bun install -g（人类文档） | `bun install -g github:jesspig/Godot-Autopilot#<VERSION>` | 全局安装后直接用 `gda <cmd>` |
 | 独立二进制（无需任何 JS 运行时） | 从 GitHub Release 下载 `gda-<version>-<platform>.zip`（Windows）或 `.tar.gz`（其余），对照 `sha256sums.txt` 校验后直接运行 | 阶梯第二级的独立二进制分发；目标五个：`windows-x64` / `linux-x64` / `linux-x64-musl` / `macos-arm64` / `macos-x64`；macOS 产物为 ad-hoc 签名（非公证）；下载器对 `v<version>` 与 `<version>` 两种 tag 依次尝试 |
 
@@ -50,11 +50,11 @@ resource:
 
 ## 命令参考
 
-命令面唯一事实源是 `gda --help` 与 `gda commands --json`（均由 `cli/src/command-spec.ts` 在运行时生成，无提交型 manifest 文件）。`gda --help` 列 **38 个顶层入口**（含别名与 CLI 原生命令），注册表共 **20 组 / 112 条**（`GROUP_RUNNERS` + `COMMAND_SPECS` 的可达集合）。下表先逐条列出 help 顶层入口，再按 manifest 的 20 组列出全部 112 条；组内省略的别名一律以 `gda --help` 与 manifest 为准。
+命令面唯一事实源是 `gda --help` 与 `gda commands --json`（均由 `cli/src/command-spec.ts` 在运行时生成，无提交型 manifest 文件）。`gda --help` 的 Commands 段列 **21 个顶层入口**（20 个 legacy 别名 + CLI 原生 `batch`），Domains 段列 **20 个命令组**；注册表共 **20 组 / 112 条**（`GROUP_RUNNERS` + `COMMAND_SPECS` 的可达集合）。下表先按常用入口列出 38 条（顶层入口与子命令组合），再按 20 组列出全部 112 条；组内省略的别名一律以 `gda --help` 与 manifest 为准。
 
-### help 顶层入口（40 条，逐条对齐 `gda --help`）
+### 常用入口（38 条，逐条对齐 `gda --help` 与 `gda commands --json`）
 
-| 顶层入口 | 注册路径 / 来源 | 用途 |
+| 入口 | 注册路径 / 来源 | 用途 |
 |---|---|---|
 | `ping` | `editor.ping` | Check native control-plane connectivity |
 | `status` | `editor.status` | Show instance status and project info |
@@ -184,7 +184,7 @@ resource:
 选项支持 `--opt=value` 与 `--opt value` 两种形式；`--` 之后全为位置参数。`--id`/`--project` 互斥；`--port` 已退役，传入报用法错误。
 ### 退出码（[`src/errors.ts`](../../../cli/src/errors.ts)）
 
-与 `gda --help`、`cli/src/errors.ts` 的 `ExitCode` 及 manifest 的 `exit_codes` 一致，共七态；`可重试` 列只给出通用策略，业务载荷的 `retryable` 字段优先。
+与 `gda --help`、`cli/src/errors.ts` 的 `ExitCode` 及 `gda commands --json` 的 `exit_codes` 一致，共六态；`可重试` 列只给出通用策略，业务载荷的 `retryable` 字段优先。
 
 | 码 | 名称 | 语义（与 help 文案一致） | 可重试性 |
 |---|---|---|---|

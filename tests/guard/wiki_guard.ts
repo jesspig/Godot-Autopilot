@@ -20,6 +20,8 @@ type Violation = {
 
 type Baseline = {
   aliasCount: number;
+  catalogTotal: number;
+  metaTotal: number;
   catalogRowCount: number;
   matrixRowCount: number;
   rowsLength: number;
@@ -28,6 +30,7 @@ type Baseline = {
 type ScanResult = {
   violations: Violation[];
   references: number;
+  releaseLinks: number;
   baseline: Baseline;
   srcCppCount: number;
 };
@@ -43,6 +46,9 @@ const EXPECTED = {
   catalogRowCount: 566,
   matrixRowCount: 562,
   srcCppCount: 111,
+  catalogTotal: 251,
+  metaTotal: 3,
+  skillFileCount: 24,
 } as const;
 const HISTORICAL_REFERENCES: Array<{ path: string; reason: string }> = [
   { path: ".handoff/evidence/T-01/callpath-finding.md", reason: "历史证据页引用" },
@@ -128,6 +134,8 @@ function collectBaseline(root: string): Baseline {
   const rows = matrix.rows;
   return {
     aliasCount: numberField(catalog, "alias_count", catalogFile),
+    catalogTotal: numberField(catalog, "catalog_total", catalogFile),
+    metaTotal: numberField(catalog, "meta_total", catalogFile),
     catalogRowCount: numberField(matrix, "catalog_row_count", matrixFile),
     matrixRowCount: numberField(matrix, "row_count", matrixFile),
     rowsLength: Array.isArray(rows) ? rows.length : -1,
@@ -179,6 +187,255 @@ function checkReferences(root: string, violations: Violation[]): number {
     }
   }
   return count;
+}
+
+const README_SPECS: ReadmeSpec[] = [
+  {
+    file: "README.md",
+    toolCount: /\*\*(\d+) tools\*\*/,
+    metaTools: /(\d+) meta tools/,
+    aliases: /(\d+) deprecated tool-name aliases/,
+    skillFiles: /(\d+) Markdown files/,
+  },
+  {
+    file: "README.zh-CN.md",
+    toolCount: /\*\*(\d+) 个工具\*\*/,
+    metaTools: /(\d+) 个元工具/,
+    aliases: /(\d+) 条旧工具名别名/,
+    skillFiles: /(\d+) 篇 Markdown/,
+  },
+  {
+    file: "README.zh-TW.md",
+    toolCount: /\*\*(\d+) 個工具\*\*/,
+    metaTools: /(\d+) 個元工具/,
+    aliases: /(\d+) 條舊工具名別名/,
+    skillFiles: /(\d+) 篇 Markdown/,
+  },
+  {
+    file: "README.ja.md",
+    toolCount: /\*\*(\d+) 個のツール\*\*/,
+    metaTools: /(\d+) 個のメタツール/,
+    aliases: /(\d+) 個の旧ツール名エイリアス/,
+    skillFiles: /Markdown (\d+) 篇/,
+  },
+  {
+    file: "README.ko.md",
+    toolCount: /\*\*(\d+)개의 도구\*\*/,
+    metaTools: /메타 도구 (\d+)개/,
+    aliases: /(\d+)개의 이전 도구 이름 별칭/,
+    skillFiles: /Markdown (\d+)편/,
+  },
+];
+
+function checkReleaseNoteLinks(root: string, violations: Violation[]): number {
+  const dir = path.join(root, "docs", "release-notes");
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return 0;
+  let count = 0;
+  for (const file of walkFiles(dir)) {
+    if (!file.endsWith(".md")) continue;
+    const relative = path.relative(root, file).split(path.sep).join("/");
+    const lines = readUtf8(file).split("\n");
+    for (let index = 0; index < lines.length; index += 1) {
+      for (const match of lines[index].matchAll(/\[[^\]\n]*\]\(([^)\s]+)\)/g)) {
+        const target = match[1];
+        if (/^(?:[a-z][a-z0-9+.-]*:|#)/i.test(target)) continue;
+        count += 1;
+        const clean = target.replace(/#.*$/, "");
+        if (clean === "") continue;
+        if (!fs.existsSync(path.resolve(path.dirname(file), clean))) {
+          violations.push({
+            file: relative,
+            line: index + 1,
+            rule: "missing-relative-link",
+            message: `相对链接目标不存在 ${target}`,
+          });
+        }
+      }
+    }
+  }
+  return count;
+}
+
+type ReadmeSpec = {
+  file: string;
+  toolCount: RegExp;
+  metaTools: RegExp;
+  aliases: RegExp;
+  skillFiles: RegExp;
+};
+
+function checkReadmeNumbers(root: string, violations: Violation[]): void {
+  const catalogFile = path.join(root, "tests", "data", "tool_catalog_baseline.json");
+  const skillsFile = path.join(root, "cli", "assets", "skills.json");
+  if (!fs.existsSync(catalogFile) || !fs.existsSync(skillsFile)) return;
+  const catalog = readJson(catalogFile);
+  const skills = readJson(skillsFile);
+  const catalogTotal = numberField(catalog, "catalog_total", catalogFile);
+  const metaTotal = numberField(catalog, "meta_total", catalogFile);
+  const aliasCount = numberField(catalog, "alias_count", catalogFile);
+  const skillFileCount = numberField(skills, "file_count", skillsFile);
+  for (const spec of README_SPECS) {
+    const file = path.join(root, spec.file);
+    if (!fs.existsSync(file)) continue;
+    const content = readUtf8(file);
+    const checks: Array<[string, RegExp, number, string]> = [
+      ["徽章工具数", /tools-(\d+)-brightgreen/, catalogTotal, "tool_catalog_baseline.json 的 catalog_total"],
+      ["正文工具数", spec.toolCount, catalogTotal, "catalog_total"],
+      ["元工具数", spec.metaTools, metaTotal, "meta_total"],
+      ["生产别名数", spec.aliases, aliasCount, "alias_count"],
+      ["技能书文件数", spec.skillFiles, skillFileCount, "skills.json 的 file_count"],
+    ];
+    for (const [label, pattern, value, source] of checks) {
+      const match = pattern.exec(content);
+      if (match === null) {
+        violations.push({ file: spec.file, line: 1, rule: "readme-drift", message: `README 缺少可核对的${label}（期望 ${value}，来源 ${source}）` });
+        continue;
+      }
+      const actual = Number(match[1]);
+      if (actual !== value) {
+        const line = content.slice(0, match.index).split("\n").length;
+        violations.push({ file: spec.file, line, rule: "readme-drift", message: `README ${label}=${actual}，期望 ${value}（来源 ${source}）` });
+      }
+    }
+  }
+}
+
+type ToolRecord = { name: string; domain: string; side_effect: string };
+type ToolPageRow = { domain: string; declared: number; tools: Array<{ name: string; effect?: string; aliases: string[] }> };
+
+function parseToolPage(text: string): { rows: ToolPageRow[]; headingTotal?: { domains: number; tools: number } } {
+  const lines = text.split("\n");
+  const rows: ToolPageRow[] = [];
+  let current: ToolPageRow | null = null;
+  let cols: string[] | null = null;
+  let headingTotal: { domains: number; tools: number } | undefined;
+  for (const line of lines) {
+    if (headingTotal === undefined && /^# /.test(line)) {
+      const match = line.match(/(\d+) 域 (\d+) 工具/);
+      if (match !== null) headingTotal = { domains: Number(match[1]), tools: Number(match[2]) };
+      continue;
+    }
+    const heading = line.match(/^## (.+?)（(\d+)[^）]*）\s*$/);
+    if (heading !== null) {
+      current = { domain: heading[1].trim(), declared: Number(heading[2]), tools: [] };
+      rows.push(current);
+      cols = null;
+      continue;
+    }
+    if (/^## /.test(line)) {
+      current = null;
+      cols = null;
+      continue;
+    }
+    if (current === null) continue;
+    if (/^\|\s*工具\s*\|/.test(line)) {
+      cols = line.split("|").map((cell) => cell.trim());
+      continue;
+    }
+    if (cols === null || !/^\|/.test(line) || /^\|\s*[-: ]+\|/.test(line)) continue;
+    const cells = line.split("|").map((cell) => cell.trim());
+    const toolCell = cells[cols.indexOf("工具")] ?? "";
+    const names = [...toolCell.matchAll(/`([a-z0-9_]+)`/g)].map((match) => match[1]);
+    if (names.length === 0) continue;
+    const effectIndex = cols.indexOf("副作用");
+    const effectCell = effectIndex >= 0 ? (cells[effectIndex] ?? "").trim() : "";
+    const parts = effectCell.split("/").map((part) => part.trim()).filter((part) => part !== "");
+    const aliasIndex = cols.findIndex((cell) => cell.includes("旧名") || cell.includes("别名"));
+    const aliasCell = aliasIndex > 0 ? (cells[aliasIndex] ?? "") : "";
+    const aliases = [...aliasCell.matchAll(/`([a-z0-9_]+)`/g)].map((match) => match[1]);
+    names.forEach((name, index) => {
+      const effect = effectIndex < 0 ? undefined : parts.length === names.length ? parts[index] : parts.length === 1 ? parts[0] : undefined;
+      current!.tools.push({ name, effect, aliases });
+    });
+  }
+  return { rows, headingTotal };
+}
+
+function checkToolPages(root: string, violations: Violation[]): void {
+  const baselineFile = path.join(root, "tests", "data", "tool_catalog_baseline.json");
+  const matrixFile = path.join(root, "tests", "data", "capability_matrix.json");
+  if (!fs.existsSync(baselineFile) || !fs.existsSync(matrixFile)) return;
+  const baseline = readJson(baselineFile);
+  const toolList = baseline.tools;
+  const rawByDomain = baseline.by_domain;
+  if (!Array.isArray(toolList) || rawByDomain === null || typeof rawByDomain !== "object") return;
+  const tools = toolList as ToolRecord[];
+  const byDomain = rawByDomain as Record<string, number>;
+  const aliasMappings = Array.isArray(baseline.alias_mappings) ? (baseline.alias_mappings as Array<{ name: string; canonical: string }>) : [];
+  const aliasToCanon = new Map(aliasMappings.map((mapping) => [mapping.name, mapping.canonical]));
+  const baselineNames = new Set(tools.map((tool) => tool.name));
+  const domainTotal = typeof baseline.domain_total === "number" ? baseline.domain_total : tools.length;
+  const expectedDomains = Object.keys(byDomain).sort();
+  for (const page of ["docs/wiki/modules/tools_ops_a.md", "docs/wiki/modules/tools_ops_b.md"]) {
+    const file = path.join(root, page);
+    if (!fs.existsSync(file)) continue;
+    const parsed = parseToolPage(readUtf8(file));
+    const covered: string[] = [];
+    let listedTotal = 0;
+    const declaredTotal = parsed.rows.reduce((sum, row) => sum + row.declared, 0);
+    for (const row of parsed.rows) {
+      covered.push(row.domain);
+      const expected = byDomain[row.domain];
+      if (expected === undefined) {
+        violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `未知域 ${row.domain}（不在基线 by_domain 内）` });
+        continue;
+      }
+      if (row.declared !== expected) {
+        violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `${row.domain}: 标题声明 ${row.declared}，基线 ${expected}` });
+      }
+      const expectedTools = new Map(tools.filter((tool) => tool.domain === row.domain).map((tool) => [tool.name, tool]));
+      const listed = new Set(row.tools.map((tool) => tool.name));
+      listedTotal += listed.size;
+      for (const name of expectedTools.keys()) {
+        if (!listed.has(name)) violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `${row.domain}: 漏列 ${name}` });
+      }
+      for (const entry of row.tools) {
+        const tool = expectedTools.get(entry.name);
+        if (tool === undefined) {
+          violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `${row.domain}: 基线无此工具 ${entry.name}` });
+          continue;
+        }
+        if (entry.effect !== undefined && entry.effect !== tool.side_effect) {
+          violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `${entry.name}: 表内副作用[${entry.effect}]，基线 ${tool.side_effect}` });
+        }
+        for (const alias of entry.aliases) {
+          const canonical = aliasToCanon.get(alias);
+          if (canonical === undefined) {
+            violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `${entry.name}: 别名 ${alias} 不在基线 alias_mappings` });
+          } else if (baselineNames.has(canonical) && canonical !== entry.name) {
+            violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `${entry.name}: 别名 ${alias} 实指 ${canonical}` });
+          }
+        }
+      }
+    }
+    if (parsed.headingTotal !== undefined) {
+      if (parsed.headingTotal.domains !== covered.length || parsed.headingTotal.tools !== listedTotal) {
+        violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `标题合计 ${parsed.headingTotal.domains} 域 ${parsed.headingTotal.tools} 工具，表内 ${covered.length} 域 ${listedTotal} 工具` });
+      }
+    }
+    if (declaredTotal !== listedTotal) {
+      violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `分节声明合计 ${declaredTotal}，表内实际 ${listedTotal}` });
+    }
+    const duplicated = covered.filter((domain, index) => covered.indexOf(domain) !== index);
+    if (duplicated.length > 0) violations.push({ file: page, line: 1, rule: "tool-page-drift", message: `重复域 ${[...new Set(duplicated)].join(",")}` });
+  }
+  const allPages = ["docs/wiki/modules/tools_ops_a.md", "docs/wiki/modules/tools_ops_b.md"]
+    .map((page) => path.join(root, page))
+    .filter((file) => fs.existsSync(file));
+  if (allPages.length === 2) {
+    const covered: string[] = [];
+    for (const file of allPages) {
+      for (const row of parseToolPage(readUtf8(file)).rows) covered.push(row.domain);
+    }
+    const missing = expectedDomains.filter((domain) => !covered.includes(domain));
+    if (missing.length > 0) violations.push({ file: "docs/wiki/modules", line: 1, rule: "tool-page-drift", message: `A/B 两组未覆盖域 ${missing.join(",")}` });
+    const listed = new Set(covered);
+    const extra = covered.filter((domain) => byDomain[domain] === undefined);
+    if (extra.length > 0) violations.push({ file: "docs/wiki/modules", line: 1, rule: "tool-page-drift", message: `不在基线的域 ${[...new Set(extra)].join(",")}` });
+    if (listed.size !== expectedDomains.length || covered.length !== expectedDomains.length) {
+      violations.push({ file: "docs/wiki/modules", line: 1, rule: "tool-page-drift", message: `域覆盖数 ${covered.length}（去重 ${listed.size}），基线 ${expectedDomains.length}（域工具 ${domainTotal}）` });
+    }
+  }
 }
 
 function tableRows(content: string): Array<{ label: string; value: string; line: number }> {
@@ -244,8 +501,11 @@ function checkNumbers(root: string, violations: Violation[]): { baseline: Baseli
 function scan(root: string): ScanResult {
   const violations: Violation[] = [];
   const references = checkReferences(root, violations);
+  const releaseLinks = checkReleaseNoteLinks(root, violations);
+  checkReadmeNumbers(root, violations);
+  checkToolPages(root, violations);
   const numeric = checkNumbers(root, violations);
-  return { violations, references, ...numeric };
+  return { violations, references, releaseLinks, ...numeric };
 }
 
 function report(result: ScanResult): number {
@@ -257,12 +517,19 @@ function report(result: ScanResult): number {
     process.stderr.write(`wiki-guard FAILED with ${result.violations.length} violation(s)\n`);
     return 1;
   }
-  process.stdout.write(`wiki-guard OK (${result.references} path references, alias=${result.baseline.aliasCount}, catalog_rows=${result.baseline.catalogRowCount}, src_cpp=${result.srcCppCount})\n`);
+  process.stdout.write(`wiki-guard OK (${result.references} path references, ${result.releaseLinks} release-note links, alias=${result.baseline.aliasCount}, catalog=${result.baseline.catalogTotal}, catalog_rows=${result.baseline.catalogRowCount}, src_cpp=${result.srcCppCount})\n`);
   return 0;
 }
 type Fixture = {
   wikiPages?: Record<string, string>;
   skills?: Record<string, string>;
+  readmes?: Record<string, string>;
+  releaseNotes?: Record<string, string>;
+  toolPages?: Record<string, string>;
+  toolBaseline?: Record<string, unknown>;
+  catalogTotal?: number;
+  metaTotal?: number;
+  skillFileCount?: number;
   aliasCount?: number;
   wikiAliasCount?: number;
   catalogRowCount?: number;
@@ -299,7 +566,12 @@ function writeFixture(root: string, fixture: Fixture): void {
   if (!fixture.omitWiki) write("docs/wiki/tests.md", table);
   for (const [relative, content] of Object.entries(fixture.wikiPages ?? {})) write(`docs/wiki/${relative}`, content);
   for (const [relative, content] of Object.entries(fixture.skills ?? {})) write(`.agents/skills/${relative}`, content);
-  write("tests/data/tool_catalog_baseline.json", JSON.stringify({ alias_count: aliasValue }));
+  for (const [relative, content] of Object.entries(fixture.readmes ?? {})) write(relative, content);
+  for (const [relative, content] of Object.entries(fixture.releaseNotes ?? {})) write(`docs/release-notes/${relative}`, content);
+  for (const [relative, content] of Object.entries(fixture.toolPages ?? {})) write(`docs/wiki/modules/${relative}`, content);
+  const defaultBaseline = { alias_count: aliasValue, catalog_total: fixture.catalogTotal ?? EXPECTED.catalogTotal, meta_total: fixture.metaTotal ?? EXPECTED.metaTotal };
+  write("tests/data/tool_catalog_baseline.json", JSON.stringify(fixture.toolBaseline === undefined ? defaultBaseline : { ...defaultBaseline, ...fixture.toolBaseline }));
+  write("cli/assets/skills.json", JSON.stringify({ file_count: fixture.skillFileCount ?? EXPECTED.skillFileCount }));
   write("tests/data/capability_matrix.json", JSON.stringify({ row_count: matrixValue, catalog_row_count: catalogValue, rows: new Array(matrixValue).fill({}) }));
   for (let i = 0; i < srcValue; i += 1) write(`src/probe_${i}.cpp`, "");
 }
@@ -343,6 +615,93 @@ function selfTest(): number {
       name: "glob and placeholder ignored",
       fixture: { wikiPages: { "globs.md": `${String.fromCharCode(96)}src/*/missing.cpp${String.fromCharCode(96)} ${String.fromCharCode(96)}tests/<name>_test.cpp${String.fromCharCode(96)}` } },
       expected: [],
+    },
+    {
+      name: "release note missing relative link",
+      fixture: { releaseNotes: { "broken.md": "[x](../../missing/absent.cpp)" } },
+      expected: ["missing-relative-link"],
+    },
+    {
+      name: "release note valid relative link",
+      fixture: { releaseNotes: { "ok.md": "[tests](../wiki/tests.md)" } },
+      expected: [],
+    },
+    {
+      name: "readme numbers drift",
+      fixture: {
+        readmes: {
+          "README.md": "![Tools](https://img.shields.io/badge/tools-999-brightgreen)\n\n**999 tools** with 9 meta tools, 999 deprecated tool-name aliases and 9 Markdown files.",
+        },
+      },
+      expected: ["readme-drift"],
+    },
+    {
+      name: "readme numbers aligned",
+      fixture: {
+        readmes: {
+          "README.md": `![Tools](https://img.shields.io/badge/tools-${EXPECTED.catalogTotal}-brightgreen)\n\n**${EXPECTED.catalogTotal} tools** with ${EXPECTED.metaTotal} meta tools, ${EXPECTED.aliasCount} deprecated tool-name aliases and ${EXPECTED.skillFileCount} Markdown files.`,
+        },
+      },
+      expected: [],
+    },
+    {
+      name: "tool pages aligned",
+      fixture: {
+        toolBaseline: {
+          domain_total: 3,
+          by_domain: { Scene: 2, Debug: 1 },
+          tools: [
+            { name: "create_scene", domain: "Scene", side_effect: "WritesScene" },
+            { name: "get_scene", domain: "Scene", side_effect: "None" },
+            { name: "print_debug_log", domain: "Debug", side_effect: "None" },
+          ],
+          alias_mappings: [],
+        },
+        toolPages: {
+          "tools_ops_a.md":
+            "# 领域工具模块（A 组 1 域 2 工具）\n\n## Scene（2）\n\n| 工具 | 说明 | 副作用 | 旧名（别名） |\n|---|---|---|---|\n| `create_scene` | 建场景 | WritesScene | — |\n| `get_scene` | 读场景 | None | — |\n",
+          "tools_ops_b.md":
+            "# 工具实现模块 B（1 域 1 工具）\n\n## Debug（1）\n\n| 工具 | 说明 | 副作用 | 旧名（别名） |\n|---|---|---|---|\n| `print_debug_log` | 日志 | None | — |\n",
+        },
+      },
+      expected: [],
+    },
+    {
+      name: "tool page side effect drift",
+      fixture: {
+        toolBaseline: {
+          domain_total: 2,
+          by_domain: { Scene: 1 },
+          tools: [{ name: "create_scene", domain: "Scene", side_effect: "WritesScene" }],
+          alias_mappings: [],
+        },
+        toolPages: {
+          "tools_ops_a.md":
+            "# 领域工具模块（A 组 1 域 1 工具）\n\n## Scene（1）\n\n| 工具 | 说明 | 副作用 | 旧名（别名） |\n|---|---|---|---|\n| `create_scene` | 建场景 | None | — |\n",
+          "tools_ops_b.md": "# 工具实现模块 B（0 域 0 工具）\n",
+        },
+      },
+      expected: ["tool-page-drift"],
+    },
+    {
+      name: "tool page missing domain",
+      fixture: {
+        toolBaseline: {
+          domain_total: 2,
+          by_domain: { Scene: 1, Debug: 1 },
+          tools: [
+            { name: "create_scene", domain: "Scene", side_effect: "WritesScene" },
+            { name: "print_debug_log", domain: "Debug", side_effect: "None" },
+          ],
+          alias_mappings: [],
+        },
+        toolPages: {
+          "tools_ops_a.md":
+            "# 领域工具模块（A 组 1 域 1 工具）\n\n## Scene（1）\n\n| 工具 | 说明 | 副作用 | 旧名（别名） |\n|---|---|---|---|\n| `create_scene` | 建场景 | WritesScene | — |\n",
+          "tools_ops_b.md": "# 工具实现模块 B（0 域 0 工具）\n",
+        },
+      },
+      expected: ["tool-page-drift"],
     },
   ];
   for (const testCase of cases) {

@@ -22,7 +22,7 @@ GDA does **not** install Godot itself. A Godot 4.7+ editor must already be avail
 - Agent 在安装前必须问你：技能书装全局、装项目内，还是跳过。
 - 一键脚本未识别到 Godot 工程时只安装 CLI，不安装插件；此时传入 `--project <工程目录>`。
 - 安装后用 `gda ping` 探活、用 `gda status --format json` 读取连接记录（实例与本机 IPC 端点）；无需配置客户端或 HTTP 端口。
-- 退出码是七态：`0` 成功、`1` 工具失败、`2` 传输/环境失败、`3` 用法错误、`4` 需要确认、`5` 用户拒绝、`130` 中断；见 `gda --help`。
+- 退出码是六态：`0` 成功、`1` 工具失败、`2` 传输/环境失败、`3` 用法错误、`4` 需要确认（未确认则失败）、`130` 中断；见 `gda --help`。
 - 技能书为 24 个 Markdown 文件（1 张入口卡 + 23 篇参考/配方），`gda skills list` 的 `file_count` 与 `cli/assets/skills.json` 均为 24。
 - 不要用 `--headless` 验证：无窗口编辑器模式下插件会禁用 UI 与 IPC 实例登记。
 - 详细的手动安装、源码构建、CLI 连接与排错见下文英文正文。
@@ -408,7 +408,7 @@ A source build contains only the host platform library. Use the release pipeline
    gda status --format json
    gda commands --json
    ```
-   The JSON record confirms the live instance, its `ipc_kind` / `ipc_endpoint` and authentication metadata. Any `port` field is legacy registration metadata; no HTTP service listens on it. There is no URL to copy into a client: every operation is a `gda` command that prints a JSON envelope.
+   The JSON record confirms the live instance and its `ipc_kind`; the full endpoint and authentication metadata live in the per-instance registration file under `<gda_home>/projects/<project>/instances/*.json` (`endpoints.ipc`). Any `port` field is legacy registration metadata; no HTTP service listens on it. There is no URL to copy into a client: every operation is a `gda` command that prints a JSON envelope.
 3. Discover and call tools directly:
    ```bash
    gda tool list
@@ -442,7 +442,7 @@ Expected:
 
 - `gda --version` prints the installed version.
 - `gda list` shows a live entry for the project, or tells you no instance is running.
-- `gda status --format json` contains `"ok": true` and a live instance record with a loopback IPC endpoint (`ipc_kind`, `ipc_endpoint`).
+- `gda status --format json` contains `"ok": true` plus `ipc_kind`; the loopback IPC endpoint details (`endpoints.ipc`) are in the per-instance registration file.
 - `gda ping` succeeds.
 - `gda search "scene"` returns candidates from the live instance.
 - `gda tool call ping` returns a successful JSON envelope.
