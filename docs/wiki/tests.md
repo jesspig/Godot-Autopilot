@@ -19,7 +19,7 @@ resource: tests/
 
 测试由根 `CMakeLists.txt` 的 `GDA_ENABLE_TESTS` 引入（`CMakeLists.txt:100`）。该开关固化在 `CMakePresets.json` 的 `base-debug`/`base-release` 基座（cacheVariables 默认 `ON`），经 `inherits` 下发给全部 4 个可执行 configure 预设（`debug`/`debug-portable`/`release`/`release-portable`）：重建 `build/` 后重新配置（`bun run gda-dev-tools build` 或 `cmake --preset debug`）自动恢复测试目标，无需手动传参；裸 `cmake`（不带 preset）配置仍默认 OFF。
 
-**三层 + gcp_contract + 守卫与脚本项**（全部零引擎、零 Godot 进程；当前源码静态核算 **1356 = 823 + 378 + 94 + 18 + 43**，复算命令见「数值核算总表」；本任务未运行 ctest）：
+**三层 + gcp_contract + 守卫与脚本项**（全部零引擎、零 Godot 进程；当前源码静态核算 **1356 = 823 + 378 + 94 + 18 + 43**，复算命令见「数值核算总表」；该数为 Linux 注册点，Windows 实测 `ctest -N` 为 1351，差额来自 4 条平台条件 gtest 用例与 1 条 `engine_smoke` 脚本项不在该配置注册）：
 
 | 层 | ctest 载体 | 数量 | 标签 | 判定方式 | 验证对象 |
 |---|---|---|---|---|---|
@@ -28,7 +28,7 @@ resource: tests/
 | 集成 | `gda_integration_tests`（gtest，同上） | 94（11 文件；另 6 个宏在 `tests/integration/gcp_contract_test.cpp` 单列进 gcp_contract） | `integration` | gtest 断言 | 进程内 inline 派发的 handler 契约（参数校验 / 错误串 / 注册面 / 运行期通道前置路径），零引擎零项目绑定 |
 | gcp_contract | `gda_gcp_contract_tests`（gtest） | 18（2 文件） | `gcp_contract` | gtest 断言 | GCP 原生协议信封与调用契约 |
 | 守卫与脚本项 | `tests/CMakeLists.txt` 的 `add_test`（源码守卫、守卫自测、`cli_contract` / `cli_unit`、engine 脚本项） | 43（静态计数 `add_test` 唯一名） | `guard` / `cli` | 脚本退出码 | 源码纪律、无 Python 回退与 CLI 帧契约 |
-| 合计 | `ctest -N` | 1356（823 + 378 + 94 + 18 + 43，静态注册点） | — | — | — |
+| 合计 | `ctest -N` | 1356（823 + 378 + 94 + 18 + 43，静态注册点；Linux 注册点，Windows 为 1351） | — | — | — |
 
 **回归属性**不是独立 ctest 目标，而是分布在单元 / 集成 / 脚本项内的基线断言组，钉住注册面、错误面、wire 形状与技能面，防工具集与协议漂移；清单与更新 SOP 见「回归属性清单」。
 
@@ -337,7 +337,7 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 | 集成 | 100 个 `TEST`/`TEST_F` 宏（12 文件；`gda_integration_tests` 为 11 文件/94，另 6 个在 `tests/integration/gcp_contract_test.cpp`） | 复算：同上命令把 `tests/unit` 换为 `tests/integration` | 一致 |
 | gcp_contract | 18 个宏（2 文件：`tests/unit/gcp_envelope_test.cpp` + `tests/integration/gcp_contract_test.cpp`） | 对这两个文件套用同一正则统计 | 一致 |
 | 守卫与脚本项 | 43 个 `add_test` 唯一名（守卫/脚本项/cli/engine 脚本项） | 复算：PowerShell 正则 `(?m)add_test\s*\(\s*NAME\s+([\w-]+)` 对 `tests/CMakeLists.txt` 取 `Groups[1]` 后 `Sort-Object -Unique` | 一致 |
-| ctest 注册总数 | 1356（静态注册点 = 823 + 378 + 94 + 18 + 43） | 各层宏计数命令见本表对应行，`add_test` 唯一名见守卫行；`ctest --preset debug -N` 可复核注册点；分层守恒由 `bun tests/guard/test_inventory_guard.ts` 校验（本任务未运行） | 一致 |
+| ctest 注册总数 | 1356（静态注册点 = 823 + 378 + 94 + 18 + 43） | 各层宏计数命令见本表对应行，`add_test` 唯一名见守卫行；`ctest --preset debug -N` 可复核注册点（Linux 1356 / Windows 1351）；分层守恒由 `bun tests/guard/test_inventory_guard.ts` 校验，2026-12-05 全量实测通过 | 一致 |
 | CLI TS 单测 | 69 个 `*.test.ts`，611 处 `test()`/`it()` 静态声明（不声称实测 pass/skip） | `Get-ChildItem cli/tests -Recurse -File -Filter *.test.ts \| Measure-Object`；声明数：对上述文件用正则 `\b(test\|it)\s*\(` 统计 | 一致 |
 | 技能卡 | 24 文件（1 张入口卡 SKILL.md + 23 篇 references，含 8 个 recipe） | PowerShell：`Get-ChildItem skills -Recurse -File -Filter *.md \| Measure-Object`；目录数：`Get-ChildItem skills -Directory \| Measure-Object` | 一致 |
 | add_library 源文件 | 111 个 `.cpp` | `Get-ChildItem src -Recurse -File -Filter *.cpp \| Measure-Object`；`bun tests/guard/source_manifest_guard.ts` 复核 plugin sources 与磁盘一致；根 `CMakeLists.txt` 另直列 `image_ops.cpp` / `mesh_ops.cpp` | 一致 |
