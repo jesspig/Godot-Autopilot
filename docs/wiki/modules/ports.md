@@ -7,7 +7,7 @@ tags:
   - 端口
   - 实例登记
   - 发现链
-timestamp: "2026-12-03T12:00:00+08:00"
+timestamp: "2026-12-05T14:39:16+08:00"
 resource:
   - src/core/transport/port_recovery.hpp
   - src/core/server_context.cpp
@@ -80,7 +80,7 @@ resource:
   },
   "gda_home": "C:/Users/<user>",
   "started_at": 1760000000000,
-  "version": "0.3.7-dev"
+  "version": "0.3.7"
 }
 ```
 
