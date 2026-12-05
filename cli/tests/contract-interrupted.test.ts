@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,6 +20,11 @@ import {
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const CLI_SCRIPT = path.join(ROOT, "cli", "bin", "gda.ts");
 const BUN = Bun.which("bun") ?? process.execPath;
+const CONTRACT_HOME = path.join(ROOT, "cli", "tests", ".tmp-contract-contract");
+
+afterAll(() => {
+  fs.rmSync(CONTRACT_HOME, { recursive: true, force: true });
+});
 
 interface RunResult {
   status: number;
@@ -32,7 +38,7 @@ async function runCli(args: string[]): Promise<RunResult> {
     if (value !== undefined) env[key] = value;
   }
   delete env.GODOT_AUTOPILOT_PORT;
-  env.GODOT_AUTOPILOT_HOME = path.join(ROOT, "cli", "tests", ".tmp-contract-contract");
+  env.GODOT_AUTOPILOT_HOME = CONTRACT_HOME;
   const proc = Bun.spawn([BUN, CLI_SCRIPT, ...args], {
     cwd: ROOT,
     env,
@@ -161,7 +167,7 @@ describe("中断契约一致性：进程级退出码与文案", () => {
   test("gda call code_execute 退出 4，不发送请求且摘要风险 high", async () => {
     const { registerNativeServer } = await import("./support/native-ipc");
     const savedHome = process.env.GODOT_AUTOPILOT_HOME;
-    process.env.GODOT_AUTOPILOT_HOME = path.join(ROOT, "cli", "tests", ".tmp-contract-contract");
+    process.env.GODOT_AUTOPILOT_HOME = CONTRACT_HOME;
     registerNativeServer(1);
     const result = await runCli(["call", "code_execute"]);
     if (savedHome === undefined) delete process.env.GODOT_AUTOPILOT_HOME; else process.env.GODOT_AUTOPILOT_HOME = savedHome;
