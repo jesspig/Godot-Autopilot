@@ -75,7 +75,7 @@ jobs:
         run: cmake --preset debug
 
       - name: Build test targets
-        run: cmake --build --preset debug --target gda_unit_tests gda_boundary_tests gda_integration_tests gda_gcp_contract_tests
+        run: cmake --build --preset debug --target gda_unit_tests gda_boundary_tests gda_integration_tests gda_gcp_contract_tests gda_contract_server
 
       - name: Guards
         run: ctest --preset debug -L guard --output-on-failure
