@@ -57,6 +57,14 @@ jobs:
         with:
           bun-version: "1.4.x"
 
+      # 文档与脚本守卫不依赖编译产物：先跑，避免文档类违规要等配置与构建后才暴露。
+      - name: Docs guards
+        run: |
+          bun tests/guard/wiki_guard.ts
+          bun tests/guard/wiki_guard.ts --self-test
+          bun tests/guard/source_manifest_guard.ts
+          bun tests/guard/install_docs_guard.ts
+
       - name: Install CLI dependencies
         run: bun install --frozen-lockfile
 
