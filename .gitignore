@@ -64,3 +64,4 @@ node_modules/
 .workbuddy/
 # test temp dirs
 gda_test_tmp/
+cli/tests/.tmp-contract-*/
