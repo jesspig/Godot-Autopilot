@@ -36,7 +36,34 @@ jobs:
       - name: No-Python guard
         run: bun tests/guard/no_python_guard.ts
 
+  # 文档与脚本守卫只需要 Bun + 仓库文件，不依赖编译产物：独立成早期作业做秒级失败，
+  # 避免文档类违规要等 10~20 分钟的三平台构建完才暴露。
+  docs-guards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.x"
+
+      - name: Wiki guard
+        run: bun tests/guard/wiki_guard.ts
+
+      - name: Wiki guard self-test
+        run: bun tests/guard/wiki_guard.ts --self-test
+
+      - name: Source manifest guard
+        run: bun tests/guard/source_manifest_guard.ts
+
+      - name: Install docs guard
+        run: bun tests/guard/install_docs_guard.ts
+
   build:
+    needs: docs-guards
     strategy:
       fail-fast: false
       matrix:

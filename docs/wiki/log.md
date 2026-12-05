@@ -7,8 +7,10 @@
 ## 2026-12-05
 
 - **0.3.7 发布收口**：根 `VERSION` / `CLI_VERSION` 去 `-dev` 后缀为 `0.3.7`，`cli/assets/skills.json` 由官方脚本重建；新增发布说明 [release-notes/0.3.7.md](../release-notes/0.3.7.md)，汇总 GCP 原生控制面收敛、JSON-RPC 与 HTTP 传输残留退场、ed25519 签名清单信任锚、工具面收缩与端到端修复。`build.md` / `modules/cli.md` / `modules/ports.md` / `tool_surface_report.md` 的“当前正式版”表述与 `timestamp` 同步。本轮只更新版本与文档，发布动作另行执行。详见 [changelog/2026-12-05-log.md](changelog/2026-12-05-log.md)。
-- **发布面文档口径校正与守卫补盲**：退出码统一为六态（`INSTALL.md` 与 `modules/cli.md`）；五语 README 徽章与正文统一为 251 工具 / 317 别名 / 24 篇技能书，`gamejam.md` 的 e2e 硬验收口径同改；`gda status` 端点说明改为 `ipc_kind` + 登记 `endpoints.ipc`；0.3.6 发布说明两处死链改为行内代码。[wiki_guard](../../tests/guard/wiki_guard.ts) 新增发布说明相对链接检查与五语 README 数值核对（自测 16 例），守卫 38/38 通过。详见 [changelog/2026-12-05-log.md](changelog/2026-12-05-log.md)。
-- **工具页与 CLI 口径复算**：B 组补齐 Monitor 域并复算为 21 域 114 工具（A 133 + B 114 = 247），修正 5 处副作用列；A 组 2 处副作用列改 `WritesFile`、`resource_import` 补 `import_status`；`gda --help` 顶层入口更正为 21 个、常用入口表 38 条；tool_base_design 的 flag 计数改按 builder 派生口径。`wiki_guard` 新增工具页一致性检查（`tool-page-drift`），自测 19 例，守卫 38/38 通过。详见 [changelog/2026-12-05-log.md](changelog/2026-12-05-log.md)。
+- **发布面文档口径校正与守卫补盲**：退出码统一为六态（`INSTALL.md` 与 `modules/cli.md`）；五语 README 徽章与正文统一为 251 工具 / 317 别名 / 24 篇技能书，`gamejam.md` 的 e2e 硬验收口径同改；`gda status` 端点说明改为 `ipc_kind` + 登记 `endpoints.ipc`；0.3.6 发布说明两处死链改为行内代码。[wiki_guard](../../tests/guard/wiki_guard.ts) 新增发布说明相对链接检查（`missing-relative-link`）；五语 README 数值核对（`readme-drift`）随后按入口文档口径撤销，见下条。详见 [changelog/2026-12-05-log.md](changelog/2026-12-05-log.md)。
+- **工具页与 CLI 口径复算**：B 组补齐 Monitor 域并复算为 21 域 114 工具（A 133 + B 114 = 247），修正 5 处副作用列；A 组 2 处副作用列改 `WritesFile`、`resource_import` 补 `import_status`；`gda --help` 顶层入口更正为 21 个、常用入口表 38 条；tool_base_design 的 flag 计数改按 builder 派生口径。`wiki_guard` 新增工具页一致性检查（`tool-page-drift`），自测 17 例，守卫 `-L guard` 36/36 通过。详见 [changelog/2026-12-05-log.md](changelog/2026-12-05-log.md)。
+
+- **撤销 README 数值守卫并前置文档守卫**：`wiki_guard` 删除 `readme-drift` 规则（`README_SPECS`、`checkReadmeNumbers` 与 2 条自测用例），原因是五语 README 已重写为不承载随版本漂移的计数，强制数值存在会让每次文案重写变成假红灯；[conventions.md](conventions.md) 补「数值单一来源」约定，[tests.md](tests.md) 标注 1356 为 Linux 注册点（Windows 实测 1351）。CI 新增 `docs-guards` 早期作业（wiki / source-manifest / install-docs 守卫，不需要编译），`build` 矩阵 `needs` 它，文档类违规不再等 10~20 分钟构建后暴露。验证：自测 17/17、实扫 `331 path references, 35 release-note links, alias=317, catalog=251`、`ctest --preset debug -L guard` 36/36。详见 [changelog/2026-12-05-log.md](changelog/2026-12-05-log.md)。
 
 ## 2026-11-30
 
