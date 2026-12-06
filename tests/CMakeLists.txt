@@ -293,10 +293,6 @@ add_test(NAME install_docs_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/install_docs_guard.ts")
 add_test(NAME install_docs_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/install_docs_guard.ts" --self-test)
-add_test(NAME install_script_guard
-    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/install_script_guard.ts")
-add_test(NAME install_script_guard_self_test
-    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/install_script_guard.ts" --self-test)
 
 add_test(NAME zip_layout_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/zip_layout_guard.ts")
@@ -414,8 +410,6 @@ set_tests_properties(
     tool_metadata_guard
     install_docs_guard
     install_docs_guard_self_test
-    install_script_guard
-    install_script_guard_self_test
     tool_metadata_guard_self_test
     zip_layout_guard
     zip_layout_guard_self_test

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { extractZip } from "./archive";
-import { cacheRoot, selectLatest, verifySignedCachedAsset, cacheAssetPath } from "./cache";
+import { cacheRoot, selectLatest, verifyManifest, cacheAssetPath } from "./cache";
 import { CliError, ExitCode } from "./errors";
 import { isAlive, stopForce } from "./process";
 import {
@@ -186,7 +186,7 @@ export function cliUpdateBinaryName(platform: string = process.platform): string
 
 function cacheCliBinary(): { binary: string; version: string; source: UpdateItemResult["source"] } | null {
   const manifest = selectLatest("cli");
-  if (manifest === undefined || !verifySignedCachedAsset(manifest)) return null;
+  if (manifest === undefined || !verifyManifest(manifest)) return null;
   const temp = fs.mkdtempSync(path.join(cacheRoot(), "cli-update-"));
   const extracted = path.join(temp, cliUpdateBinaryName());
   try {

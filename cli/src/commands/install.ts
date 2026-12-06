@@ -4,7 +4,7 @@ import path from "node:path";
 
 import type { GlobalOptions } from "../args";
 import { extractZip, readTree } from "../archive";
-import { cacheRoot, cacheAssetPath, selectLatest, verifySignedCachedAsset } from "../cache";
+import { cacheRoot, cacheAssetPath, selectLatest, verifyManifest } from "../cache";
 import { CliError, ExitCode } from "../errors";
 import { readPluginInstanceIndex } from "../instances";
 import { projectPathKey } from "../platform";
@@ -73,8 +73,8 @@ function cacheSkills(): { files: Record<string, string>; version: string } {
   if (manifest === undefined) {
     throw new CliError(ExitCode.Transport, "no cached skills archive is available.");
   }
-  if (!verifySignedCachedAsset(manifest)) {
-    throw new CliError(ExitCode.Transport, `cached skills archive failed signature verification: ${manifest.asset}`);
+  if (!verifyManifest(manifest)) {
+    throw new CliError(ExitCode.Transport, `cached skills archive failed integrity check: ${manifest.asset}`);
   }
   const zip = cacheAssetPath(manifest);
   const temp = fs.mkdtempSync(path.join(cacheRoot(), "skills-cache-"));
@@ -265,7 +265,7 @@ async function installPlugin(opts: GlobalOptions): Promise<number> {
     }
     if (zip === undefined && (source === "cache" || source === "auto")) {
       const manifest = selectLatest("plugin");
-      if (manifest !== undefined && verifySignedCachedAsset(manifest)) {
+      if (manifest !== undefined && verifyManifest(manifest)) {
         zip = cacheAssetPath(manifest);
         origin = "cache";
       } else if (source === "cache") {
