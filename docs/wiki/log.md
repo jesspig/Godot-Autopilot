@@ -1,8 +1,12 @@
 # 维护日志摘要
 
-> 详细记录见 `changelog/<YYYY-MM-DD>-log.md`，每条记录 `<YYYY-MM-DD-HH>` 精确到小时；本摘要仅保留最近 7 天（按有变更的日期段计，最新一段 2026-12-05；更早的批次留档在 changelog 目录，如 [2026-10-10-log.md](changelog/2026-10-10-log.md)）。
+> 详细记录见 `changelog/<YYYY-MM-DD>-log.md`，每条记录 `<YYYY-MM-DD-HH>` 精确到小时；本摘要仅保留最近 7 天（按有变更的日期段计，最新一段 2026-12-06；更早的批次留档在 changelog 目录，如 [2026-10-10-log.md](changelog/2026-10-10-log.md)）。
 >
 > changelog 内的相对链接指向记录当时的源码路径；部分目标已随后续重构删除或迁移，按历史记录阅读，不代表当前文件布局。
+
+## 2026-12-06
+
+- **0.3.8-dev 开发周期启动**：根 `VERSION` / `CLI_VERSION` 由 `0.3.7` 升为 `0.3.8-dev`，`cli/assets/skills.json` 由官方脚本重建（仅 `version` 与 `content_digest` 变化，新 digest `6fdea2a5…`）；`build.md`（版本规则与 release validate 表两处）/ `modules/cli.md` / `tool_surface_report.md` 的“当前版本”表述同步为开发版并更新 `timestamp`。`cmake --preset debug` 重新 configure 成功，`GDA_VERSION` 为 `0.3.8-dev`，守卫 `-L guard` 34/34 通过。未打 tag / 推送 / 发布。详见 [changelog/2026-12-06-log.md](changelog/2026-12-06-log.md)。
 
 ## 2026-12-05
 

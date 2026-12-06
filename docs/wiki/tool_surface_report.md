@@ -7,7 +7,7 @@ tags:
   - 审计
   - 压缩
   - 别名
-timestamp: "2026-12-05T14:39:16+08:00"
+timestamp: "2026-12-06T16:34:57+08:00"
 resource: devtools/commands/tool-audit.ts
 ---
 
@@ -118,7 +118,7 @@ resource: devtools/commands/tool-audit.ts
 - 317 个生产别名不占 catalog、不进 `catalog.search`，由 `dispatch::resolve_alias_canonical` 与 ToolSurface 解析到 canonical，经 `call.start(tool, params, confirm)` 可调用；结果顶层附加 `deprecated_alias`、`canonical_name`、`alias_removal_version`、`deprecated_since`。契约见 [tool_surface_conventions.md](tool_surface_conventions.md)。
 - 137 处 `ToolAlias{...}` 字面量与 15 个域 helper 构造（合计 152 处）全部设置 `deprecated_since = "0.4.0"`、`removal_version = "0.6.0"`；源码中这两个字段没有其它版本值。
 - 旧 325 条别名定义中 8 条与实名工具重名（`create_render_decal`、`create_render_material`、`create_render_reflection_probe`、`create_render_shader`、`create_render_sky`、`get_particles_state`、`restart_particles`、`set_particles_params`），按“实名工具优先”在注册时移除；当前 `alias_count` 与可解析别名均为 317。
-- 根 `VERSION` 当前为正式版 0.3.7；窗口从 0.4.0 起算，至少保留两个 minor 版本到 0.6.0，到期前删除别名而不是恢复正式工具。
+- 根 `VERSION` 当前为开发版 0.3.8-dev；窗口从 0.4.0 起算，至少保留两个 minor 版本到 0.6.0，到期前删除别名而不是恢复正式工具。
 - T-23 证据中的 `alias-matrix.json` 摘录为 319，与当前 `alias_count=317` 不一致；319 属旧摘录，以当前基线 JSON 的 317 为准。
 
 ## 副作用分布

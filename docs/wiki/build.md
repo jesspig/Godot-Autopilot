@@ -6,7 +6,7 @@ tags:
   - 构建
   - CMake
   - 部署
-timestamp: "2026-12-05T14:39:16+08:00"
+timestamp: "2026-12-06T16:34:57+08:00"
 resource:
   - CMakeLists.txt
   - CMakePresets.json
@@ -63,7 +63,7 @@ resource:
 
 升版：递增规则见 [`AGENTS.md`](../../AGENTS.md)「版本号规则」（固定 `0.y.x`，默认只增 `x`，只有用户明确要求才增 `y`）；同步根 `VERSION`、`cli/src/version.ts`、`cli/assets/skills.json`，随后重新 configure。去掉 `-dev` 后缀需用户明确许可。
 
-开发期 `VERSION` 可带 `-dev` 后缀（当前正式版 `0.3.7`，无后缀），`GDA_VERSION`、CLI `CLI_VERSION` 与 `gda status` 原样显示，用于区分开发版与正式版。`.github/workflows/release.yml` 的 validate 校验 tag 与 `VERSION` 完全一致，带后缀无法发布。
+开发期 `VERSION` 可带 `-dev` 后缀（当前开发版 `0.3.8-dev`），`GDA_VERSION`、CLI `CLI_VERSION` 与 `gda status` 原样显示，用于区分开发版与正式版。`.github/workflows/release.yml` 的 validate 校验 tag 与 `VERSION` 完全一致，带后缀无法发布。
 
 ### 版本与 LTO 的单一事实源与 CI 断言
 
@@ -139,7 +139,7 @@ resource:
 
 | job | 内容 |
 |---|---|
-| validate | 校验 tag 与根 `VERSION` 一致（`v` 前缀可选：`v0.3.7` / `0.3.7` ↔ `0.3.7`，版本号以根 `VERSION` 为准，当前正式版 `0.3.7`，带 `-dev` 后缀无法发布），不一致 fail |
+| validate | 校验 tag 与根 `VERSION` 一致（`v` 前缀可选：`v0.3.7` / `0.3.7` ↔ `0.3.7`，版本号以根 `VERSION` 为准，当前开发版 `0.3.8-dev`，带 `-dev` 后缀无法发布），不一致 fail |
 | test | `Docs guards` 步骤前置（`wiki_guard` 含自测 + `source_manifest_guard` + `install_docs_guard`，排在 Configure/Build 之前），随后五组测试门（`-L guard` / `-L "unit|boundary"` / `-L integration` / `-L gcp_contract` / `-L cli`）+ `test_inventory_guard` + 数值基线核对，任一失败即中止发布 |
 | build | 同 CI 环境（Ninja/sccache/msvc-dev-cmd，ninja 由 `seanmiddleditch/gha-setup-ninja@v5` 提供，故 `resolvePreset` 恒选 `release`；checkout 带 `submodules: true`，缓存同 CI 改为 `key: submodules-release-${{ runner.os }}-${{ steps.submodules.outputs.shas }}`），Release 构建后按精确文件名上传各平台库 artifact（天然排除 pdb） |
 | cli | 5 个目标的 `bun build --compile` 独立二进制（`windows-x64` / `linux-x64` / `linux-x64-musl` / `macos-arm64` / `macos-x64`），macOS 产物 ad-hoc 签名（`codesign --force --sign -`），各自打 zip/tar.gz 后上传 artifact；二进制名带根 `VERSION` |
