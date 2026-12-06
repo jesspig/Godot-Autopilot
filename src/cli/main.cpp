@@ -1,10 +1,11 @@
-#include <cstdio>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <version.hpp>
 
 #include "model/version_output.hpp"
+#include "platform/platform.hpp"
 #include "platform/stdio.hpp"
 
 namespace {
@@ -12,31 +13,31 @@ namespace {
 constexpr char kHelpPlaceholder[] =
     "gda-cpp is under construction; this build implements --version and --help only.\n";
 
-int write_stdout(const std::string& text) {
-  const std::size_t written = std::fwrite(text.data(), 1, text.size(), stdout);
-  return written == text.size() ? 0 : 3;
-}
+constexpr char kUnsupportedMessage[] =
+    "[gda] gda-cpp is under construction; only --version and --help are implemented\n";
 
-int write_stderr(std::string_view text) {
-  std::fwrite(text.data(), 1, text.size(), stderr);
-  return 3;
+int emit(std::string_view text) {
+  if (gda::cli::platform::interrupted()) return gda::cli::platform::interrupt_exit_code();
+  return gda::cli::platform::write_stdout(text) ? 0 : 3;
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
   gda::cli::platform::configure_binary_stdio();
-  for (int index = 1; index < argc; ++index) {
-    const std::string_view token(argv[index]);
+  gda::cli::platform::install_interrupt_handler();
+  const std::vector<std::string> args = gda::cli::platform::command_line_arguments(argc, argv);
+  for (const std::string& token : args) {
     if (token == "--version") {
-      return write_stdout(gda::cli::model::version_envelope_line(GDA_VERSION));
+      return emit(gda::cli::model::version_envelope_line(GDA_VERSION));
     }
   }
-  for (int index = 1; index < argc; ++index) {
-    const std::string_view token(argv[index]);
+  for (const std::string& token : args) {
     if (token == "--help") {
-      return write_stdout(std::string(kHelpPlaceholder));
+      return emit(kHelpPlaceholder);
     }
   }
-  return write_stderr("[gda] gda-cpp is under construction; only --version and --help are implemented\n");
+  if (gda::cli::platform::interrupted()) return gda::cli::platform::interrupt_exit_code();
+  gda::cli::platform::write_stderr(kUnsupportedMessage);
+  return 3;
 }

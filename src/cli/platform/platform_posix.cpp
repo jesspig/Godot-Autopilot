@@ -319,6 +319,8 @@ void install_interrupt_handler() {
   ::signal(SIGPIPE, SIG_IGN);
 }
 
+void request_interrupt() { g_interrupted = 1; }
+
 bool interrupted() { return g_interrupted != 0; }
 
 void clear_interrupted() { g_interrupted = 0; }

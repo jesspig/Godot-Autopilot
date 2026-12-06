@@ -44,6 +44,7 @@ bool clock_parse_iso_millis(std::string_view text, std::int64_t& epoch_millis);
 
 std::vector<std::string> command_line_arguments(int argc, char** argv);
 void install_interrupt_handler();
+void request_interrupt();
 bool interrupted();
 void clear_interrupted();
 int interrupt_exit_code();

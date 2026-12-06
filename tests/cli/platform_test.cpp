@@ -126,3 +126,27 @@ TEST(PlatformFs, WritesDeepNestedPath) {
 }
 
 TEST(PlatformInterrupt, ExposesExitCode130) { EXPECT_EQ(interrupt_exit_code(), 130); }
+
+TEST(PlatformInterrupt, TracksAndClearsRequest) {
+  clear_interrupted();
+  EXPECT_FALSE(interrupted());
+  request_interrupt();
+  EXPECT_TRUE(interrupted());
+  clear_interrupted();
+  EXPECT_FALSE(interrupted());
+}
+
+TEST(PlatformInterrupt, InstallIsIdempotent) {
+  install_interrupt_handler();
+  install_interrupt_handler();
+  clear_interrupted();
+  EXPECT_FALSE(interrupted());
+}
+
+TEST(PlatformArguments, ReturnsTheProcessCommandLine) {
+  const std::vector<std::string> args = command_line_arguments(0, nullptr);
+  for (const std::string& token : args) {
+    EXPECT_FALSE(token.empty());
+    EXPECT_LT(token.size(), 4096u);
+  }
+}

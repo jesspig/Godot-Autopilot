@@ -69,6 +69,8 @@ BOOL WINAPI console_handler(DWORD event) {
   return FALSE;
 }
 
+void set_interrupted() { g_interrupted.store(true); }
+
 }  // namespace
 
 char path_separator() { return '\\'; }
@@ -413,6 +415,8 @@ std::vector<std::string> command_line_arguments(int argc, char** argv) {
 }
 
 void install_interrupt_handler() { SetConsoleCtrlHandler(console_handler, TRUE); }
+
+void request_interrupt() { set_interrupted(); }
 
 bool interrupted() { return g_interrupted.load(); }
 
