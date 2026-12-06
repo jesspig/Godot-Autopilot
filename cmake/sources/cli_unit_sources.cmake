@@ -1,5 +1,10 @@
 set(GDA_CLI_UNIT_BUSINESS_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/model/json_text.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/model/json_value.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/model/json_parse.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/model/exit_codes.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/model/envelope.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/model/payload.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/model/version_output.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/spec/command_spec.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/stdio_windows.cpp
@@ -9,7 +14,10 @@ set(GDA_CLI_ENTRY_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/main.cpp)
 
 set(GDA_CLI_UNIT_TEST_SOURCES
-    ${CMAKE_SOURCE_DIR}/tests/cli/command_spec_test.cpp)
+    ${CMAKE_SOURCE_DIR}/tests/cli/command_spec_test.cpp
+    ${CMAKE_SOURCE_DIR}/tests/cli/json_model_test.cpp
+    ${CMAKE_SOURCE_DIR}/tests/cli/output_layer_test.cpp)
 
 set(GDA_CLI_CONTRACT_TEST_SOURCES
-    ${CMAKE_SOURCE_DIR}/tests/cli/contract/version_contract_test.cpp)
+    ${CMAKE_SOURCE_DIR}/tests/cli/contract/version_contract_test.cpp
+    ${CMAKE_SOURCE_DIR}/tests/cli/contract/envelope_contract_test.cpp)

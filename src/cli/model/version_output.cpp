@@ -2,19 +2,21 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 
-#include "model/json_text.hpp"
+#include "model/envelope.hpp"
+#include "model/json_value.hpp"
 
 namespace gda {
 namespace cli {
 namespace model {
 
 std::string version_envelope_line(std::string_view version) {
-  std::string out;
-  out += "{\"schema_version\":1,\"ok\":true,\"command\":\"--version\",\"data\":{\"version\":";
-  json::append_string(out, version);
-  out += "},\"error\":null,\"meta\":{\"request_id\":\"\",\"instance_id\":\"\",\"project\":\"\",\"duration_ms\":0},\"warnings\":[]}\n";
-  return out;
+  JsonValue data = JsonValue::object();
+  data.set("version", JsonValue::string(std::string(version)));
+  const EnvelopeMeta meta;
+  const JsonValue envelope = success_envelope("--version", std::move(data), meta, JsonValue::array());
+  return render_json(envelope, false) + "\n";
 }
 
 }  // namespace model

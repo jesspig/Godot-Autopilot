@@ -10,6 +10,11 @@ set(GDA_CLI_PLATFORM_SOURCES
 
 set(GDA_CLI_FOUNDATION_SOURCES
     src/cli/model/json_text.cpp
+    src/cli/model/json_value.cpp
+    src/cli/model/json_parse.cpp
+    src/cli/model/exit_codes.cpp
+    src/cli/model/envelope.cpp
+    src/cli/model/payload.cpp
     src/cli/model/version_output.cpp
     src/cli/spec/command_spec.cpp)
 
