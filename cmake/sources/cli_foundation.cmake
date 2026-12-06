@@ -6,7 +6,10 @@ set(GDA_PROTOCOL_SOURCES
 
 set(GDA_CLI_PLATFORM_SOURCES
     src/cli/platform/stdio_windows.cpp
-    src/cli/platform/stdio_posix.cpp)
+    src/cli/platform/stdio_posix.cpp
+    src/cli/platform/platform_win32.cpp
+    src/cli/platform/platform_posix.cpp
+    src/cli/platform/time.cpp)
 
 set(GDA_CLI_FOUNDATION_SOURCES
     src/cli/model/json_text.cpp
