@@ -69,7 +69,7 @@ resource: src/
 
 ## 守卫（guards）
 
-守卫是「不靠人自觉」的静态门禁，全部在 ctest 阶段判定（**编译通过不等于守住**）。`-L guard` 标签下当前 **36 项 = 18 个常规守卫 + 18 个自测项**（`*_guard_self_test` 以注入违规样本验证守卫自身能报错）；另有 `cli_contract` / `cli_unit`（`cli` 标签）与 `contract_fixture_guard` 及其自测（`gcp_contract` 标签）。完整判定细节见 [tests.md](tests.md)「守卫与脚本项」：
+守卫是「不靠人自觉」的静态门禁，全部在 ctest 阶段判定（**编译通过不等于守住**）。`-L guard` 标签下当前 **34 项 = 17 个常规守卫 + 17 个自测项**（`*_guard_self_test` 以注入违规样本验证守卫自身能报错）；另有 `cli_contract` / `cli_unit`（`cli` 标签）与 `contract_fixture_guard` 及其自测（`gcp_contract` 标签）。完整判定细节见 [tests.md](tests.md)「守卫与脚本项」：
 
 | 守卫 | 载体 | 守住什么 |
 |---|---|---|
@@ -85,7 +85,6 @@ resource: src/
 | `tool_domain_guard` | `tests/guard/tool_domain_guard.ts` | 各域 `handle_*` 回调定义在对应 `<域>_ops.cpp` / `<域>_*_ops.cpp`，且无悬空引用 |
 | `tool_metadata_guard` | `tests/guard/tool_metadata_guard.ts` | `ToolSpec` 禁止位置初始化、`flags` 不显式声明派生位、版本用 `tool_lifecycle` 常量、基线 `side_effect` 与派生位一致 |
 | `install_docs_guard` | `tests/guard/install_docs_guard.ts` | 安装文档与两个安装脚本的关键要素齐全 |
-| `install_script_guard` | `tests/guard/install_script_guard.ts` | 两个安装脚本保留 `--version` / `--dry-run` 并委托 `gda install` |
 | `zip_layout_guard` | `tests/guard/zip_layout_guard.ts` | `writeZip` 产物的 EOCD/中央目录布局可校验 |
 | `skills_guard` | `tests/guard/skills_guard.ts` | 技能书内容与 CLI 命令面一致 |
 | `cross_language_contract_guard` | `tests/guard/cross_language_contract_guard.ts` | C++ 错误码表 / CLI 退出码 / fixture 错误码 / 协议版本跨语言一致 |
