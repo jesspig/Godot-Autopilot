@@ -1,0 +1,17 @@
+set(GDA_PROTOCOL_SOURCES
+    src/core/protocol/gcp_envelope.cpp
+    src/core/transport/ipc_framing.cpp
+    src/core/transport/api_token.cpp
+    src/util/json_value.cpp)
+
+set(GDA_CLI_PLATFORM_SOURCES
+    src/cli/platform/stdio_windows.cpp
+    src/cli/platform/stdio_posix.cpp)
+
+set(GDA_CLI_FOUNDATION_SOURCES
+    src/cli/model/json_text.cpp
+    src/cli/model/version_output.cpp
+    src/cli/spec/command_spec.cpp)
+
+set(GDA_CLI_MAIN_SOURCES
+    src/cli/main.cpp)

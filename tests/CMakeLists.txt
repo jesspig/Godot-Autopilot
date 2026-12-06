@@ -224,6 +224,36 @@ set_target_properties(gda_contract_server PROPERTIES
     CXX_STANDARD_REQUIRED ON)
 
 
+# ====================================================================
+# gda_cli_tests — C++ CLI 库级单测（链接 gda_cli_core，零子进程）
+# ====================================================================
+include(${CMAKE_SOURCE_DIR}/cmake/sources/cli_unit_sources.cmake)
+
+add_executable(gda_cli_tests ${GDA_CLI_UNIT_TEST_SOURCES})
+target_include_directories(gda_cli_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/cli
+    ${CMAKE_BINARY_DIR}/generated)
+target_link_libraries(gda_cli_tests PRIVATE gda_cli_core GTest::gtest_main)
+set_target_properties(gda_cli_tests PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON)
+gda_apply_job_pools(gda_cli_tests)
+gtest_discover_tests(gda_cli_tests PROPERTIES LABELS "cli_unit")
+
+# ====================================================================
+# gda_cli_contract_tests — C++ CLI 契约层（字节与形状断言）
+# ====================================================================
+add_executable(gda_cli_contract_tests ${GDA_CLI_CONTRACT_TEST_SOURCES})
+target_include_directories(gda_cli_contract_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/cli
+    ${CMAKE_BINARY_DIR}/generated)
+target_link_libraries(gda_cli_contract_tests PRIVATE gda_cli_core GTest::gtest_main)
+set_target_properties(gda_cli_contract_tests PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON)
+gda_apply_job_pools(gda_cli_contract_tests)
+gtest_discover_tests(gda_cli_contract_tests PROPERTIES LABELS "cli_contract")
+
 # ── ctest 注册: 迁移守卫（零依赖，读源码断言，无需构建产物） ──
 add_test(NAME migration_guard
     COMMAND ${CMAKE_COMMAND}

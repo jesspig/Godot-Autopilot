@@ -103,6 +103,47 @@ if(MSVC)
 endif()
 
 # ====================================================================
+# gda CLI (C++ 重写) — 三目标: gda_protocol / gda_cli_core / gda_cli
+# 双轨期产物名 gda-cpp，切换阶段才改名为 gda。
+# ====================================================================
+include(cmake/sources/cli_foundation.cmake)
+
+add_library(gda_protocol STATIC ${GDA_PROTOCOL_SOURCES})
+target_include_directories(gda_protocol PUBLIC
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_BINARY_DIR}/generated)
+set_target_properties(gda_protocol PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON)
+
+if(WIN32)
+    set(GDA_CLI_PLATFORM_TARGET_SOURCES ${CMAKE_SOURCE_DIR}/src/cli/platform/stdio_windows.cpp)
+else()
+    set(GDA_CLI_PLATFORM_TARGET_SOURCES ${CMAKE_SOURCE_DIR}/src/cli/platform/stdio_posix.cpp)
+endif()
+
+add_library(gda_cli_core STATIC ${GDA_CLI_FOUNDATION_SOURCES} ${GDA_CLI_PLATFORM_TARGET_SOURCES})
+target_include_directories(gda_cli_core PUBLIC
+    ${CMAKE_SOURCE_DIR}/src/cli
+    ${CMAKE_BINARY_DIR}/generated)
+target_link_libraries(gda_cli_core PUBLIC gda_protocol)
+set_target_properties(gda_cli_core PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON)
+gda_apply_job_pools(gda_cli_core)
+
+add_executable(gda_cli ${GDA_CLI_MAIN_SOURCES})
+target_include_directories(gda_cli PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/cli
+    ${CMAKE_BINARY_DIR}/generated)
+target_link_libraries(gda_cli PRIVATE gda_cli_core)
+set_target_properties(gda_cli PROPERTIES
+    OUTPUT_NAME "gda-cpp"
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON)
+gda_apply_job_pools(gda_cli)
+
+# ====================================================================
 # 测试基础设施 (默认关闭, 显式 -DGDA_ENABLE_TESTS=ON 启用)
 # ====================================================================
 option(GDA_ENABLE_TESTS "Enable tests" OFF)
