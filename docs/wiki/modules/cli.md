@@ -346,6 +346,24 @@ CLI 不提供本地代理端口与 REST 面；历史控制面口径只保留在 
 
 `version_sync_guard` 扫描 `skills/` 下全部文本文件与根 `README*.md` / `INSTALL*.md`，断言其中每一处版本钉均与根 `VERSION` 同值（`VERSION` 与 `CLI_VERSION` 两个值源一并核对），非版本引用（如 `#develop`）只登记、不参与比对；覆盖范围以守卫脚本为准。
 
+## C++ 重写（产物 `gda-cpp`，双轨期）
+
+CLI 正在从 Bun/TS 迁移到 C++17 单二进制。双轨期产物名为 `gda-cpp`，与 TS 版 `gda` 并存，切换阶段才改名；契约（命令面、JSON 字段与顺序、退出码、存储格式、环境变量、用户可见文案）在迁移期内冻结，内部结构重新设计。
+
+| 目标 | 类型 | 作用 |
+|---|---|---|
+| `gda_protocol` | 静态库 | GCP 信封、帧、令牌与 JSON 值的协议侧复用，不引入线程 |
+| `gda_cli_core` | 静态库 | 命令表、输出层与平台层，不直接依赖引擎 |
+| `gda_cli`（产物 `gda-cpp`） | 可执行 | 入口：argv、二进制 stdio 与中断状态机 |
+
+目录职责：
+
+- `src/cli/spec/`：编译期命令表与 manifest 导出。`command_spec.hpp` 声明类型与访问器，各组 `*_commands.hpp` 保存该组声明顺序的表项，`command_tables.hpp` 聚合组、别名、flag 迁移、退出码与 manifest 顺序；`gda commands --json` 的字段集合与顺序由同一张表派生。表上挂编译期断言：命令路径唯一、别名目标存在、flag 名唯一且冲突目标已声明、组存在、退出码覆盖六态、manifest 顺序覆盖每条命令，并把命令面冻结为 20 组 / 112 条。
+- `src/cli/model/`：有序 JSON 值（保留键序）、ECMAScript 兼容的数字格式化、保留文档键序的解析器、信封构造与归一化、payload 提取（text/image、`--raw` 脱敏、`--project-results`、内层错误识别）与六态退出码映射。
+- `src/cli/platform/`：唯一允许出现平台条件编译的目录，上层零 `#ifdef`。职责为路径与文件系统（Windows 全走宽字符 API）、环境变量（区分未设置与空串）、ISO-8601 毫秒时钟、终端入口与中断状态机、socket 连接与等待原语。
+- `cmake/sources/cli_foundation.cmake` 与 `cli_unit_sources.cmake`：生产源与 L1 源清单；新增编译单元必须同批登记，由 `source_manifest_guard` 做双向闭包校验。
+- `tests/cli/`：黄金采集与对比工具（`golden_capture.ts` / `golden_compare.ts`，隔离环境 + 归一化后逐字节比对），以及 `gda_cli_tests`（库级单测）与 `gda_cli_contract_tests`（字节契约）两个 gtest 目标。
+
 ## 已知限制
 
 - **`bun pm pack` 要求 `package.json` 有 `version`**：bunx 从 git 安装不需要该字段，故 `package.json` 未加 `version`（保持与根 `VERSION` 单一来源一致）。
