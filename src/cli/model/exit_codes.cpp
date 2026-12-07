@@ -66,6 +66,17 @@ std::string_view exit_code_meaning(ExitCode code) {
   return "tool or business failure";
 }
 
+const std::vector<std::pair<int, int>>& gcp_exit_mappings() {
+  static const std::vector<std::pair<int, int>> mappings = [] {
+    std::vector<std::pair<int, int>> out;
+    for (const GcpMapping& mapping : kGcpMappings) {
+      out.emplace_back(mapping.gcp_code, static_cast<int>(mapping.exit_code));
+    }
+    return out;
+  }();
+  return mappings;
+}
+
 ExitCode exit_code_for_gcp_error(int gcp_code) {
   for (const GcpMapping& mapping : kGcpMappings) {
     if (mapping.gcp_code == gcp_code) return mapping.exit_code;

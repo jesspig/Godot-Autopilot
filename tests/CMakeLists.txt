@@ -366,7 +366,7 @@ add_test(NAME contract_fixture_guard_self_test
 # ── ctest 注册: 跨语言契约守卫（C++ 错误码表 / CLI 退出码 / fixture 数字映射与协议版本）──
 add_test(NAME cross_language_contract_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/cross_language_contract_guard.ts"
-            --root "${CMAKE_SOURCE_DIR}")
+            --root "${CMAKE_SOURCE_DIR}" --exe "$<TARGET_FILE:gda_cli>")
 add_test(NAME cross_language_contract_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/cross_language_contract_guard.ts" --self-test)
 set_tests_properties(cross_language_contract_guard cross_language_contract_guard_self_test PROPERTIES
@@ -384,10 +384,10 @@ set_tests_properties(contract_fixture_guard contract_fixture_guard_self_test cli
 # 与 cli_unit 里的 skills_contract.test.ts 共享同一实现。
 add_test(NAME skills_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/skills_guard.ts"
-            --root "${CMAKE_SOURCE_DIR}")
+            --root "${CMAKE_SOURCE_DIR}" --exe "$<TARGET_FILE:gda_cli>")
 add_test(NAME skills_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/skills_guard.ts"
-            --root "${CMAKE_SOURCE_DIR}" --self-test)
+            --root "${CMAKE_SOURCE_DIR}" --self-test --exe "$<TARGET_FILE:gda_cli>")
 set_tests_properties(skills_guard skills_guard_self_test PROPERTIES LABELS "guard")
 
 # ── ctest 注册: 新 CLI TS 单测（bun test cli/tests，cwd 为仓库根）──

@@ -1,5 +1,11 @@
 #include "spec/command_spec.hpp"
 
+#include <cstdlib>
+
+#include "model/exit_codes.hpp"
+#include "spec/help.hpp"
+#include "services/target/plugin_index.hpp"
+
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -299,6 +305,8 @@ std::size_t group_command_count(std::string_view group) {
   return count;
 }
 
+std::string contract_json();
+
 std::string manifest_json() {
   std::string out;
   out.reserve(64 * 1024);
@@ -351,7 +359,133 @@ std::string manifest_json() {
     json::append_string(out, kExitCodes[index].meaning);
     out += '}';
   }
-  out += "]}";
+  out += "]";
+  const char* contract_flag = std::getenv("GDA_CLI_CONTRACT");
+  if (contract_flag != nullptr && std::string_view(contract_flag) == "1") {
+    out += ",\"contract\":";
+    out += contract_json();
+  }
+  out += "}";
+  return out;
+}
+
+std::string contract_json() {
+  std::string out;
+  out += "{\"groups\":[";
+  for (std::size_t index = 0; index < kGroupCount; ++index) {
+    if (index > 0) out += ',';
+    json::append_string(out, kGroups[index].name);
+  }
+  out += "],\"reachable_groups\":[";
+  std::vector<std::string> reachable;
+  for (std::size_t index = 0; index < total_command_count(); ++index) {
+    const std::string_view group = flat_command(index).group;
+    bool seen = false;
+    for (const std::string& name : reachable) {
+      if (name == group) {
+        seen = true;
+        break;
+      }
+    }
+    if (!seen) reachable.emplace_back(group);
+  }
+  for (std::size_t index = 0; index < reachable.size(); ++index) {
+    if (index > 0) out += ',';
+    json::append_string(out, reachable[index]);
+  }
+  out += "],\"commands\":[";
+  for (std::size_t index = 0; index < total_command_count(); ++index) {
+    if (index > 0) out += ',';
+    const CommandSpec& spec = flat_command(index);
+    std::string command(spec.group);
+    command += ' ';
+    command += spec.subcommand;
+    json::append_string(out, command);
+  }
+  out += "],\"command_paths\":[";
+  for (std::size_t index = 0; index < total_command_count(); ++index) {
+    if (index > 0) out += ',';
+    json::append_string(out, command_path(flat_command(index)));
+  }
+  out += "],\"global_flags\":[";
+  const std::vector<GlobalFlagView> globals = global_flags();
+  for (std::size_t index = 0; index < globals.size(); ++index) {
+    if (index > 0) out += ',';
+    json::append_string(out, globals[index].name);
+  }
+  out += "],\"local_flags\":{";
+  bool first_command = true;
+  for (std::size_t index = 0; index < total_command_count(); ++index) {
+    const CommandSpec& spec = flat_command(index);
+    if (!first_command) out += ',';
+    first_command = false;
+    json::append_string(out, command_path(spec));
+    out += ":[";
+    for (std::size_t flag_index = 0; flag_index < spec.flag_count; ++flag_index) {
+      if (flag_index > 0) out += ',';
+      json::append_string(out, spec.flags[flag_index].name);
+    }
+    out += ']';
+  }
+  out += "},\"status_fields\":[";
+  const std::string_view status_fields[] = {"schema_version", "ok",         "error",        "instance",
+                                            "project",        "version",    "ipc_kind",     "ready",
+                                            "tool_count",     "capabilities"};
+  for (std::size_t index = 0; index < sizeof(status_fields) / sizeof(status_fields[0]); ++index) {
+    if (index > 0) out += ',';
+    json::append_string(out, status_fields[index]);
+  }
+  out += "],\"envelope_keys\":[";
+  const std::string_view envelope_keys[] = {"schema_version", "ok",     "command", "data",
+                                            "error",          "meta",   "warnings"};
+  for (std::size_t index = 0; index < sizeof(envelope_keys) / sizeof(envelope_keys[0]); ++index) {
+    if (index > 0) out += ',';
+    json::append_string(out, envelope_keys[index]);
+  }
+  out += "],\"actions\":[";
+  std::vector<std::string> actions;
+  for (std::size_t index = 0; index < total_command_count(); ++index) {
+    const CommandSpec& spec = flat_command(index);
+    const std::string action = command_action(spec);
+    bool seen = false;
+    for (const std::string& existing : actions) {
+      if (existing == action) {
+        seen = true;
+        break;
+      }
+    }
+    if (!seen && !action.empty()) actions.push_back(action);
+    for (std::size_t tool_index = 0; tool_index < spec.tool_count; ++tool_index) {
+      const std::string tool(spec.tools[tool_index]);
+      bool tool_seen = false;
+      for (const std::string& existing : actions) {
+        if (existing == tool) {
+          tool_seen = true;
+          break;
+        }
+      }
+      if (!tool_seen) actions.push_back(tool);
+    }
+  }
+  for (std::size_t index = 0; index < actions.size(); ++index) {
+    if (index > 0) out += ',';
+    json::append_string(out, actions[index]);
+  }
+  out += "],\"gcp_exit_codes\":{";
+  const std::vector<std::pair<int, int>>& mappings = gda::cli::model::gcp_exit_mappings();
+  for (std::size_t index = 0; index < mappings.size(); ++index) {
+    if (index > 0) out += ',';
+    json::append_string(out, std::to_string(mappings[index].first));
+    out += ':';
+    json::append_int(out, mappings[index].second);
+  }
+  out += "},\"envelope_version\":";
+  json::append_int(out, 1);
+  out += ",\"ipc_protocol\":";
+  json::append_string(out, gda::cli::services::target::kNativeIpcProtocol);
+  out += ",\"ipc_version\":";
+  json::append_int(out, gda::cli::services::target::kNativeIpcVersion);
+  out += '}';
   return out;
 }
 

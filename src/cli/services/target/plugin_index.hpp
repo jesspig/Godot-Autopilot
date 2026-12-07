@@ -12,6 +12,9 @@ namespace cli {
 namespace services {
 namespace target {
 
+constexpr char kNativeIpcProtocol[] = "gda-ipc-v1";
+constexpr int kNativeIpcVersion = 1;
+
 struct PluginEndpointRecord {
   bool present = false;
   session::Endpoint endpoint;

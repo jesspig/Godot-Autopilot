@@ -13,12 +13,11 @@ import {
 } from "./guard_support";
 
 const REF_PATTERN = /github:jesspig\/Godot-Autopilot#([^\s"')]+)/g;
-const CLI_VERSION_PATTERN = /CLI_VERSION\s*=\s*"([^"]+)"/;
 const VERSION_SHAPE = /^0\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const PLUGIN_HEADER_PATTERN = /#define\s+GDA_VERSION\s+"([^"]+)"/;
 const ALLOWED_NON_VERSION_REFS = new Set(["develop", "<VERSION>"]);
 const MIN_VERSION_PINS = 0;
-const VERSION_SOURCES = 4;
+const VERSION_SOURCES = 2;
 
 function splitLines(text: string): string[] {
   const lines: string[] = [];
@@ -116,35 +115,6 @@ function scan(root: string, buildDir: string | null = null): ScanOutput {
     else checked.push(["VERSION", 1, version, "VERSION"]);
   }
 
-  const cliFile = path.join(root, "cli", "src", "version.ts");
-  const cliText = readText(root, cliFile, errors, true);
-  if (cliText !== null) {
-    const match = CLI_VERSION_PATTERN.exec(cliText);
-    if (match === null) {
-      errors.push("cli/src/version.ts: no CLI_VERSION found");
-    } else {
-      const prefix = cliText.slice(0, match.index);
-      const lineno = (prefix.match(/\n/g)?.length ?? 0) + 1;
-      checked.push([relativeLabel(root, cliFile), lineno, match[1], "CLI_VERSION"]);
-    }
-  }
-
-  const assetFile = path.join(root, "cli", "assets", "skills.json");
-  const assetText = readText(root, assetFile, errors, true);
-  if (assetText !== null) {
-    let asset: unknown;
-    try {
-      asset = JSON.parse(assetText);
-    } catch (error) {
-      errors.push(`cli/assets/skills.json: invalid JSON: ${(error as Error).message}`);
-    }
-    if (asset !== undefined) {
-      const value = (asset as Record<string, unknown>)?.version;
-      if (typeof value !== "string") errors.push("cli/assets/skills.json: no version field");
-      else checked.push(["cli/assets/skills.json", 1, value, "skills.json version"]);
-    }
-  }
-
   const headerFile = versionHeader(root, buildDir);
   const headerText = readText(root, headerFile, errors, false);
   if (!fs.existsSync(headerFile)) {
@@ -222,11 +192,9 @@ function writeSample(root: string, relative: string, content: string): void {
 type SelfCase = {
   name: string;
   version: string;
-  cliVersion: string;
   readme: string;
   expectErrors: string[];
   expectMismatch: boolean;
-  skillsVersion?: string;
   headerVersion?: string;
   omitHeader?: boolean;
 };
@@ -236,7 +204,6 @@ function runSelfTests(): number {
     {
       name: "clean",
       version: "0.3.7-dev",
-      cliVersion: 'export const CLI_VERSION = "0.3.7-dev";\n',
       readme: "pin: github:jesspig/Godot-Autopilot#0.3.7-dev\n",
       expectErrors: [],
       expectMismatch: false,
@@ -244,7 +211,6 @@ function runSelfTests(): number {
     {
       name: "mismatched pin",
       version: "0.3.7-dev",
-      cliVersion: 'export const CLI_VERSION = "0.3.7-dev";\n',
       readme: "pin: github:jesspig/Godot-Autopilot#0.2.7\n",
       expectErrors: [],
       expectMismatch: true,
@@ -252,7 +218,6 @@ function runSelfTests(): number {
     {
       name: "malformed pin",
       version: "0.3.7-dev",
-      cliVersion: 'export const CLI_VERSION = "0.3.7-dev";\n',
       readme: "pin: github:jesspig/Godot-Autopilot#not-a-version\n",
       expectErrors: ["README.md:1: unknown ref kind: not-a-version"],
       expectMismatch: false,
@@ -260,32 +225,13 @@ function runSelfTests(): number {
     {
       name: "malformed version",
       version: "1.2.3",
-      cliVersion: 'export const CLI_VERSION = "1.2.3";\n',
       readme: "pin: github:jesspig/Godot-Autopilot#1.2.3\n",
       expectErrors: ["VERSION: malformed version value: 1.2.3"],
       expectMismatch: false,
     },
     {
-      name: "mismatched CLI_VERSION",
-      version: "0.3.7-dev",
-      cliVersion: 'export const CLI_VERSION = "0.3.6-dev";\n',
-      readme: "pin: github:jesspig/Godot-Autopilot#0.3.7-dev\n",
-      expectErrors: [],
-      expectMismatch: true,
-    },
-    {
-      name: "mismatched skills asset version",
-      version: "0.3.7-dev",
-      cliVersion: 'export const CLI_VERSION = "0.3.7-dev";\n',
-      readme: "pin: github:jesspig/Godot-Autopilot#0.3.7-dev\n",
-      skillsVersion: "0.3.6-dev",
-      expectErrors: [],
-      expectMismatch: true,
-    },
-    {
       name: "mismatched plugin header version",
       version: "0.3.7-dev",
-      cliVersion: 'export const CLI_VERSION = "0.3.7-dev";\n',
       readme: "pin: github:jesspig/Godot-Autopilot#0.3.7-dev\n",
       headerVersion: "0.3.6-dev",
       expectErrors: [],
@@ -294,7 +240,6 @@ function runSelfTests(): number {
     {
       name: "missing plugin header",
       version: "0.3.7-dev",
-      cliVersion: 'export const CLI_VERSION = "0.3.7-dev";\n',
       readme: "pin: github:jesspig/Godot-Autopilot#0.3.7-dev\n",
       omitHeader: true,
       expectErrors: ["build/debug/generated/version.hpp: missing generated version header"],
@@ -306,9 +251,7 @@ function runSelfTests(): number {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "gda-version-guard-"));
     try {
       writeSample(root, "VERSION", `${testCase.version}\n`);
-      writeSample(root, path.join("cli", "src", "version.ts"), testCase.cliVersion);
       writeSample(root, "README.md", testCase.readme);
-      writeSample(root, path.join("cli", "assets", "skills.json"), JSON.stringify({ version: testCase.skillsVersion ?? testCase.version }));
       if (!testCase.omitHeader) {
         writeSample(root, path.join("build", "debug", "generated", "version.hpp"), `#define GDA_VERSION "${testCase.headerVersion ?? testCase.version}"\n`);
       }

@@ -17,7 +17,7 @@ namespace {
 
 using gda::cli::model::JsonValue;
 
-constexpr char kDefaultProtocol[] = "gda-ipc-v1";
+const std::string kDefaultProtocol(kNativeIpcProtocol);
 constexpr char kDefaultFraming[] = "length-prefixed-json";
 constexpr char kDefaultAuth[] = "token";
 

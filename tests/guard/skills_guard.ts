@@ -1,10 +1,49 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { FLAG_MIGRATIONS } from "../../cli/src/args";
-import { COMMAND_ALIASES, COMMAND_GROUPS, COMMAND_SPECS, buildManifest, globalFlags } from "../../cli/src/command-spec";
-import { buildStatus } from "../../cli/src/commands/status";
-import { successEnvelope } from "../../cli/src/output";
+interface CliContractData {
+  groups?: unknown[];
+  reachable_groups?: unknown[];
+  commands?: unknown[];
+  command_paths?: unknown[];
+  global_flags?: unknown[];
+  local_flags?: Record<string, unknown>;
+  status_fields?: unknown[];
+  envelope_keys?: unknown[];
+  actions?: unknown[];
+  aliases?: Array<{ from?: unknown; to?: unknown }>;
+  flag_migrations?: Array<{ from?: unknown; to?: unknown; reason?: unknown }>;
+}
+
+function cliExecutable(root: string): string {
+  const exeArg = process.argv.indexOf("--exe");
+  const fromArg = exeArg === -1 ? undefined : process.argv[exeArg + 1];
+  const fromEnv = process.env.GDA_CLI_EXE;
+  const candidate = fromArg ?? (fromEnv !== undefined && fromEnv !== "" ? fromEnv : undefined);
+  const resolved = candidate === undefined ? path.join(root, "build", "debug", "gda-cpp.exe") : path.resolve(candidate);
+  if (!fs.existsSync(resolved)) {
+    throw new Error("CLI executable not found: " + resolved + " (build it, or pass --exe / set GDA_CLI_EXE)");
+  }
+  return resolved;
+}
+
+function loadCliContract(root: string): CliContractData {
+  const executable = cliExecutable(root);
+  const result = Bun.spawnSync([executable, "commands", "--json"], {
+    env: { ...process.env, GDA_CLI_CONTRACT: "1" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (result.exitCode !== 0) {
+    throw new Error("gda commands --json failed: " + result.stderr.toString().trim());
+  }
+  const parsed = JSON.parse(result.stdout.toString()) as { data?: { contract?: CliContractData } };
+  const contract = parsed.data?.contract;
+  if (contract === undefined) throw new Error("the CLI did not emit a contract block");
+  contract.aliases = (parsed.data as { aliases?: Array<{ from?: unknown; to?: unknown }> }).aliases ?? [];
+  contract.flag_migrations = (parsed.data as { flag_migrations?: Array<{ from?: unknown; to?: unknown; reason?: unknown }> }).flag_migrations ?? [];
+  return contract;
+}
 
 type Tree = Record<string, string>;
 
@@ -138,42 +177,41 @@ export function collectTree(root: string): Tree {
   return files;
 }
 
-export function readContract(_root: string): Contract {
-  const manifest = buildManifest();
-  const groups = new Set<string>(COMMAND_GROUPS.map((group) => group.name));
-  const reachableGroups = new Set<string>(COMMAND_SPECS.map((spec) => spec.group));
-  const commands = new Set<string>(COMMAND_SPECS.map((spec) => `${spec.group} ${spec.subcommand}`));
-  const commandPaths = new Set<string>(COMMAND_SPECS.map((spec) => spec.path));
-  const localFlags = new Map<string, Set<string>>(
-    COMMAND_SPECS.map((spec) => [spec.path, new Set(spec.flags.map((flag) => flag.name))]),
-  );
-  const globalFlagsSet = new Set<string>(globalFlags().map((flag) => flag.name));
+export function readContract(root: string): Contract {
+  const raw = loadCliContract(root);
+  const strings = (value: unknown[] | undefined): string[] => (value ?? []).map((item) => String(item));
+  const groups = new Set<string>(strings(raw.groups));
+  const reachableGroups = new Set<string>(strings(raw.reachable_groups));
+  const commands = new Set<string>(strings(raw.commands));
+  const commandPaths = new Set<string>(strings(raw.command_paths));
+  const localFlags = new Map<string, Set<string>>();
+  for (const [key, value] of Object.entries(raw.local_flags ?? {})) {
+    localFlags.set(key, new Set<string>(Array.isArray(value) ? value.map((item) => String(item)) : []));
+  }
+  const globalFlagsSet = new Set<string>(strings(raw.global_flags));
   const flags = new Set<string>(globalFlagsSet);
   for (const value of localFlags.values()) {
     for (const flag of value) flags.add(flag);
   }
-  for (const entry of manifest.commands) {
-    for (const flag of entry.flags) flags.add(flag.name);
-  }
 
-  const aliases = new Map<string, string>(COMMAND_ALIASES);
+  const aliases = new Map<string, string>();
+  for (const alias of raw.aliases ?? []) {
+    if (alias.from !== undefined && alias.to !== undefined) aliases.set(String(alias.from), String(alias.to));
+  }
   const migratedFlags = new Map<string, { to: string; reason: string }>();
-  for (const migration of FLAG_MIGRATIONS) {
-    if (!migration.from.startsWith("--")) continue;
-    migratedFlags.set(migration.from, { to: migration.to, reason: migration.reason });
+  for (const migration of raw.flag_migrations ?? []) {
+    const from = String(migration.from ?? "");
+    if (!from.startsWith("--")) continue;
+    migratedFlags.set(from, { to: String(migration.to ?? ""), reason: String(migration.reason ?? "") });
   }
 
-  const statusFields = new Set<string>(["error", ...Object.keys(buildStatus({} as never, {}))]);
-  const envelopeKeys = new Set<string>(Object.keys(successEnvelope("gda-contract-probe", null)));
+  const statusFields = new Set<string>(["error", ...strings(raw.status_fields)]);
+  const envelopeKeys = new Set<string>(strings(raw.envelope_keys));
   const actions = new Set<string>(TOOL_ACTIONS);
-  for (const spec of COMMAND_SPECS) {
-    actions.add(spec.action);
-    for (const tool of spec.tools) actions.add(tool);
-  }
-  for (const entry of manifest.commands) actions.add(entry.action);
+  for (const action of strings(raw.actions)) actions.add(action);
 
   if (commands.size === 0 || flags.size === 0 || statusFields.size <= 1 || groups.size === 0 || migratedFlags.size === 0 || envelopeKeys.size === 0) {
-    throw new Error("could not derive the CLI contract from cli/src/command-spec.ts");
+    throw new Error("could not derive the CLI contract from 'gda commands --json' (GDA_CLI_CONTRACT=1)");
   }
   for (const group of groups) {
     if (!reachableGroups.has(group)) {
