@@ -70,6 +70,7 @@ set(GDA_CLI_FOUNDATION_SOURCES
     src/cli/services/session/session.cpp
     src/cli/services/session/socket_channel.cpp
     src/cli/services/target/plugin_index.cpp
+    src/cli/services/update/apply.cpp
     src/cli/services/target/probe.cpp
     src/cli/services/target/security.cpp
     src/cli/services/target/target.cpp)

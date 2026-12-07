@@ -210,6 +210,15 @@ bool fs_remove_tree(std::string_view path, std::string& error) {
   return true;
 }
 
+bool fs_make_executable(std::string_view path, std::string& error) {
+  error.clear();
+  if (chmod(std::string(path).c_str(), 0755) != 0) {
+    error = std::strerror(errno);
+    return false;
+  }
+  return true;
+}
+
 bool fs_rename(std::string_view from, std::string_view to, std::string& error) {
   error.clear();
   const std::string source(from);

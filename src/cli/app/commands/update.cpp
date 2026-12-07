@@ -1,17 +1,17 @@
-#include "app/commands/update.hpp"
-
-#include <string>
-#include <vector>
-
 #include <version.hpp>
 
 #include "app/commands/install.hpp"
 #include "app/output.hpp"
 #include "model/json_value.hpp"
 #include "platform/platform.hpp"
+#include "platform/process.hpp"
+#include "services/archive/download.hpp"
+#include "services/archive/zip.hpp"
+#include "services/crypto/sha256.hpp"
 #include "services/skills/asset.hpp"
 #include "services/skills/install.hpp"
 #include "services/store/cache.hpp"
+#include "services/update/apply.hpp"
 
 namespace gda {
 namespace cli {
@@ -83,6 +83,93 @@ JsonValue result_item(const std::string& artifact, bool ok, const std::string& e
   return item;
 }
 
+bool update_cli(const CommandContext& context, std::string& error) {
+  error.clear();
+  std::string executable;
+  if (!gda::cli::platform::process_executable_path(executable)) {
+    error = "cannot determine the current executable path";
+    return false;
+  }
+  std::string name = gda::cli::platform::path_filename(executable);
+  for (char& ch : name) {
+    if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+  }
+  if (name.rfind("gda", 0) != 0) {
+    error = "gda update requires the compiled gda binary; the current process is not a gda executable.";
+    return false;
+  }
+  const std::vector<store::CacheManifest> manifests = store::list_cache_manifests(context.plugin_root);
+  const store::CacheManifest* latest = nullptr;
+  for (const store::CacheManifest& manifest : manifests) {
+    if (manifest.artifact != "cli") continue;
+    latest = &manifest;
+  }
+  if (latest == nullptr) {
+    error = "no cached CLI binary is available for update.";
+    return false;
+  }
+  const std::string asset = gda::cli::platform::path_join(
+      gda::cli::platform::path_join(gda::cli::platform::path_join(store::cache_root(context.plugin_root), "cli"),
+                                   latest->version),
+      latest->asset);
+  std::string verify_error;
+  if (!gda::cli::services::archive::verify_file_sha256(asset, latest->sha256, verify_error)) {
+    error = "cached CLI archive failed integrity check: " + verify_error;
+    return false;
+  }
+  if (latest->asset.size() < 4 || latest->asset.compare(latest->asset.size() - 4, 4, ".zip") != 0) {
+    error = "no cached CLI binary is available for update.";
+    return false;
+  }
+  const std::string scratch = gda::cli::platform::path_join(
+      gda::cli::platform::path_join(store::cache_root(context.plugin_root), "cli-update-" +
+                                                                             std::to_string(gda::cli::platform::process_current_pid())),
+      "unpacked");
+  std::string archive_error;
+  std::string bytes;
+  if (!gda::cli::platform::fs_read_file(asset, bytes, archive_error) ||
+      !gda::cli::services::archive::extract_zip(bytes, scratch, archive_error)) {
+    error = "cannot unpack the cached CLI archive: " + archive_error;
+    return false;
+  }
+  const std::string wanted = gda::cli::platform::path_separator() == '\\' ? "gda.exe" : "gda";
+  std::string found;
+  std::vector<std::string> pending = {scratch};
+  while (!pending.empty() && found.empty()) {
+    const std::string directory = pending.back();
+    pending.pop_back();
+    std::vector<std::string> entries;
+    std::string list_error;
+    if (!gda::cli::platform::fs_list_directory(directory, entries, list_error)) continue;
+    for (const std::string& entry : entries) {
+      const std::string full = gda::cli::platform::path_join(directory, entry);
+      if (gda::cli::platform::fs_is_directory(full)) {
+        pending.push_back(full);
+        continue;
+      }
+      if (entry == wanted) {
+        found = full;
+        break;
+      }
+    }
+  }
+  if (found.empty()) {
+    error = "no cached CLI binary is available for update.";
+    return false;
+  }
+  gda::cli::platform::ProcessLaunch launch;
+  launch.executable = found;
+  launch.arguments = {"--apply-update", "--source", found, "--target", executable, "--parent-pid",
+                      std::to_string(gda::cli::platform::process_current_pid()), "--expected-version",
+                      latest->version};
+  const gda::cli::platform::ProcessStart started = gda::cli::platform::process_launch(launch);
+  if (!started.started) {
+    error = "cannot launch the cached CLI binary: " + started.error;
+    return false;
+  }
+  return true;
+}
+
 JsonValue string_array(const std::vector<std::string>& values) {
   JsonValue array = JsonValue::array();
   for (const std::string& value : values) array.push(JsonValue::string(value));
@@ -127,8 +214,10 @@ int update_run(const CommandContext& context) {
       if (!item_ok) break;
       continue;
     }
-    ok = false;
-    results.push(result_item("cli", false, "no cached CLI binary is available for update"));
+    std::string cli_error;
+    const bool cli_ok = update_cli(context, cli_error);
+    ok = ok && cli_ok;
+    results.push(result_item("cli", cli_ok, cli_ok ? std::string() : cli_error));
     break;
   }
 

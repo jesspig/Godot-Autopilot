@@ -38,6 +38,7 @@ struct Termination {
 
 ProcessStart process_launch(const ProcessLaunch& launch);
 std::int64_t process_current_pid();
+std::int64_t process_parent_pid();
 bool process_is_alive(std::int64_t pid);
 bool process_start_time_millis(std::int64_t pid, std::int64_t& epoch_millis);
 void process_reap(std::int64_t pid);

@@ -291,6 +291,12 @@ bool fs_remove_tree(std::string_view path, std::string& error) {
   return true;
 }
 
+bool fs_make_executable(std::string_view path, std::string& error) {
+  (void)path;
+  (void)error;
+  return true;
+}
+
 bool fs_rename(std::string_view from, std::string_view to, std::string& error) {
   error.clear();
   if (!MoveFileExW(utf8_to_wide(from).c_str(), utf8_to_wide(to).c_str(), MOVEFILE_REPLACE_EXISTING)) {

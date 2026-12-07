@@ -14,11 +14,13 @@
 #include "model/json_value.hpp"
 #include "model/version_output.hpp"
 #include "platform/platform.hpp"
+#include "platform/process.hpp"
 #include "platform/stdio.hpp"
 #include "spec/command_spec.hpp"
 #include "spec/command_tokens.hpp"
 #include "spec/help.hpp"
 #include "services/store/registry.hpp"
+#include "services/update/apply.hpp"
 #include "services/target/plugin_index.hpp"
 #include "spec/parse_options.hpp"
 
@@ -273,6 +275,27 @@ int main(int argc, char** argv) {
   gda::cli::platform::install_interrupt_handler();
   std::vector<std::string> args = gda::cli::platform::command_line_arguments(argc, argv);
   if (!args.empty()) args.erase(args.begin());
+
+  if (!args.empty() && args[0] == "--apply-update") {
+    gda::cli::services::update::ApplyFlags flags;
+    std::string parse_error;
+    std::vector<std::string> apply_args(args.begin() + 1, args.end());
+    if (!gda::cli::services::update::parse_apply_flags(apply_args, flags, parse_error)) {
+      gda::cli::platform::write_stderr("[gda] " + parse_error + "\n");
+      return 2;
+    }
+    const std::string plugin_root = gda::cli::services::target::plugin_index_root();
+    std::string executable;
+    gda::cli::platform::process_executable_path(executable);
+    return gda::cli::services::update::apply_update(flags, plugin_root, executable, 0);
+  }
+
+  {
+    std::string executable;
+    if (gda::cli::platform::process_executable_path(executable)) {
+      gda::cli::services::update::cleanup_stale_new_files(executable);
+    }
+  }
 
   std::string format_error_text;
   if (!precheck_format(args, format_error_text)) {

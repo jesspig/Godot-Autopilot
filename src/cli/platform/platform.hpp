@@ -27,6 +27,7 @@ bool fs_make_directories(std::string_view path, std::string& error);
 bool fs_remove_file(std::string_view path, std::string& error);
 bool fs_remove_tree(std::string_view path, std::string& error);
 bool fs_rename(std::string_view from, std::string_view to, std::string& error);
+bool fs_make_executable(std::string_view path, std::string& error);
 bool fs_list_directory(std::string_view path, std::vector<std::string>& out, std::string& error);
 bool fs_current_directory(std::string& out, std::string& error);
 

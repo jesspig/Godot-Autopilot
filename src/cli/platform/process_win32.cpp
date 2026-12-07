@@ -279,6 +279,19 @@ ProcessStart process_launch(const ProcessLaunch& launch) {
 
 std::int64_t process_current_pid() { return static_cast<std::int64_t>(GetCurrentProcessId()); }
 
+std::int64_t process_parent_pid() {
+  const DWORD self = GetCurrentProcessId();
+  const HandleGuard snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+  if (!snapshot.valid()) return 0;
+  PROCESSENTRY32W entry{};
+  entry.dwSize = sizeof(PROCESSENTRY32W);
+  if (Process32FirstW(snapshot.handle, &entry) == FALSE) return 0;
+  do {
+    if (entry.th32ProcessID == self) return static_cast<std::int64_t>(entry.th32ParentProcessID);
+  } while (Process32NextW(snapshot.handle, &entry) != FALSE);
+  return 0;
+}
+
 bool process_is_alive(std::int64_t pid) {
   if (pid <= 0) return false;
   const HandleGuard handle(

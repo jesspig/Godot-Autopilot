@@ -141,6 +141,8 @@ bool process_is_zombie(pid_t pid) {
 
 std::int64_t process_current_pid() { return static_cast<std::int64_t>(getpid()); }
 
+std::int64_t process_parent_pid() { return static_cast<std::int64_t>(getppid()); }
+
 ProcessStart process_launch(const ProcessLaunch& launch) {
   ProcessStart result;
   if (launch.executable.empty()) {
