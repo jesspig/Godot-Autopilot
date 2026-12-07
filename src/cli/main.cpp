@@ -222,7 +222,16 @@ int run_legacy(const std::vector<std::string>& args) {
   if (!gda::cli::spec::is_legacy_command(name)) {
     return report_usage_with_help("unknown command: " + name);
   }
-  (void)pretty;
+  if (gda::cli::app::legacy_supported(name)) {
+    gda::cli::app::CommandContext context;
+    context.options = &options;
+    context.cwd = current_directory();
+    context.plugin_root = gda::cli::services::target::plugin_index_root();
+    context.cli_home = cli_home_path(context.plugin_root);
+    context.pretty = pretty;
+    std::vector<std::string> positional(options.positionals().begin() + 1, options.positionals().end());
+    return gda::cli::app::dispatch_legacy(name, positional, context);
+  }
   return not_implemented(name);
 }
 

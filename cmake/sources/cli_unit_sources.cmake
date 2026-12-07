@@ -18,7 +18,13 @@ set(GDA_CLI_UNIT_BUSINESS_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/editor.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/project.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/tool.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/cache.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/dispatch.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/docs.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/doctor.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/logs.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/skills.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/trace.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/gcp/request.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/session/session.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/session/socket_channel.cpp

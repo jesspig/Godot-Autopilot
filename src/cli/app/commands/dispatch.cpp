@@ -3,9 +3,15 @@
 #include <string>
 #include <vector>
 
+#include "app/commands/cache.hpp"
+#include "app/commands/docs.hpp"
+#include "app/commands/doctor.hpp"
 #include "app/commands/editor.hpp"
+#include "app/commands/logs.hpp"
 #include "app/commands/project.hpp"
+#include "app/commands/skills.hpp"
 #include "app/commands/tool.hpp"
+#include "app/commands/trace.hpp"
 #include "app/output.hpp"
 
 namespace gda {
@@ -20,7 +26,48 @@ int usage_failure(const CommandContext& context, const std::string& command, con
 }  // namespace
 
 bool dispatch_supported(std::string_view group) {
-  return group == "editor" || group == "project" || group == "tool";
+  return group == "editor" || group == "project" || group == "tool" || group == "logs" ||
+         group == "trace" || group == "doctor";
+}
+
+bool legacy_supported(std::string_view name) {
+  return name == "docs" || name == "skills" || name == "cache";
+}
+
+int dispatch_legacy(std::string_view name, const std::vector<std::string>& positional,
+                    const CommandContext& context) {
+  if (name == "docs") {
+    const std::string sub = positional.empty() ? std::string("status") : positional[0];
+    if (sub == "status") return docs_status(context);
+    if (sub == "clear") return docs_clear(context);
+    return usage_failure(context, "docs." + sub,
+                         "docs " + sub + " is not available in this build yet; the read-only surface covers "
+                                        "status and clear.");
+  }
+  if (name == "skills") {
+    if (positional.empty()) {
+      return usage_failure(context, "skills", "skills requires a subcommand: list, show <name>, or sync");
+    }
+    const std::string sub = positional[0];
+    if (sub == "list") return skills_list(context);
+    if (sub == "show") {
+      std::vector<std::string> rest(positional.begin() + 1, positional.end());
+      return skills_show(context, rest);
+    }
+    return usage_failure(context, "skills." + sub, "unknown skills subcommand: " + sub +
+                                                                  " (expected list, show, or sync)");
+  }
+  if (name == "cache") {
+    if (positional.size() > 1) {
+      return usage_failure(context, "cache", "cache takes at most one subcommand: list|info|clear");
+    }
+    const std::string sub = positional.empty() ? std::string("list") : positional[0];
+    if (sub == "list") return cache_list(context);
+    if (sub == "info") return cache_info(context);
+    if (sub == "clear" || sub == "clean") return cache_clear(context);
+    return usage_failure(context, "cache." + sub, "unknown cache subcommand: " + sub);
+  }
+  return usage_failure(context, std::string(name), "unsupported command: " + std::string(name));
 }
 
 int dispatch_group(std::string_view group, const std::string& sub, const std::vector<std::string>& positional,
@@ -49,6 +96,31 @@ int dispatch_group(std::string_view group, const std::string& sub, const std::ve
     }
     return usage_failure(context, "project." + sub,
                          "unknown project subcommand: " + sub + " (expected list/info/open)");
+  }
+  if (group == "logs") {
+    if (sub == "list") return logs_list(context);
+    if (sub == "show") return logs_show(context);
+    if (sub == "cli") return logs_cli(context);
+    if (sub == "editor") return logs_editor(context, positional);
+    if (sub == "game") return logs_game(context);
+    if (sub == "plugin") return logs_plugin(context);
+    return usage_failure(context, "logs." + sub,
+                         "unknown logs subcommand: " + sub + " (expected show/list/editor/cli/game/plugin)");
+  }
+  if (group == "trace") {
+    if (sub == "list") return trace_list(context);
+    if (sub == "show") return trace_show(context, positional);
+    if (sub == "slow") return trace_slow(context);
+    if (sub == "failures") return trace_failures(context);
+    if (sub == "summary") return trace_summary(context);
+    if (sub == "export") return trace_export(context, positional);
+    return usage_failure(context, "trace." + sub,
+                         "unknown trace subcommand: " + sub + " (expected list/show/slow/failures/summary/export)");
+  }
+  if (group == "doctor") {
+    if (sub == "run") return doctor_run(context);
+    if (sub == "diagnose") return doctor_diagnose(context);
+    return usage_failure(context, "doctor." + sub, "unknown doctor subcommand: " + sub + " (expected run/diagnose)");
   }
   if (group == "tool") {
     if (sub == "list") return tool_list(context);

@@ -31,12 +31,16 @@ void error_line(std::string_view message) {
   gda::cli::platform::write_stderr(line);
 }
 
-void write_payload(const CommandContext& context, model::JsonValue payload, std::string_view command, bool ok) {
-  const model::JsonValue envelope =
-      model::normalize_envelope(payload, command, envelope_meta(context), ok);
+void write_payload_meta(const CommandContext& context, model::JsonValue payload, std::string_view command, bool ok,
+                        const model::EnvelopeMeta& meta) {
+  const model::JsonValue envelope = model::normalize_envelope(payload, command, meta, ok);
   std::string text = model::render_json(envelope, context.pretty);
   text.push_back('\n');
   gda::cli::platform::write_stdout(text);
+}
+
+void write_payload(const CommandContext& context, model::JsonValue payload, std::string_view command, bool ok) {
+  write_payload_meta(context, std::move(payload), command, ok, envelope_meta(context));
 }
 
 int report_failure(const CommandContext& context, std::string_view command, const std::string& message,

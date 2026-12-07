@@ -37,7 +37,13 @@ set(GDA_CLI_FOUNDATION_SOURCES
     src/cli/app/commands/editor.cpp
     src/cli/app/commands/project.cpp
     src/cli/app/commands/tool.cpp
+    src/cli/app/commands/cache.cpp
     src/cli/app/commands/dispatch.cpp
+    src/cli/app/commands/docs.cpp
+    src/cli/app/commands/doctor.cpp
+    src/cli/app/commands/logs.cpp
+    src/cli/app/commands/skills.cpp
+    src/cli/app/commands/trace.cpp
     src/cli/services/gcp/request.cpp
     src/cli/services/session/session.cpp
     src/cli/services/session/socket_channel.cpp

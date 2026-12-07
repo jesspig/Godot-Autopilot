@@ -19,6 +19,9 @@ JsonValue meta_value(const EnvelopeMeta& meta) {
   result.set("instance_id", JsonValue::string(meta.instance_id));
   result.set("project", JsonValue::string(meta.project));
   result.set("duration_ms", JsonValue::number(meta.duration_ms));
+  for (const std::pair<std::string, JsonValue>& member : meta.extra) {
+    result.set(member.first, member.second);
+  }
   return result;
 }
 

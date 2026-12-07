@@ -2,6 +2,8 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "model/exit_codes.hpp"
 #include "model/json_value.hpp"
@@ -15,6 +17,7 @@ struct EnvelopeMeta {
   std::string instance_id;
   std::string project;
   double duration_ms = 0.0;
+  std::vector<std::pair<std::string, JsonValue>> extra;
 };
 
 JsonValue success_envelope(std::string_view command, JsonValue data, const EnvelopeMeta& meta,
