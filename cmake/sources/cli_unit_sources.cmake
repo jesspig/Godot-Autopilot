@@ -13,6 +13,10 @@ set(GDA_CLI_UNIT_BUSINESS_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/spec/parse_options.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/session/session.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/session/socket_channel.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/services/target/plugin_index.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/services/target/probe.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/services/target/security.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/services/target/target.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/stdio_windows.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/stdio_posix.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/platform_win32.cpp

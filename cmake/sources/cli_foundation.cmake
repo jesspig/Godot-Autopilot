@@ -31,7 +31,11 @@ set(GDA_CLI_FOUNDATION_SOURCES
     src/cli/spec/help.cpp
     src/cli/spec/parse_options.cpp
     src/cli/services/session/session.cpp
-    src/cli/services/session/socket_channel.cpp)
+    src/cli/services/session/socket_channel.cpp
+    src/cli/services/target/plugin_index.cpp
+    src/cli/services/target/probe.cpp
+    src/cli/services/target/security.cpp
+    src/cli/services/target/target.cpp)
 
 set(GDA_CLI_MAIN_SOURCES
     src/cli/main.cpp)
