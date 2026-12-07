@@ -12,11 +12,15 @@
 #include "app/output.hpp"
 #include "model/json_value.hpp"
 #include "platform/process.hpp"
+#include "services/store/registry.hpp"
 #include "services/target/probe.hpp"
 
 namespace gda {
 namespace cli {
 namespace app {
+
+namespace store = gda::cli::services::store;
+
 namespace {
 
 using gda::cli::model::JsonValue;
@@ -80,6 +84,8 @@ struct ListEntry {
   bool live = false;
   std::string started_at;
   bool has_started_at = false;
+  bool headless = false;
+  bool has_headless = false;
 };
 
 JsonValue list_entry_json(const ListEntry& entry) {
@@ -89,7 +95,7 @@ JsonValue list_entry_json(const ListEntry& entry) {
   value.set("project", JsonValue::string(entry.project));
   value.set("port", entry.has_port ? JsonValue::number(entry.port) : JsonValue::null_value());
   value.set("pid", entry.has_pid ? JsonValue::number(static_cast<double>(entry.pid)) : JsonValue::null_value());
-  value.set("headless", JsonValue::null_value());
+  value.set("headless", entry.has_headless ? JsonValue::boolean(entry.headless) : JsonValue::null_value());
   value.set("startedAt", entry.has_started_at ? JsonValue::string(entry.started_at) : JsonValue::null_value());
   value.set("live", JsonValue::boolean(entry.live));
   JsonValue detail = JsonValue::object();
@@ -220,11 +226,39 @@ int editor_list(const CommandContext& context) {
   std::vector<ListEntry> entries;
   std::vector<target::PluginInstanceRecord> records;
   target::read_plugin_instance_index(context.plugin_root, records);
+  store::RegistryData registry;
+  std::string registry_error;
+  if (store::registry_load(context.cli_home, registry, registry_error) == store::RegistryStatus::kOk) {
+    for (const store::RegistryEntry& entry : registry.instances) {
+      ListEntry listed;
+      listed.id = entry.id;
+      listed.source = "cli";
+      listed.project = entry.project;
+      listed.port = entry.port;
+      listed.has_port = entry.port > 0;
+      listed.pid = entry.pid;
+      listed.has_pid = entry.pid > 0;
+      listed.pid_alive = listed.has_pid && gda::cli::platform::process_is_alive(entry.pid);
+      listed.has_headless = true;
+      listed.headless = entry.headless;
+      listed.started_at = entry.started_at;
+      listed.has_started_at = !entry.started_at.empty();
+      listed.live = listed.pid_alive;
+      entries.push_back(listed);
+    }
+  }
   std::sort(records.begin(), records.end(), [](const target::PluginInstanceRecord& left,
                                                const target::PluginInstanceRecord& right) {
     return left.started_at > right.started_at;
   });
   for (const target::PluginInstanceRecord& record : records) {
+    bool duplicate = false;
+    for (const ListEntry& known : entries) {
+      if (known.source != "cli") continue;
+      if (record.pid > 0 && known.has_pid && known.pid == record.pid) duplicate = true;
+      if (record.port > 0 && known.has_port && known.port == record.port) duplicate = true;
+    }
+    if (duplicate) continue;
     ListEntry entry;
     entry.id = record.instance_id;
     entry.source = "plugin";

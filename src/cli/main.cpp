@@ -18,6 +18,7 @@
 #include "spec/command_spec.hpp"
 #include "spec/command_tokens.hpp"
 #include "spec/help.hpp"
+#include "services/store/registry.hpp"
 #include "services/target/plugin_index.hpp"
 #include "spec/parse_options.hpp"
 
@@ -161,6 +162,34 @@ std::string current_directory() {
   return cwd;
 }
 
+gda::cli::services::target::TargetContext build_target_context(const std::string& cli_home) {
+  gda::cli::services::target::TargetContext context;
+  context.find_by_id = [cli_home](std::string_view id, gda::cli::services::target::InstanceEntry& out) {
+    gda::cli::services::store::RegistryEntry entry;
+    if (!gda::cli::services::store::registry_find_by_id(cli_home, id, entry)) return false;
+    out.id = entry.id;
+    out.project = entry.project;
+    out.port = entry.instance_port > 0 ? entry.instance_port : entry.port;
+    out.pid = entry.pid;
+    std::int64_t started = 0;
+    if (gda::cli::platform::clock_parse_iso_millis(entry.started_at, started)) out.started_at = started;
+    return true;
+  };
+  context.find_live_by_project = [cli_home](std::string_view project,
+                                            gda::cli::services::target::InstanceEntry& out) {
+    gda::cli::services::store::RegistryEntry entry;
+    if (!gda::cli::services::store::registry_find_live_by_project(cli_home, project, entry)) return false;
+    out.id = entry.id;
+    out.project = entry.project;
+    out.port = entry.instance_port > 0 ? entry.instance_port : entry.port;
+    out.pid = entry.pid;
+    std::int64_t started = 0;
+    if (gda::cli::platform::clock_parse_iso_millis(entry.started_at, started)) out.started_at = started;
+    return true;
+  };
+  return context;
+}
+
 std::string cli_home_path(const std::string& plugin_root) {
   std::string home;
   if (gda::cli::platform::env_get_non_empty("GODOT_AUTOPILOT_CLI_HOME", home)) {
@@ -195,6 +224,7 @@ int run_group(const std::vector<std::string>& tokens, const std::vector<std::str
     context.cwd = current_directory();
     context.plugin_root = gda::cli::services::target::plugin_index_root();
     context.cli_home = cli_home_path(context.plugin_root);
+    context.targets = build_target_context(context.cli_home);
     context.pretty = options.boolean("--pretty");
     return gda::cli::app::dispatch_group(group, sub, options.positionals(), context);
   }
@@ -228,6 +258,7 @@ int run_legacy(const std::vector<std::string>& args) {
     context.cwd = current_directory();
     context.plugin_root = gda::cli::services::target::plugin_index_root();
     context.cli_home = cli_home_path(context.plugin_root);
+    context.targets = build_target_context(context.cli_home);
     context.pretty = pretty;
     std::vector<std::string> positional(options.positionals().begin() + 1, options.positionals().end());
     return gda::cli::app::dispatch_legacy(name, positional, context);

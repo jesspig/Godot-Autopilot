@@ -48,7 +48,11 @@ set(GDA_CLI_FOUNDATION_SOURCES
     src/cli/app/commands/shell.cpp
     src/cli/app/commands/skills.cpp
     src/cli/app/commands/trace.cpp
+    src/cli/services/crypto/sha256.cpp
     src/cli/services/gcp/request.cpp
+    src/cli/services/store/cache.cpp
+    src/cli/services/store/registry.cpp
+    src/cli/services/store/tasks.cpp
     src/cli/services/session/session.cpp
     src/cli/services/session/socket_channel.cpp
     src/cli/services/target/plugin_index.cpp
