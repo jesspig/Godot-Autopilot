@@ -49,7 +49,20 @@ int dispatch_legacy(std::string_view name, const std::vector<std::string>& posit
   if (name == "docs") {
     const std::string sub = positional.empty() ? std::string("status") : positional[0];
     if (sub == "status") return docs_status(context);
+    if (sub == "sync") return docs_sync(context);
     if (sub == "clear") return docs_clear(context);
+    if (sub == "search") {
+      std::vector<std::string> rest(positional.begin() + 1, positional.end());
+      return docs_search(context, rest);
+    }
+    if (sub == "class") {
+      std::vector<std::string> rest(positional.begin() + 1, positional.end());
+      return docs_class(context, rest);
+    }
+    if (sub == "member") {
+      std::vector<std::string> rest(positional.begin() + 1, positional.end());
+      return docs_member(context, rest);
+    }
     return usage_failure(context, "docs." + sub,
                          "docs " + sub + " is not available in this build yet; the read-only surface covers "
                                         "status and clear.");

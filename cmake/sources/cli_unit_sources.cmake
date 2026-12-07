@@ -33,6 +33,10 @@ set(GDA_CLI_UNIT_BUSINESS_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/skills.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/trace.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/crypto/sha256.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/services/docs/api.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/services/docs/engine.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/services/docs/search.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/services/docs/store.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/gcp/request.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/archive/crc32.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/archive/download.cpp

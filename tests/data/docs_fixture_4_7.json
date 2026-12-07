@@ -1,0 +1,27 @@
+{
+  "header": {"version_major": 4, "version_minor": 7, "version_patch": 0, "version_status": "stable", "version_full_name": "4.7.stable.official"},
+  "classes": [
+    {
+      "name": "Node",
+      "inherits": "Object",
+      "brief_description": "Base class [b]node[/b].",
+      "description": "Nodes are [code]building blocks[/code].",
+      "methods": [
+        {"name": "add_child", "arguments": [{"name": "node", "type": "Node"}], "return_value": {"type": "void"}, "description": "Adds a [param node]."},
+        {"name": "get_name", "return_value": {"type": "String"}, "description": "Returns [code]name[/code]."}
+      ],
+      "properties": [{"name": "name", "type": "String", "description": "Node name."}],
+      "signals": [{"name": "ready", "arguments": [], "description": "Emitted when ready."}],
+      "enums": [{"name": "ProcessMode", "values": [{"name": "PROCESS_MODE_INHERIT", "value": 0}, {"name": "PROCESS_MODE_PAUSABLE", "value": 1}]}],
+      "constants": [{"name": "NOTIFICATION_READY", "value": 13}]
+    }
+  ],
+  "builtin_classes": [
+    {"name": "Vector2", "is_instantiable": true, "constructors": [{"arguments": [{"name": "x", "type": "float"}, {"name": "y", "type": "float"}]}]}
+  ],
+  "utility_functions": [
+    {"name": "print", "arguments": [{"name": "what", "type": "Variant"}], "return_value": {"type": "void"}}
+  ],
+  "global_enums": [],
+  "global_constants": []
+}
