@@ -24,6 +24,7 @@ set(GDA_CLI_UNIT_BUSINESS_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/dispatch.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/docs.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/install.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/lifecycle.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/plugin_install.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/update.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/domain.cpp

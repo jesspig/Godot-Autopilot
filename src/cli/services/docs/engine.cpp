@@ -38,8 +38,27 @@ RunResult run_capture(const std::string& binary, const std::vector<std::string>&
   const std::string stamp =
       std::to_string(gda::cli::platform::process_current_pid()) + "-" +
       std::to_string(gda::cli::platform::clock_now_millis());
-  const std::string base = gda::cli::platform::path_join(gda::cli::platform::env_temp_directory(),
-                                                          "gda-docs-" + stamp);
+  std::vector<std::string> directories;
+  std::string cwd;
+  std::string cwd_error;
+  if (gda::cli::platform::fs_current_directory(cwd, cwd_error)) directories.push_back(cwd);
+  const std::string temp = gda::cli::platform::env_temp_directory();
+  if (!temp.empty()) directories.push_back(temp);
+  std::string base;
+  for (const std::string& directory : directories) {
+    std::string probe_error;
+    const std::string candidate = gda::cli::platform::path_join(directory, "gda-docs-" + stamp);
+    if (gda::cli::platform::fs_make_directories(directory, probe_error) &&
+        gda::cli::platform::fs_write_file(candidate + ".probe", "", probe_error)) {
+      gda::cli::platform::fs_remove_file(candidate + ".probe", probe_error);
+      base = candidate;
+      break;
+    }
+  }
+  if (base.empty()) {
+    result.stderr_text = "no writable scratch directory for the Godot process";
+    return result;
+  }
   const std::string out_path = base + ".out";
   const std::string log_path = base + ".log";
   gda::cli::platform::ProcessLaunch launch;

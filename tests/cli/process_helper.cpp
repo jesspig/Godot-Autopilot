@@ -37,8 +37,31 @@ int run_print(int argc, char** argv) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc < 2) return 2;
+  if (argc < 2) {
+    sleep_millis(60000);
+    return 0;
+  }
   const std::string mode(argv[1]);
+  if (mode == "--version") {
+    std::fputs("4.7.stable.official.helper\n", stdout);
+    std::fflush(stdout);
+    return 0;
+  }
+  if (!mode.empty() && mode[0] == '-') {
+    sleep_millis(60000);
+    return 0;
+  }
+  if (mode == "version") {
+    std::fputs("4.7.stable.official.helper\n", stdout);
+    std::fflush(stdout);
+    return 0;
+  }
+  if (mode == "version-sleep") {
+    std::fputs("4.7.stable.official.helper\n", stdout);
+    std::fflush(stdout);
+    sleep_millis(argc > 2 ? std::atoi(argv[2]) : 60000);
+    return 0;
+  }
   if (mode == "sleep") return run_sleep(argc, argv);
   if (mode == "print") return run_print(argc, argv);
   if (mode == "print-sleep") {

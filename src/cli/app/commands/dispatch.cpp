@@ -9,6 +9,7 @@
 #include "app/commands/docs.hpp"
 #include "app/commands/doctor.hpp"
 #include "app/commands/install.hpp"
+#include "app/commands/lifecycle.hpp"
 #include "app/commands/domain.hpp"
 #include "app/commands/editor.hpp"
 #include "app/commands/logs.hpp"
@@ -110,6 +111,9 @@ int dispatch_group(std::string_view group, const std::string& sub, const std::ve
     if (sub == "status") return editor_status(context);
     if (sub == "ping") return editor_ping(context);
     if (sub == "list") return editor_list(context);
+    if (sub == "start") return start_editor(context);
+    if (sub == "stop") return stop_editor(context);
+    if (sub == "restart") return restart_editor(context);
     return usage_failure(context, "editor." + sub,
                          "unknown editor subcommand: " + sub +
                              " (expected status/list/start/stop/restart/ping)");

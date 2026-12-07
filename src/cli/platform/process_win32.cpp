@@ -224,8 +224,9 @@ ProcessStart process_launch(const ProcessLaunch& launch) {
       launch.log_path.empty()
           ? CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &security, OPEN_EXISTING,
                         FILE_ATTRIBUTE_NORMAL, nullptr)
-          : CreateFileW(log_path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, &security,
-                        OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+          : CreateFileW(log_path.c_str(), FILE_APPEND_DATA,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &security, OPEN_ALWAYS,
+                        FILE_ATTRIBUTE_NORMAL, nullptr));
   if (!output.valid()) {
     result.error = launch.log_path.empty()
                        ? "cannot open the null device: " + win32_error_message(GetLastError())
