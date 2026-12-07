@@ -11,6 +11,15 @@ set(GDA_CLI_UNIT_BUSINESS_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/spec/global_flags.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/spec/help.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/spec/parse_options.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/catalog.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/native.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/output.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/helpers.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/editor.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/project.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/tool.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/dispatch.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/services/gcp/request.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/session/session.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/session/socket_channel.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/target/plugin_index.cpp

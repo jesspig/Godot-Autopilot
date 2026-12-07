@@ -6,6 +6,8 @@
 
 #include <version.hpp>
 
+#include "app/commands/context.hpp"
+#include "app/commands/dispatch.hpp"
 #include "model/envelope.hpp"
 #include "model/exit_codes.hpp"
 #include "model/json_parse.hpp"
@@ -16,6 +18,7 @@
 #include "spec/command_spec.hpp"
 #include "spec/command_tokens.hpp"
 #include "spec/help.hpp"
+#include "services/target/plugin_index.hpp"
 #include "spec/parse_options.hpp"
 
 namespace {
@@ -151,6 +154,21 @@ int not_implemented(const std::string& name) {
   return 3;
 }
 
+std::string current_directory() {
+  std::string cwd;
+  std::string error;
+  if (!gda::cli::platform::fs_current_directory(cwd, error)) return std::string(".");
+  return cwd;
+}
+
+std::string cli_home_path(const std::string& plugin_root) {
+  std::string home;
+  if (gda::cli::platform::env_get_non_empty("GODOT_AUTOPILOT_CLI_HOME", home)) {
+    return gda::cli::platform::path_absolute(home);
+  }
+  return gda::cli::platform::path_join(plugin_root, "cli");
+}
+
 int run_group(const std::vector<std::string>& tokens, const std::vector<std::string>& rest) {
   const std::string group = tokens[0];
   const std::string sub =
@@ -170,6 +188,15 @@ int run_group(const std::vector<std::string>& tokens, const std::vector<std::str
   gda::cli::spec::ParseFailure failure;
   if (!gda::cli::spec::parse_options(*command, rest, options, failure)) {
     return report_group_usage(tokens, failure);
+  }
+  if (gda::cli::app::dispatch_supported(group)) {
+    gda::cli::app::CommandContext context;
+    context.options = &options;
+    context.cwd = current_directory();
+    context.plugin_root = gda::cli::services::target::plugin_index_root();
+    context.cli_home = cli_home_path(context.plugin_root);
+    context.pretty = options.boolean("--pretty");
+    return gda::cli::app::dispatch_group(group, sub, options.positionals(), context);
   }
   return not_implemented(key);
 }

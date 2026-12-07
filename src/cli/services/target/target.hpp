@@ -42,6 +42,8 @@ struct TargetCandidate {
 };
 
 struct ResolvedTarget {
+  bool has_cli_instance = false;
+  InstanceEntry instance;
   int port = 0;
   std::string source;
   std::string chain;

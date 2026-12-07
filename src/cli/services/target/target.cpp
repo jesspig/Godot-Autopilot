@@ -115,6 +115,8 @@ TargetResult resolve_by_id(const TargetSelector& selector, const TargetContext& 
   const PluginInstanceRecord* record = find_plugin_record_by_port(records, entry.port);
   result.ok = true;
   result.target = resolved_target(entry.port, "id", "id", record);
+  result.target.has_cli_instance = true;
+  result.target.instance = entry;
   if (result.target.instance_id.empty()) result.target.instance_id = entry.id;
   return result;
 }
@@ -182,6 +184,8 @@ TargetResult resolve_by_project(const TargetSelector& selector, const TargetCont
     if (context.find_live_by_project(project_path, entry)) {
       result.ok = true;
       result.target = resolved_target(entry.port, source, "cli-registry", record);
+      result.target.has_cli_instance = true;
+      result.target.instance = entry;
       if (result.target.instance_id.empty()) result.target.instance_id = entry.id;
       return result;
     }

@@ -30,6 +30,15 @@ set(GDA_CLI_FOUNDATION_SOURCES
     src/cli/spec/global_flags.cpp
     src/cli/spec/help.cpp
     src/cli/spec/parse_options.cpp
+    src/cli/app/catalog.cpp
+    src/cli/app/native.cpp
+    src/cli/app/output.cpp
+    src/cli/app/commands/helpers.cpp
+    src/cli/app/commands/editor.cpp
+    src/cli/app/commands/project.cpp
+    src/cli/app/commands/tool.cpp
+    src/cli/app/commands/dispatch.cpp
+    src/cli/services/gcp/request.cpp
     src/cli/services/session/session.cpp
     src/cli/services/session/socket_channel.cpp
     src/cli/services/target/plugin_index.cpp
