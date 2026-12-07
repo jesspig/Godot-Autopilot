@@ -21,7 +21,8 @@ std::string temp_root() {
 }
 
 std::string scratch_directory(const char* prefix) {
-  return path_join(temp_root(), std::string(prefix) + std::to_string(clock_now_millis()));
+  return path_join(temp_root(), std::string(prefix) + std::to_string(process_current_pid()) + "-" +
+                                     std::to_string(clock_now_millis()));
 }
 
 class LockTest : public ::testing::Test {
