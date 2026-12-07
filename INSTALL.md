@@ -37,7 +37,7 @@ GDA does **not** install Godot itself. A Godot 4.7+ editor must already be avail
 | OS | Windows x64, Linux x64 (glibc or musl), macOS arm64 or x64 |
 | Network | GitHub Releases access for the one-click and manual paths |
 | Shell | PowerShell 5.1+ on Windows; bash on macOS/Linux |
-| Build from source | Git, CMake 3.28+, C++17 compiler, Bun 1.4+, optional Ninja |
+| Build from source | Git, CMake 3.28+, C++17 compiler, optional Ninja; Bun 1.4+ only for devtools, guards, and golden comparison |
 
 The plugin and the CLI should come from the same release. Unless you deliberately need a mixed version, install both from the same tag.
 
@@ -327,7 +327,7 @@ Use this path for contributing, custom builds, or when release binaries are unav
 - Git with submodule support
 - CMake 3.28+
 - A C++17 compiler (Visual Studio 2022, clang, or GCC)
-- Bun 1.4+
+- Bun 1.4+ (devtools, guards, and golden comparison only; the CLI binary itself needs no Bun at runtime)
 - Optional: Ninja. Without Ninja, the devtools automatically use the `*-portable` CMake presets.
 - Godot 4.7+ for verification
 
@@ -367,29 +367,29 @@ Verify the same files listed in B2.
 
 ### C3 — Install the CLI from the checkout
 
-The CLI runs directly from TypeScript with Bun:
+The CLI is a single C++ binary; build the `gda_cli` target and put it on `PATH`:
 
 ```bash
-bun cli/bin/gda.ts --version
-bun cli/bin/gda.ts install skills --force
+cmake --preset release -DGDA_ENABLE_TESTS=OFF
+cmake --build --preset release --target gda_cli
+mkdir -p ~/.godot-autopilot/bin
+cp build/release/gda-cpp ~/.godot-autopilot/bin/gda
+chmod +x ~/.godot-autopilot/bin/gda
+gda --version
 ```
 
-Or build a standalone binary:
+On Windows the binary is `build\release\gda-cpp.exe`; copy it to `%USERPROFILE%\.godot-autopilot\bin\gda.exe` and run `gda.exe --version`.
 
-```bash
-bun build cli/bin/gda.ts --compile --minify --outfile dist/gda
-./dist/gda --version
-```
-
-On Windows the compiled file is `dist\gda.exe`; run `dist\gda.exe --version`.
+Self-update uses the same binary: `gda update cli` hands off to `--apply-update`, which replaces the running executable after the parent exits and verifies the new `--version`.
 
 ### C4 — Verify the source build
 
 ```bash
-bun run typecheck
-bun test cli/tests
-bun run gda-dev-tools test
+ctest --preset debug -R "cli_unit|cli_contract"
+bun tests/cli/golden_compare.ts --exe build/debug/gda-cpp.exe
 ```
+
+The golden comparison must report 280/280; the guard label (`ctest --preset debug -L guard`) covers the command contract and skill books.
 
 A source build contains only the host platform library. Use the release pipeline when you need Windows, Linux, and macOS libraries in one package.
 

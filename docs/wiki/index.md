@@ -27,7 +27,7 @@
 | [modules/tools_ops_b.md](modules/tools_ops_b.md) | 领域工具 B 组：调试/显示/OS/运行时/音频/渲染/图像/网格/瓦片等域，action 表与旧名别名 | `src/tools/domains/*/*_ops.cpp` |
 | [modules/support.md](modules/support.md) | 编辑器 UI、技能书与工具库 | `src/ui/`、`src/util/`、`skills/` |
 | [modules/skills.md](modules/skills.md) | 技能卡与 references：目录结构、词数预算、构建管线、guard 规则、资源面、安装与 `--prune` | `skills/`、`cli/scripts/build-skills-asset.ts`、`tools/embed_skills.ts`、`tests/guard/skills_guard.ts` |
-| [modules/cli.md](modules/cli.md) | CLI 载体（gda）：命令参考、寻址链、注册表、IPC 通道、生命周期、协议握手与已知限制 | `cli/`、`package.json`、`bun.lock` |
+| [modules/cli.md](modules/cli.md) | CLI 载体（gda）：C++ 分层、命令表与契约、平台层、服务层、生命周期、测试门禁与已知限制 | `src/cli/`、`cmake/sources/cli_foundation.cmake` |
 | [plans/roadmap.md](plans/roadmap.md) | 竞品对齐路线图：竞品定位与 P0–P3 批次交付状态 | 全仓库 |
 | [.agents/skills/](../../.agents/skills/) | 项目级可执行技能：怎么做、何时停、做错的表现 | 全仓库流程与纪律 |
 

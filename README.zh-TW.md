@@ -64,7 +64,7 @@ Godot Autopilot（GDA）是執行於 Godot 編輯器內的 **GDExtension 外掛*
 
 ## 開發
 
-外掛以 CMake 基於 godot-cpp 建置，CLI 以 Bun 直接執行 TypeScript。使用儲存庫 devtools 建置、測試與封裝；見 [docs/wiki/build.md](docs/wiki/build.md) 與 [tests/README.md](tests/README.md)。面向代理的儲存庫規則見 [AGENTS.md](AGENTS.md)。
+外掛以 CMake 基於 godot-cpp 建置，CLI 是 CMake 建置的單一 C++17 二進位（`--target gda_cli`）。使用儲存庫 devtools 建置、測試與封裝；見 [docs/wiki/build.md](docs/wiki/build.md) 與 [tests/README.md](tests/README.md)。面向代理的儲存庫規則見 [AGENTS.md](AGENTS.md)。
 
 ## 授權
 
