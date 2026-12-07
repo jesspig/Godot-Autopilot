@@ -4,7 +4,6 @@
   "total": 1530,
   "layers": {
     "boundary": 375,
-    "cli": 0,
     "cli_contract": 9,
     "cli_unit": 173,
     "gcp_contract": 20,

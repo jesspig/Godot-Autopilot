@@ -12,7 +12,6 @@ const LAYERS: ReadonlyArray<{ name: string; label: string }> = [
   { name: "unit", label: "unit" },
   { name: "boundary", label: "boundary" },
   { name: "integration", label: "integration" },
-  { name: "cli", label: "cli" },
   { name: "cli_unit", label: "cli_unit" },
   { name: "cli_contract", label: "cli_contract" },
   { name: "gcp_contract", label: "gcp_contract" },
