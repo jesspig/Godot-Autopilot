@@ -17,6 +17,7 @@
 #include "app/commands/skills.hpp"
 #include "app/commands/tool.hpp"
 #include "app/commands/trace.hpp"
+#include "app/commands/update.hpp"
 #include "app/output.hpp"
 #include "spec/command_tokens.hpp"
 
@@ -40,7 +41,7 @@ bool dispatch_supported(std::string_view group) {
 
 bool legacy_supported(std::string_view name) {
   return name == "docs" || name == "skills" || name == "cache" || name == "call" || name == "batch" ||
-         name == "install";
+         name == "install" || name == "update";
 }
 
 int dispatch_legacy(std::string_view name, const std::vector<std::string>& positional,
@@ -70,9 +71,11 @@ int dispatch_legacy(std::string_view name, const std::vector<std::string>& posit
   if (name == "install") {
     const std::string sub = positional.empty() ? std::string("skills") : positional[0];
     if (sub == "skills") return install_skills(context);
+    if (sub == "plugin") return install_plugin(context);
     return usage_failure(context, "install." + sub,
-                         "install " + sub + " is not available in this build yet.");
+                         "install requires skills or plugin");
   }
+  if (name == "update") return update_run(context);
   if (name == "call") return tool_call(context, positional);
   if (name == "batch") return batch_run(context, positional);
   if (name == "cache") {
