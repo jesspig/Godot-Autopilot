@@ -120,14 +120,17 @@ if(WIN32)
     set(GDA_CLI_PLATFORM_TARGET_SOURCES
         ${CMAKE_SOURCE_DIR}/src/cli/platform/stdio_windows.cpp
         ${CMAKE_SOURCE_DIR}/src/cli/platform/platform_win32.cpp
-        ${CMAKE_SOURCE_DIR}/src/cli/platform/net_win32.cpp)
+        ${CMAKE_SOURCE_DIR}/src/cli/platform/net_win32.cpp
+        ${CMAKE_SOURCE_DIR}/src/cli/platform/process_win32.cpp)
 else()
     set(GDA_CLI_PLATFORM_TARGET_SOURCES
         ${CMAKE_SOURCE_DIR}/src/cli/platform/stdio_posix.cpp
         ${CMAKE_SOURCE_DIR}/src/cli/platform/platform_posix.cpp
         ${CMAKE_SOURCE_DIR}/src/cli/platform/net_posix.cpp)
 endif()
-list(APPEND GDA_CLI_PLATFORM_TARGET_SOURCES ${CMAKE_SOURCE_DIR}/src/cli/platform/time.cpp)
+list(APPEND GDA_CLI_PLATFORM_TARGET_SOURCES
+    ${CMAKE_SOURCE_DIR}/src/cli/platform/process_common.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/platform/time.cpp)
 
 add_library(gda_cli_core STATIC ${GDA_CLI_FOUNDATION_SOURCES} ${GDA_CLI_PLATFORM_TARGET_SOURCES})
 target_include_directories(gda_cli_core PUBLIC

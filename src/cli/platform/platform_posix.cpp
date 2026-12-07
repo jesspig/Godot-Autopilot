@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -326,6 +327,15 @@ bool interrupted() { return g_interrupted != 0; }
 void clear_interrupted() { g_interrupted = 0; }
 
 int interrupt_exit_code() { return 130; }
+
+void sleep_millis(std::int64_t millis) {
+  if (millis <= 0) return;
+  timespec request{};
+  request.tv_sec = static_cast<time_t>(millis / 1000);
+  request.tv_nsec = static_cast<long>((millis % 1000) * 1000000);
+  while (nanosleep(&request, &request) != 0 && errno == EINTR) {
+  }
+}
 
 bool write_stdout(std::string_view bytes) {
   if (bytes.empty()) return true;
