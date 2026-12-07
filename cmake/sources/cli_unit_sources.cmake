@@ -25,7 +25,8 @@ set(GDA_CLI_UNIT_TEST_SOURCES
     ${CMAKE_SOURCE_DIR}/tests/cli/json_model_test.cpp
     ${CMAKE_SOURCE_DIR}/tests/cli/output_layer_test.cpp
     ${CMAKE_SOURCE_DIR}/tests/cli/platform_test.cpp
-    ${CMAKE_SOURCE_DIR}/tests/cli/net_test.cpp)
+    ${CMAKE_SOURCE_DIR}/tests/cli/net_test.cpp
+    ${CMAKE_SOURCE_DIR}/tests/cli/process_test.cpp)
 
 set(GDA_CLI_CONTRACT_TEST_SOURCES
     ${CMAKE_SOURCE_DIR}/tests/cli/contract/version_contract_test.cpp
