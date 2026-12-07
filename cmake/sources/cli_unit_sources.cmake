@@ -81,7 +81,8 @@ set(GDA_CLI_UNIT_TEST_SOURCES
     ${CMAKE_SOURCE_DIR}/tests/cli/domain_test.cpp
     ${CMAKE_SOURCE_DIR}/tests/cli/store_test.cpp
     ${CMAKE_SOURCE_DIR}/tests/cli/skills_test.cpp
-    ${CMAKE_SOURCE_DIR}/tests/cli/archive_test.cpp)
+    ${CMAKE_SOURCE_DIR}/tests/cli/archive_test.cpp
+    ${CMAKE_SOURCE_DIR}/tests/cli/install_update_test.cpp)
 
 set(GDA_CLI_CONTRACT_TEST_SOURCES
     ${CMAKE_SOURCE_DIR}/tests/cli/contract/version_contract_test.cpp
