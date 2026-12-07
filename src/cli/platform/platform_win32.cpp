@@ -414,6 +414,11 @@ std::vector<std::string> command_line_arguments(int argc, char** argv) {
   return result;
 }
 
+void sleep_millis(std::int64_t millis) {
+  if (millis <= 0) return;
+  Sleep(static_cast<DWORD>(millis));
+}
+
 void install_interrupt_handler() { SetConsoleCtrlHandler(console_handler, TRUE); }
 
 void request_interrupt() { set_interrupted(); }

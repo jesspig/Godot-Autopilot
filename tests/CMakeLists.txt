@@ -229,7 +229,13 @@ set_target_properties(gda_contract_server PROPERTIES
 # ====================================================================
 include(${CMAKE_SOURCE_DIR}/cmake/sources/cli_unit_sources.cmake)
 
+add_executable(gda_cli_process_helper ${CMAKE_CURRENT_SOURCE_DIR}/cli/process_helper.cpp)
+set_target_properties(gda_cli_process_helper PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON)
+
 add_executable(gda_cli_tests ${GDA_CLI_UNIT_TEST_SOURCES})
+add_dependencies(gda_cli_tests gda_cli_process_helper)
 target_include_directories(gda_cli_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/src/cli
     ${CMAKE_BINARY_DIR}/generated)

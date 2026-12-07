@@ -11,6 +11,8 @@ set(GDA_CLI_PLATFORM_SOURCES
     src/cli/platform/platform_posix.cpp
     src/cli/platform/net_win32.cpp
     src/cli/platform/net_posix.cpp
+    src/cli/platform/process_common.cpp
+    src/cli/platform/process_win32.cpp
     src/cli/platform/time.cpp)
 
 set(GDA_CLI_FOUNDATION_SOURCES
