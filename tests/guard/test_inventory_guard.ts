@@ -116,8 +116,8 @@ function report(counts: Counts, baseline: Baseline): void {
 
 function selfTest(): boolean {
   const baseline: Baseline = {
-    total: 12,
-    layers: { guard: 1, unit: 2, boundary: 3, integration: 2, cli: 1, cli_unit: 1, cli_contract: 1, gcp_contract: 1 },
+    total: 11,
+    layers: { guard: 1, unit: 2, boundary: 3, integration: 2, cli_unit: 1, cli_contract: 1, gcp_contract: 1 },
     groups: { "unit|boundary": 5 },
   };
   const counts: Counts = {
@@ -131,17 +131,17 @@ function selfTest(): boolean {
   }
   const deleted = new Map(counts.layers);
   deleted.set("unit", 1);
-  const deletionErrors = evaluate({ total: 9, layers: deleted, groups: new Map(counts.groups) }, baseline);
+  const deletionErrors = evaluate({ total: 8, layers: deleted, groups: new Map(counts.groups) }, baseline);
   if (!deletionErrors.some((error) => error.includes("unit 1 dropped below runtime baseline 2"))) {
     console.error("self-test deleted-case expectation failed: " + deletionErrors.join("; "));
     return false;
   }
-  const conservation = evaluate({ total: 13, layers: new Map(counts.layers), groups: new Map(counts.groups) }, baseline);
-  if (!conservation.some((error) => error.includes("layer sum 12 != ctest total 13"))) {
+  const conservation = evaluate({ total: 12, layers: new Map(counts.layers), groups: new Map(counts.groups) }, baseline);
+  if (!conservation.some((error) => error.includes("layer sum 11 != ctest total 12"))) {
     console.error("self-test conservation expectation failed: " + conservation.join("; "));
     return false;
   }
-  const partition = evaluate({ total: 12, layers: new Map(counts.layers), groups: new Map([["unit|boundary", 4]]) }, baseline);
+  const partition = evaluate({ total: 11, layers: new Map(counts.layers), groups: new Map([["unit|boundary", 4]]) }, baseline);
   if (!partition.some((error) => error.includes("union 4 != recursive part sum 5"))) {
     console.error("self-test recursion expectation failed: " + partition.join("; "));
     return false;
