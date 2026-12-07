@@ -204,38 +204,87 @@ jobs:
       - name: GCP contract tests
         run: ctest --preset debug -L gcp_contract --output-on-failure
 
-  # 可执行文件冒烟：只验证 `bun build --compile` 在三平台都能产出并启动，不发布。
-  # 发布产物由 release.yml 的 cli 作业构建（含 macOS ad-hoc 签名与校验和）。
-  cli-bins:
+  # CLI 三平台构建与契约测试：CMake 构建单二进制，再跑 CLI 单测与契约用例。
+  # 发布产物由 release.yml 的 cli / cli-musl 作业构建（含 macOS ad-hoc 签名与校验和）。
+  cli-cpp:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-2022]
 
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.x"
 
-      - name: Build standalone gda
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Configure (Debug)
         shell: bash
-        run: |
-          version="$(tr -d ' \t\r\n' < VERSION)"
-          out="dist/gda-${version}-${{ matrix.os }}"
-          case "${{ matrix.os }}" in windows*) out="${out}.exe";; esac
-          mkdir -p dist
-          bun build cli/bin/gda.ts --compile --minify --outfile "$out"
-          echo "GDA_BIN=${out}" >> "$GITHUB_ENV"
+        run: cmake -S . -B build/debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGDA_ENABLE_TESTS=ON
+
+      - name: Build CLI and its tests
+        shell: bash
+        run: cmake --build build/debug --target gda_cli gda_cli_tests
 
       - name: Smoke test
         shell: bash
         run: |
-          chmod +x "$GDA_BIN" || true
-          "$GDA_BIN" --version
-          "$GDA_BIN" list
+          set -euo pipefail
+          exe="build/debug/gda-cpp"
+          case "${{ matrix.os }}" in windows*) exe="${exe}.exe";; esac
+          "${exe}" --version
+          "${exe}" list > /dev/null
+
+      - name: CLI unit and contract tests
+        shell: bash
+        env:
+          GDA_TEST_TMPDIR: "${{ github.workspace }}/build/cli-test-tmp"
+        run: ctest --test-dir build/debug -R "cli_unit|cli_contract" --output-on-failure
+
+  # Linux 侧额外跑一次 ASan/UBSan：捕获 CLI 解析、解压与进程控制里的内存问题。
+  # 泄漏检测关闭（子进程与 gtest 自身的分配会制造噪声），错误仍然 fatal。
+  cli-sanitizers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.x"
+
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Configure (ASan + UBSan)
+        shell: bash
+        run: |
+          cmake -S . -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGDA_ENABLE_TESTS=ON \
+            -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build CLI tests
+        run: cmake --build build/asan --target gda_cli_tests
+
+      - name: CLI tests under sanitizers
+        shell: bash
+        env:
+          ASAN_OPTIONS: "detect_leaks=0:halt_on_error=1:abort_on_error=0"
+          UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+          GDA_TEST_TMPDIR: "${{ github.workspace }}/build/asan-test-tmp"
+        run: ctest --test-dir build/asan -R "cli_unit|cli_contract" --output-on-failure
