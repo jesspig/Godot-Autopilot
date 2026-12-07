@@ -30,6 +30,14 @@ bool fs_rename(std::string_view from, std::string_view to, std::string& error);
 bool fs_list_directory(std::string_view path, std::vector<std::string>& out, std::string& error);
 bool fs_current_directory(std::string& out, std::string& error);
 
+enum class FileCreateResult { Created, Exists, Failed };
+
+FileCreateResult fs_create_exclusive(std::string_view path, std::string_view bytes, std::string& error);
+bool fs_file_mtime_millis(std::string_view path, std::int64_t& epoch_millis);
+bool fs_replace_file(std::string_view from, std::string_view to, std::string& error);
+bool fs_replace_file_with_backup(std::string_view from, std::string_view to, std::string_view backup,
+                                 std::string& error);
+
 bool env_get(std::string_view name, std::string& out);
 bool env_get_non_empty(std::string_view name, std::string& out);
 bool env_set(std::string_view name, std::string_view value);

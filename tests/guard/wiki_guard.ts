@@ -45,7 +45,7 @@ const EXPECTED = {
   aliasCount: 317,
   catalogRowCount: 566,
   matrixRowCount: 562,
-  srcCppCount: 130,
+  srcCppCount: 131,
   catalogTotal: 251,
   metaTotal: 3,
 } as const;

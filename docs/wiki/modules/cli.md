@@ -360,9 +360,10 @@ CLI 正在从 Bun/TS 迁移到 C++17 单二进制。双轨期产物名为 `gda-c
 
 - `src/cli/spec/`：编译期命令表与 manifest 导出。`command_spec.hpp` 声明类型与访问器，各组 `*_commands.hpp` 保存该组声明顺序的表项，`command_tables.hpp` 聚合组、别名、flag 迁移、退出码与 manifest 顺序；`gda commands --json` 的字段集合与顺序由同一张表派生。表上挂编译期断言：命令路径唯一、别名目标存在、flag 名唯一且冲突目标已声明、组存在、退出码覆盖六态、manifest 顺序覆盖每条命令，并把命令面冻结为 20 组 / 112 条。
 - `src/cli/model/`：有序 JSON 值（保留键序）、ECMAScript 兼容的数字格式化、保留文档键序的解析器、信封构造与归一化、payload 提取（text/image、`--raw` 脱敏、`--project-results`、内层错误识别）与六态退出码映射。
-- `src/cli/platform/`：唯一允许出现平台条件编译的目录，上层零 `#ifdef`。职责为路径与文件系统（Windows 全走宽字符 API）、环境变量（区分未设置与空串）、ISO-8601 毫秒时钟、终端入口与中断状态机、socket 连接与等待原语。
+- `src/cli/platform/`：唯一允许出现平台条件编译的目录，上层零 `#ifdef`。职责为路径与文件系统（Windows 全走宽字符 API）、环境变量（区分未设置与空串）、ISO-8601 毫秒时钟、终端入口与中断状态机、socket 连接与等待原语、进程控制（创建与脱父、存活判定、创建时间身份、优雅与强制终止）、独占创建文件锁与原子替换。`platform/process.hpp` 与 `platform/lock.hpp` 是能力声明面，`process_common.cpp` 与 `lock.cpp` 的平台无关逻辑在两端共用。
 - `cmake/sources/cli_foundation.cmake` 与 `cli_unit_sources.cmake`：生产源与 L1 源清单；新增编译单元必须同批登记，由 `source_manifest_guard` 做双向闭包校验。
-- `tests/cli/`：黄金采集与对比工具（`golden_capture.ts` / `golden_compare.ts`，隔离环境 + 归一化后逐字节比对），以及 `gda_cli_tests`（库级单测）与 `gda_cli_contract_tests`（字节契约）两个 gtest 目标。
+- `tests/cli/`：黄金采集与对比工具（`golden_capture.ts` / `golden_compare.ts`，隔离环境 + 归一化后逐字节比对），以及 `gda_cli_tests`（库级单测）与 `gda_cli_contract_tests`（字节契约）两个 gtest 目标；`gda_cli_process_helper` 是进程用例的专用夹具二进制。
+- `tests/guard/platform_isolation_guard.ts`：断言 `src/cli/platform/` 之外不出现平台头文件、平台宏与条件编译，把「平台差异只在此目录」从约定变成可执行检查。
 
 ## 已知限制
 

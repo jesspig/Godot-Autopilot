@@ -130,6 +130,7 @@ else()
         ${CMAKE_SOURCE_DIR}/src/cli/platform/process_posix.cpp)
 endif()
 list(APPEND GDA_CLI_PLATFORM_TARGET_SOURCES
+    ${CMAKE_SOURCE_DIR}/src/cli/platform/lock.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/process_common.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/time.cpp)
 

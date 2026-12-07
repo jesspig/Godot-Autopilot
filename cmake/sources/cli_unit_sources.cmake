@@ -13,6 +13,7 @@ set(GDA_CLI_UNIT_BUSINESS_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/platform/platform_posix.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/net_win32.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/net_posix.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/platform/lock.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/process_common.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/process_posix.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/process_win32.cpp
@@ -27,7 +28,8 @@ set(GDA_CLI_UNIT_TEST_SOURCES
     ${CMAKE_SOURCE_DIR}/tests/cli/output_layer_test.cpp
     ${CMAKE_SOURCE_DIR}/tests/cli/platform_test.cpp
     ${CMAKE_SOURCE_DIR}/tests/cli/net_test.cpp
-    ${CMAKE_SOURCE_DIR}/tests/cli/process_test.cpp)
+    ${CMAKE_SOURCE_DIR}/tests/cli/process_test.cpp
+    ${CMAKE_SOURCE_DIR}/tests/cli/lock_test.cpp)
 
 set(GDA_CLI_CONTRACT_TEST_SOURCES
     ${CMAKE_SOURCE_DIR}/tests/cli/contract/version_contract_test.cpp

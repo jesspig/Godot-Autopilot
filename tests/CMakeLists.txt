@@ -343,6 +343,14 @@ add_test(NAME wiki_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/wiki_guard.ts" --self-test)
 
 # ── ctest 注册: CLI 契约 mock conformance（Bun 驱动 gda.ts 与进程内 mock server）──
+add_test(NAME platform_isolation_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/platform_isolation_guard.ts"
+            --root "${CMAKE_SOURCE_DIR}")
+add_test(NAME platform_isolation_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/platform_isolation_guard.ts" --self-test)
+set_tests_properties(platform_isolation_guard platform_isolation_guard_self_test PROPERTIES LABELS "guard")
+
+# ── ctest 注册: CLI 契约 mock conformance（Bun 驱动 gda.ts 与进程内 mock server）──
 add_test(NAME cli_contract
     COMMAND "${GDA_BUN_EXECUTABLE}" test cli/tests/contract.test.ts)
 set_tests_properties(cli_contract PROPERTIES

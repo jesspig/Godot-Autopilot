@@ -252,6 +252,69 @@ bool fs_current_directory(std::string& out, std::string& error) {
   return true;
 }
 
+FileCreateResult fs_create_exclusive(std::string_view path, std::string_view bytes, std::string& error) {
+  error.clear();
+  const std::string target(path);
+  const int fd = open(target.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644);
+  if (fd < 0) {
+    if (errno == EEXIST) return FileCreateResult::Exists;
+    error = std::strerror(errno);
+    return FileCreateResult::Failed;
+  }
+  std::size_t written_total = 0;
+  while (written_total < bytes.size()) {
+    const ssize_t written = write(fd, bytes.data() + written_total, bytes.size() - written_total);
+    if (written < 0) {
+      if (errno == EINTR) continue;
+      error = std::strerror(errno);
+      close(fd);
+      return FileCreateResult::Failed;
+    }
+    written_total += static_cast<std::size_t>(written);
+  }
+  close(fd);
+  return FileCreateResult::Created;
+}
+
+bool fs_file_mtime_millis(std::string_view path, std::int64_t& epoch_millis) {
+  epoch_millis = 0;
+  struct stat information {};
+  if (stat(std::string(path).c_str(), &information) != 0) return false;
+#if defined(__APPLE__)
+  epoch_millis = static_cast<std::int64_t>(information.st_mtimespec.tv_sec) * 1000 +
+                 static_cast<std::int64_t>(information.st_mtimespec.tv_nsec) / 1000000;
+#else
+  epoch_millis = static_cast<std::int64_t>(information.st_mtim.tv_sec) * 1000 +
+                 static_cast<std::int64_t>(information.st_mtim.tv_nsec) / 1000000;
+#endif
+  return true;
+}
+
+bool fs_replace_file(std::string_view from, std::string_view to, std::string& error) {
+  error.clear();
+  if (rename(std::string(from).c_str(), std::string(to).c_str()) != 0) {
+    error = std::strerror(errno);
+    return false;
+  }
+  return true;
+}
+
+bool fs_replace_file_with_backup(std::string_view from, std::string_view to, std::string_view backup,
+                                 std::string& error) {
+  error.clear();
+  const std::string target(to);
+  if (fs_exists(target)) {
+    const std::string backup_path(backup);
+    std::string remove_error;
+    fs_remove_file(backup_path, remove_error);
+    if (link(target.c_str(), backup_path.c_str()) != 0) {
+      error = std::strerror(errno);
+      return false;
+    }
+  }
+  return fs_replace_file(from, to, error);
+}
+
 std::string path_absolute(std::string_view path) {
   if (path_is_absolute(path)) return path_normalize(path);
   std::string current;

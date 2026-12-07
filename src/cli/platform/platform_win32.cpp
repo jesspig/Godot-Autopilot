@@ -340,6 +340,67 @@ bool fs_current_directory(std::string& out, std::string& error) {
   return true;
 }
 
+FileCreateResult fs_create_exclusive(std::string_view path, std::string_view bytes, std::string& error) {
+  error.clear();
+  HANDLE handle = CreateFileW(utf8_to_wide(path).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (handle == INVALID_HANDLE_VALUE) {
+    const DWORD code = GetLastError();
+    if (code == ERROR_FILE_EXISTS || code == ERROR_ALREADY_EXISTS) return FileCreateResult::Exists;
+    error = win32_error_message(code);
+    return FileCreateResult::Failed;
+  }
+  std::size_t written_total = 0;
+  while (written_total < bytes.size()) {
+    const DWORD chunk = static_cast<DWORD>(std::min<std::size_t>(bytes.size() - written_total, 1u << 20));
+    DWORD written = 0;
+    if (!WriteFile(handle, bytes.data() + written_total, chunk, &written, nullptr)) {
+      error = win32_error_message(GetLastError());
+      CloseHandle(handle);
+      return FileCreateResult::Failed;
+    }
+    written_total += written;
+  }
+  CloseHandle(handle);
+  return FileCreateResult::Created;
+}
+
+bool fs_file_mtime_millis(std::string_view path, std::int64_t& epoch_millis) {
+  epoch_millis = 0;
+  WIN32_FILE_ATTRIBUTE_DATA data{};
+  if (!GetFileAttributesExW(utf8_to_wide(path).c_str(), GetFileExInfoStandard, &data)) return false;
+  ULARGE_INTEGER ticks{};
+  ticks.LowPart = data.ftLastWriteTime.dwLowDateTime;
+  ticks.HighPart = data.ftLastWriteTime.dwHighDateTime;
+  const std::int64_t since_unix = static_cast<std::int64_t>(ticks.QuadPart) - 116444736000000000LL;
+  std::int64_t millis = since_unix / 10000;
+  if (since_unix < 0 && since_unix % 10000 != 0) --millis;
+  epoch_millis = millis;
+  return true;
+}
+
+bool fs_replace_file(std::string_view from, std::string_view to, std::string& error) {
+  error.clear();
+  if (!MoveFileExW(utf8_to_wide(from).c_str(), utf8_to_wide(to).c_str(),
+                   MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    error = win32_error_message(GetLastError());
+    return false;
+  }
+  return true;
+}
+
+bool fs_replace_file_with_backup(std::string_view from, std::string_view to, std::string_view backup,
+                                 std::string& error) {
+  error.clear();
+  if (!fs_exists(to)) return fs_replace_file(from, to, error);
+  if (!ReplaceFileW(utf8_to_wide(to).c_str(), utf8_to_wide(from).c_str(), utf8_to_wide(backup).c_str(),
+                    REPLACEFILE_IGNORE_MERGE_ERRORS, nullptr, nullptr)) {
+    error = win32_error_message(GetLastError());
+    return false;
+  }
+  return true;
+}
+
 std::string path_absolute(std::string_view path) {
   if (path_is_absolute(path)) return path_normalize(path);
   std::string current;
