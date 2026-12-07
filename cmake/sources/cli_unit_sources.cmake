@@ -34,7 +34,8 @@ set(GDA_CLI_UNIT_TEST_SOURCES
     ${CMAKE_SOURCE_DIR}/tests/cli/net_test.cpp
     ${CMAKE_SOURCE_DIR}/tests/cli/process_test.cpp
     ${CMAKE_SOURCE_DIR}/tests/cli/lock_test.cpp
-    ${CMAKE_SOURCE_DIR}/tests/cli/parse_options_test.cpp)
+    ${CMAKE_SOURCE_DIR}/tests/cli/parse_options_test.cpp
+    ${CMAKE_SOURCE_DIR}/tests/cli/help_test.cpp)
 
 set(GDA_CLI_CONTRACT_TEST_SOURCES
     ${CMAKE_SOURCE_DIR}/tests/cli/contract/version_contract_test.cpp
