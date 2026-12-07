@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "source": "ctest --preset debug -N",
-  "total": 1527,
+  "total": 1530,
   "layers": {
     "boundary": 375,
     "cli": 0,
-    "cli_contract": 6,
+    "cli_contract": 9,
     "cli_unit": 173,
     "gcp_contract": 20,
     "guard": 36,

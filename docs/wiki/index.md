@@ -19,14 +19,14 @@
 | [tool_surface_conventions.md](tool_surface_conventions.md) | 工具面别名与 action 约定：隐藏别名、参数适配、结果投影、弃用字段、冲突与搜索排除 | `tool_spec.hpp`、`tool_registry.hpp`、`dispatch.cpp`、`tool_catalog.cpp` |
 | [tool_surface_report.md](tool_surface_report.md) | T-24 工具面压缩审计：前后对比、按域与副作用分布、未验证项 | `devtools/commands/tool-audit.ts`、`tests/data/*.json` |
 | [modules/core.md](modules/core.md) | 核心层：线程模型、端口、埋点门面、日志与本地持久化、配置常量、存储布局、遗留兼容 | `src/core/` |
-| [modules/game_monitor.md](modules/game_monitor.md) | 游戏运行时监视器：逐帧 JSONL、内置 59 项与自定义监控发现、会话调取与分析 | `src/core/observability/`、`cli/src/monitor.ts` |
+| [modules/game_monitor.md](modules/game_monitor.md) | 游戏运行时监视器：逐帧 JSONL、内置 59 项与自定义监控发现、会话调取与分析 | `src/core/observability/`、`src/cli/app/commands/domain.cpp` |
 | [modules/entry_runtime.md](modules/entry_runtime.md) | 插件入口、运行时桥接、gda 协议 | `src/main.cpp`、`src/runtime/` |
-| [modules/ports.md](modules/ports.md) | 端口与实例登记：端点复用、解析优先级、实例登记与发现、控制面与实例端口分工 | `src/core/port_resolver.*`、`instance_registry.*`、`project_store.*`、`gda_home.*`、`cli/src/target.ts` |
+| [modules/ports.md](modules/ports.md) | 端口与实例登记：端点复用、解析优先级、实例登记与发现、控制面与实例端口分工 | `src/core/port_resolver.*`、`instance_registry.*`、`project_store.*`、`gda_home.*`、`src/cli/services/target/` |
 | [modules/tools_registry.md](modules/tools_registry.md) | 工具注册管线、meta/full 工具面、别名解析、元工具与动态工具、Tasks/Progress/MRTR/Skills、schema 统计、dispatch 预算 | `src/tools/`（register_all/dispatch/tool_catalog/tool_spec/tool_args/tool_pipeline/confirmation） |
 | [modules/tools_ops_a.md](modules/tools_ops_a.md) | 领域工具 A 组：场景/属性/输入/物理/导航/资源/脚本/配置/编辑器等域，action 表与旧名别名 | `src/tools/domains/*/*_ops.cpp` |
 | [modules/tools_ops_b.md](modules/tools_ops_b.md) | 领域工具 B 组：调试/显示/OS/运行时/音频/渲染/图像/网格/瓦片等域，action 表与旧名别名 | `src/tools/domains/*/*_ops.cpp` |
 | [modules/support.md](modules/support.md) | 编辑器 UI、技能书与工具库 | `src/ui/`、`src/util/`、`skills/` |
-| [modules/skills.md](modules/skills.md) | 技能卡与 references：目录结构、词数预算、构建管线、guard 规则、资源面、安装与 `--prune` | `skills/`、`cli/scripts/build-skills-asset.ts`、`tools/embed_skills.ts`、`tests/guard/skills_guard.ts` |
+| [modules/skills.md](modules/skills.md) | 技能卡与 references：目录结构、词数预算、构建管线、guard 规则、资源面、安装与 `--prune` | `skills/`、`src/cli/services/skills/`、`tests/guard/skills_guard.ts` |
 | [modules/cli.md](modules/cli.md) | CLI 载体（gda）：C++ 分层、命令表与契约、平台层、服务层、生命周期、测试门禁与已知限制 | `src/cli/`、`cmake/sources/cli_foundation.cmake` |
 | [plans/roadmap.md](plans/roadmap.md) | 竞品对齐路线图：竞品定位与 P0–P3 批次交付状态 | 全仓库 |
 | [.agents/skills/](../../.agents/skills/) | 项目级可执行技能：怎么做、何时停、做错的表现 | 全仓库流程与纪律 |

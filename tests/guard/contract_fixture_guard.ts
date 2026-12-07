@@ -57,7 +57,7 @@ function check(root: string): string[] {
   const errors: string[] = [];
   const fixtureDir = path.join(root, "tests", "contract", "fixtures");
   const cppFiles = walk(path.join(root, "tests"), ".cpp");
-  const tsFiles = walk(path.join(root, "cli", "tests"), ".ts");
+  const tsFiles = walk(path.join(root, "tests", "cli"), ".cpp");
   const docs = new Map<string, Doc>();
   for (const name of FIXTURE_NAMES) {
     const file = path.join(fixtureDir, name);
@@ -130,7 +130,8 @@ function negativeSample(): boolean {
     fs.mkdirSync(path.join(temp, "tests", "unit"), { recursive: true });
     fs.writeFileSync(path.join(temp, "tests", "unit", "cpp_consumer.cpp"), "const char *fixture = \"other.json\";\n", "utf8");
     fs.mkdirSync(path.join(temp, "cli", "tests"), { recursive: true });
-    fs.writeFileSync(path.join(temp, "cli", "tests", "ts_consumer.test.ts"), "const fixture = \"other.json\";\n", "utf8");
+    fs.mkdirSync(path.join(temp, "tests", "cli", "contract"), { recursive: true });
+  fs.writeFileSync(path.join(temp, "tests", "cli", "contract", "ts_consumer.cpp"), "const char *fixture = \"other.json\";\n", "utf8");
     const errors = check(temp);
     const expected = [
       "protocol.json: no C++ test consumes this fixture",
