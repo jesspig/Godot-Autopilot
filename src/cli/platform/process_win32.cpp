@@ -286,6 +286,8 @@ bool process_is_alive(std::int64_t pid) {
   return WaitForSingleObject(handle.handle, 0) == WAIT_TIMEOUT;
 }
 
+void process_reap(std::int64_t pid) { (void)pid; }
+
 bool process_start_time_millis(std::int64_t pid, std::int64_t& epoch_millis) {
   epoch_millis = 0;
   if (pid <= 0) return false;

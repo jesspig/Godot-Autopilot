@@ -20,6 +20,7 @@ Termination process_terminate(std::int64_t pid, bool graceful) {
     return result;
   }
   if (!process_is_alive(pid)) {
+    process_reap(pid);
     result.outcome = TerminationOutcome::AlreadyExited;
     return result;
   }
@@ -32,6 +33,7 @@ Termination process_terminate(std::int64_t pid, bool graceful) {
   const std::int64_t deadline = clock_monotonic_millis() + kTerminateConfirmMillis;
   for (;;) {
     if (!process_is_alive(pid)) {
+      process_reap(pid);
       result.outcome = TerminationOutcome::Terminated;
       return result;
     }

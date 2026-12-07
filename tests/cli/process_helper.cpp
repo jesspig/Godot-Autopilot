@@ -13,13 +13,15 @@ namespace {
 
 void sleep_millis(int millis) { std::this_thread::sleep_for(std::chrono::milliseconds(millis)); }
 
+void ignore_termination() {
+#ifndef _WIN32
+  std::signal(SIGTERM, SIG_IGN);
+#endif
+}
+
 int run_sleep(int argc, char** argv) {
   const int millis = argc > 2 ? std::atoi(argv[2]) : 1000;
-  if (argc > 3 && std::strcmp(argv[3], "ignore-term") == 0) {
-#ifndef _WIN32
-    std::signal(SIGTERM, SIG_IGN);
-#endif
-  }
+  if (argc > 3 && std::strcmp(argv[3], "ignore-term") == 0) ignore_termination();
   sleep_millis(millis);
   return 0;
 }
@@ -42,6 +44,7 @@ int main(int argc, char** argv) {
   if (mode == "print-sleep") {
     const int printed = run_print(argc, argv);
     if (printed != 0) return printed;
+    if (argc > 4 && std::strcmp(argv[4], "ignore-term") == 0) ignore_termination();
     sleep_millis(argc > 3 ? std::atoi(argv[3]) : 1000);
     return 0;
   }

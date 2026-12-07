@@ -102,10 +102,11 @@ TEST_F(ProcessTest, ReportsAlreadyExitedForAFinishedProcess) {
   ASSERT_TRUE(started.started) << started.error;
   ASSERT_TRUE(wait_until_dead(started.pid, 10000));
   EXPECT_FALSE(process_is_alive(started.pid));
+  const Termination termination = process_terminate(started.pid, false);
+  EXPECT_EQ(termination.outcome, TerminationOutcome::AlreadyExited);
+  EXPECT_EQ(process_terminate(started.pid, true).outcome, TerminationOutcome::AlreadyExited);
   std::int64_t start_time = 0;
   EXPECT_FALSE(process_start_time_millis(started.pid, start_time));
-  EXPECT_EQ(process_terminate(started.pid, false).outcome, TerminationOutcome::AlreadyExited);
-  EXPECT_EQ(process_terminate(started.pid, true).outcome, TerminationOutcome::AlreadyExited);
 }
 
 TEST_F(ProcessTest, TreatsReapedChildPidAsDead) {
@@ -116,16 +117,24 @@ TEST_F(ProcessTest, TreatsReapedChildPidAsDead) {
 }
 
 TEST_F(ProcessTest, GracefulStopDependsOnThePlatformMechanism) {
-  const ProcessStart tolerant = launch({"sleep", "30000", "ignore-term"});
+  std::string error;
+  const std::string directory = path_join(temp_root(), "gda-cli-graceful-" + std::to_string(clock_now_millis()));
+  ASSERT_TRUE(fs_make_directories(directory, error)) << error;
+
+  const std::string tolerant_log = path_join(directory, "tolerant.log");
+  const ProcessStart tolerant = launch({"print-sleep", "helper-ready", "30000", "ignore-term"}, tolerant_log);
   ASSERT_TRUE(tolerant.started) << tolerant.error;
+  ASSERT_TRUE(wait_for_text(tolerant_log, "helper-ready", 10000));
   const Termination refused = process_terminate(tolerant.pid, true);
   EXPECT_EQ(refused.outcome, TerminationOutcome::Failed);
   EXPECT_FALSE(refused.detail.empty());
-  EXPECT_TRUE(wait_until_dead(tolerant.pid, 5000) == false);
+  EXPECT_FALSE(wait_until_dead(tolerant.pid, 5000));
   EXPECT_EQ(process_terminate(tolerant.pid, false).outcome, TerminationOutcome::Terminated);
 
-  const ProcessStart cooperative = launch({"sleep", "30000"});
+  const std::string cooperative_log = path_join(directory, "cooperative.log");
+  const ProcessStart cooperative = launch({"print-sleep", "helper-ready", "30000"}, cooperative_log);
   ASSERT_TRUE(cooperative.started) << cooperative.error;
+  ASSERT_TRUE(wait_for_text(cooperative_log, "helper-ready", 10000));
   const Termination graceful = process_terminate(cooperative.pid, true);
   if (path_separator() == '/') {
     EXPECT_EQ(graceful.outcome, TerminationOutcome::Terminated) << graceful.detail;
@@ -133,6 +142,7 @@ TEST_F(ProcessTest, GracefulStopDependsOnThePlatformMechanism) {
     EXPECT_EQ(graceful.outcome, TerminationOutcome::Failed) << graceful.detail;
     EXPECT_EQ(process_terminate(cooperative.pid, false).outcome, TerminationOutcome::Terminated);
   }
+  ASSERT_TRUE(fs_remove_tree(directory, error)) << error;
 }
 
 TEST_F(ProcessTest, RedirectsStandardStreamsToTheLogFile) {
