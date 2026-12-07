@@ -25,7 +25,10 @@ set(GDA_CLI_FOUNDATION_SOURCES
     src/cli/model/envelope.cpp
     src/cli/model/payload.cpp
     src/cli/model/version_output.cpp
-    src/cli/spec/command_spec.cpp)
+    src/cli/spec/command_spec.cpp
+    src/cli/spec/command_tokens.cpp
+    src/cli/spec/global_flags.cpp
+    src/cli/spec/parse_options.cpp)
 
 set(GDA_CLI_MAIN_SOURCES
     src/cli/main.cpp)

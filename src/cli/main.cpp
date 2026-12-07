@@ -4,21 +4,172 @@
 
 #include <version.hpp>
 
+#include "model/envelope.hpp"
+#include "model/exit_codes.hpp"
+#include "model/json_value.hpp"
 #include "model/version_output.hpp"
 #include "platform/platform.hpp"
 #include "platform/stdio.hpp"
+#include "spec/command_spec.hpp"
+#include "spec/command_tokens.hpp"
+#include "spec/parse_options.hpp"
 
 namespace {
 
-constexpr char kHelpPlaceholder[] =
-    "gda-cpp is under construction; this build implements --version and --help only.\n";
+using gda::cli::model::EnvelopeMeta;
+using gda::cli::model::ExitCode;
+using gda::cli::model::JsonValue;
 
-constexpr char kUnsupportedMessage[] =
-    "[gda] gda-cpp is under construction; only --version and --help are implemented\n";
+constexpr char kRootHelpPlaceholder[] =
+    "gda-cpp is under construction; root help and command help arrive with the help generator.\n";
 
-int emit(std::string_view text) {
-  if (gda::cli::platform::interrupted()) return gda::cli::platform::interrupt_exit_code();
-  return gda::cli::platform::write_stdout(text) ? 0 : 3;
+constexpr char kNotImplementedPrefix[] = "[gda] gda-cpp is under construction; ";
+
+bool contains_token(const std::vector<std::string>& args, std::string_view token) {
+  for (const std::string& entry : args) {
+    if (entry == token) return true;
+  }
+  return false;
+}
+
+std::string format_error(const std::string& value) {
+  return "--format must be json, got: " + value + ". Use --export-format for trace exports.";
+}
+
+bool precheck_format(const std::vector<std::string>& args, std::string& error) {
+  std::string value;
+  bool has_format = false;
+  for (std::size_t index = 0; index < args.size(); ++index) {
+    const std::string& token = args[index];
+    if (token == "--format") {
+      if (index + 1 < args.size()) value = args[index + 1];
+      has_format = true;
+      break;
+    }
+    if (token.rfind("--format=", 0) == 0) {
+      value = token.substr(9);
+      has_format = true;
+      break;
+    }
+  }
+  if (!has_format) {
+    for (const std::string& token : args) {
+      if (token == "--json") {
+        value = "json";
+        has_format = true;
+        break;
+      }
+    }
+  }
+  if (!has_format || value == "json") return true;
+  error = format_error(value);
+  return false;
+}
+
+EnvelopeMeta envelope_meta(const gda::cli::spec::OptionsView& options) {
+  EnvelopeMeta meta;
+  options.option_text("id", meta.instance_id);
+  options.option_text("project", meta.project);
+  return meta;
+}
+
+int report_failure(std::string_view command, ExitCode code, const std::string& message,
+                   const std::string& suggestion, bool pretty, const EnvelopeMeta& meta) {
+  const JsonValue envelope = gda::cli::model::failure_envelope(
+      command, code, message, false, suggestion, nullptr, meta);
+  std::string text = gda::cli::model::render_json(envelope, pretty);
+  text.push_back('\n');
+  gda::cli::platform::write_stdout(text);
+  std::string line = "[gda] ";
+  line += message;
+  line.push_back('\n');
+  gda::cli::platform::write_stderr(line);
+  return gda::cli::model::exit_value(code);
+}
+
+std::string join_tokens(const std::vector<std::string>& tokens) {
+  std::string joined;
+  for (std::size_t index = 0; index < tokens.size(); ++index) {
+    if (index > 0) joined.push_back('.');
+    joined += tokens[index];
+  }
+  return joined;
+}
+
+int not_implemented(const std::string& name) {
+  std::string line = kNotImplementedPrefix;
+  line += "\"";
+  line += name;
+  line += "\" is not implemented yet\n";
+  gda::cli::platform::write_stderr(line);
+  return 3;
+}
+
+int report_group_error(const std::vector<std::string>& tokens, const gda::cli::spec::ParseFailure& failure) {
+  const std::string command = join_tokens(tokens);
+  const int code = report_failure(command, ExitCode::kUsage, failure.message, failure.suggestion, false,
+                                  EnvelopeMeta());
+  if (!failure.suggestion.empty()) {
+    std::string line = "[gda] suggestion: ";
+    line += failure.suggestion;
+    line.push_back('\n');
+    gda::cli::platform::write_stderr(line);
+  }
+  return code;
+}
+
+int run_group(const std::vector<std::string>& tokens, const std::vector<std::string>& rest) {
+  const std::string group = tokens[0];
+  const std::string sub = tokens.size() > 1 ? tokens[1] : std::string(gda::cli::spec::default_subcommand(group));
+  const std::string key = group + "." + sub;
+  const gda::cli::spec::CommandSpec* command = gda::cli::spec::find_command(key);
+  if (command == nullptr) {
+    const std::string fallback = group + "." + std::string(gda::cli::spec::default_subcommand(group));
+    command = gda::cli::spec::find_command(fallback);
+  }
+  if (command == nullptr) {
+    gda::cli::spec::ParseFailure failure;
+    failure.message = "no command spec for " + key;
+    return report_group_error(tokens, failure);
+  }
+  gda::cli::spec::OptionsView options;
+  gda::cli::spec::ParseFailure failure;
+  if (!gda::cli::spec::parse_options(*command, rest, options, failure)) {
+    return report_group_error(tokens, failure);
+  }
+  return not_implemented(key);
+}
+
+int run_legacy(const std::vector<std::string>& args) {
+  gda::cli::spec::OptionsView options;
+  gda::cli::spec::ParseFailure failure;
+  if (!gda::cli::spec::parse_global_options(args, options, failure)) {
+    const int code = report_failure("", ExitCode::kUsage, failure.message, std::string(), false, EnvelopeMeta());
+    gda::cli::platform::write_stderr(kRootHelpPlaceholder);
+    return code;
+  }
+  const bool pretty = options.boolean("--pretty");
+  if (options.boolean("--help")) {
+    gda::cli::platform::write_stdout(kRootHelpPlaceholder);
+    return 0;
+  }
+  if (options.boolean("--version")) {
+    return gda::cli::platform::write_stdout(gda::cli::model::version_envelope_line(GDA_VERSION)) ? 0 : 3;
+  }
+  if (options.positionals().empty()) {
+    const int code = report_failure("", ExitCode::kUsage, "missing command", std::string(), pretty,
+                                    envelope_meta(options));
+    gda::cli::platform::write_stderr(kRootHelpPlaceholder);
+    return code;
+  }
+  const std::string name = options.positionals()[0];
+  if (!gda::cli::spec::is_legacy_command(name)) {
+    const int code = report_failure("", ExitCode::kUsage, "unknown command: " + name, std::string(), pretty,
+                                    envelope_meta(options));
+    gda::cli::platform::write_stderr(kRootHelpPlaceholder);
+    return code;
+  }
+  return not_implemented(name);
 }
 
 }  // namespace
@@ -26,18 +177,43 @@ int emit(std::string_view text) {
 int main(int argc, char** argv) {
   gda::cli::platform::configure_binary_stdio();
   gda::cli::platform::install_interrupt_handler();
-  const std::vector<std::string> args = gda::cli::platform::command_line_arguments(argc, argv);
-  for (const std::string& token : args) {
-    if (token == "--version") {
-      return emit(gda::cli::model::version_envelope_line(GDA_VERSION));
+  std::vector<std::string> args = gda::cli::platform::command_line_arguments(argc, argv);
+  if (!args.empty()) args.erase(args.begin());
+
+  std::string format_error_text;
+  if (!precheck_format(args, format_error_text)) {
+    return report_failure("", ExitCode::kUsage, format_error_text, std::string(), false, EnvelopeMeta());
+  }
+
+  const gda::cli::spec::CommandTokens tokens = gda::cli::spec::extract_command_tokens(args);
+  std::vector<std::string> rest;
+  rest.reserve(args.size());
+  for (std::size_t index = 0; index < args.size(); ++index) {
+    bool is_token = false;
+    for (const std::size_t position : tokens.indexes) {
+      if (position == index) {
+        is_token = true;
+        break;
+      }
+    }
+    if (!is_token) rest.push_back(args[index]);
+  }
+
+  if (contains_token(args, "--help")) {
+    gda::cli::platform::write_stdout(kRootHelpPlaceholder);
+    return 0;
+  }
+  if (tokens.tokens.empty()) return run_legacy(args);
+  if (gda::cli::spec::is_group_runner(tokens.tokens[0])) return run_group(tokens.tokens, rest);
+  if (gda::cli::spec::is_group_name(tokens.tokens[0])) {
+    const gda::cli::spec::CommandSpec* command = gda::cli::spec::resolve_command(tokens.tokens);
+    if (command != nullptr) {
+      gda::cli::spec::OptionsView options;
+      gda::cli::spec::ParseFailure failure;
+      if (!gda::cli::spec::parse_options(*command, rest, options, failure)) {
+        return report_group_error(tokens.tokens, failure);
+      }
     }
   }
-  for (const std::string& token : args) {
-    if (token == "--help") {
-      return emit(kHelpPlaceholder);
-    }
-  }
-  if (gda::cli::platform::interrupted()) return gda::cli::platform::interrupt_exit_code();
-  gda::cli::platform::write_stderr(kUnsupportedMessage);
-  return 3;
+  return run_legacy(args);
 }
