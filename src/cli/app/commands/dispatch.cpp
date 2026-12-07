@@ -3,12 +3,15 @@
 #include <string>
 #include <vector>
 
+#include "app/commands/batch.hpp"
 #include "app/commands/cache.hpp"
+#include "app/commands/call.hpp"
 #include "app/commands/docs.hpp"
 #include "app/commands/doctor.hpp"
 #include "app/commands/editor.hpp"
 #include "app/commands/logs.hpp"
 #include "app/commands/project.hpp"
+#include "app/commands/shell.hpp"
 #include "app/commands/skills.hpp"
 #include "app/commands/tool.hpp"
 #include "app/commands/trace.hpp"
@@ -27,11 +30,11 @@ int usage_failure(const CommandContext& context, const std::string& command, con
 
 bool dispatch_supported(std::string_view group) {
   return group == "editor" || group == "project" || group == "tool" || group == "logs" ||
-         group == "trace" || group == "doctor";
+         group == "trace" || group == "doctor" || group == "shell";
 }
 
 bool legacy_supported(std::string_view name) {
-  return name == "docs" || name == "skills" || name == "cache";
+  return name == "docs" || name == "skills" || name == "cache" || name == "call" || name == "batch";
 }
 
 int dispatch_legacy(std::string_view name, const std::vector<std::string>& positional,
@@ -57,6 +60,8 @@ int dispatch_legacy(std::string_view name, const std::vector<std::string>& posit
     return usage_failure(context, "skills." + sub, "unknown skills subcommand: " + sub +
                                                                   " (expected list, show, or sync)");
   }
+  if (name == "call") return tool_call(context, positional);
+  if (name == "batch") return batch_run(context, positional);
   if (name == "cache") {
     if (positional.size() > 1) {
       return usage_failure(context, "cache", "cache takes at most one subcommand: list|info|clear");
@@ -122,7 +127,12 @@ int dispatch_group(std::string_view group, const std::string& sub, const std::ve
     if (sub == "diagnose") return doctor_diagnose(context);
     return usage_failure(context, "doctor." + sub, "unknown doctor subcommand: " + sub + " (expected run/diagnose)");
   }
+  if (group == "shell") {
+    if (sub == "run") return shell_run(context, std::string());
+    return usage_failure(context, "shell." + sub, "unknown shell subcommand: " + sub + " (expected run)");
+  }
   if (group == "tool") {
+    if (sub == "call") return tool_call(context, positional);
     if (sub == "list") return tool_list(context);
     if (sub == "categories") return tool_categories(context);
     if (sub == "search") return tool_search(context, positional);

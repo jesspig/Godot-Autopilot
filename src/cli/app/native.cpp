@@ -19,19 +19,32 @@ constexpr int kAuthTimeoutMillis = 1000;
 
 NativeCall native_call(const services::session::Endpoint& endpoint, std::string method,
                        const std::vector<services::gcp::RequestParam>& params, std::string instance_id,
-                       int timeout_millis) {
+                       int timeout_millis, const ChannelFactory& factory) {
   NativeCall call;
-  services::session::SocketChannel channel;
   std::string error;
-  if (!channel.connect(endpoint, kAuthTimeoutMillis * 5, error)) {
-    call.message = "native IPC connection failed (" + services::session::endpoint_label(endpoint) + "): " + error;
-    call.suggestion = kSuggestion;
-    return call;
+  std::unique_ptr<services::session::Channel> channel;
+  if (factory) {
+    channel = factory(endpoint, kAuthTimeoutMillis * 5, error);
+    if (!channel) {
+      call.message =
+          "native IPC connection failed (" + services::session::endpoint_label(endpoint) + "): " + error;
+      call.suggestion = kSuggestion;
+      return call;
+    }
+  } else {
+    std::unique_ptr<services::session::SocketChannel> socket(new services::session::SocketChannel());
+    if (!socket->connect(endpoint, kAuthTimeoutMillis * 5, error)) {
+      call.message =
+          "native IPC connection failed (" + services::session::endpoint_label(endpoint) + "): " + error;
+      call.suggestion = kSuggestion;
+      return call;
+    }
+    channel.reset(socket.release());
   }
   services::session::SessionLimits limits;
   limits.auth_timeout_millis = kAuthTimeoutMillis;
   limits.request_timeout_millis = timeout_millis > 0 ? timeout_millis : 30000;
-  services::session::Session session(channel, endpoint, limits);
+  services::session::Session session(*channel, endpoint, limits);
   services::session::SessionError session_error;
   if (!session.authenticate(session_error)) {
     call.message = session_error.message;

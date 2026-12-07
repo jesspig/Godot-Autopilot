@@ -50,6 +50,28 @@ bool is_protocol_tool(std::string_view name) {
   return name == "ping" || name == "search_tools" || name == "list_categories" || name == "get_tool_detail";
 }
 
+std::string tool_risk(std::string_view tool) {
+  static const std::string_view kHigh[] = {"code_execute", "delete_scene_node", "execute_script",
+                                           "game_scene_control", "game_stop", "os_process", "shell_run"};
+  static const std::string_view kLow[] = {"get_debugger_scene_tree", "get_editor_state", "game_state",
+                                          "get_tool_detail", "list_categories", "ping", "physics_query",
+                                          "search_tools", "system_status"};
+  static const std::string_view kPrefixes[] = {"audio_",  "cache_", "debug_", "editor_", "game_",
+                                               "install_", "job_",  "monitor_", "os_",    "project_",
+                                               "resource_", "scene_", "script_", "tilemap_", "trace_",
+                                               "update_"};
+  for (const std::string_view name : kHigh) {
+    if (tool == name) return "high";
+  }
+  for (const std::string_view name : kLow) {
+    if (tool == name) return "none";
+  }
+  for (const std::string_view prefix : kPrefixes) {
+    if (tool.size() >= prefix.size() && tool.compare(0, prefix.size(), prefix) == 0) return "high";
+  }
+  return "none";
+}
+
 model::JsonValue string_array(const std::vector<std::string>& values) {
   model::JsonValue array = model::JsonValue::array();
   for (const std::string& value : values) array.push(model::JsonValue::string(value));

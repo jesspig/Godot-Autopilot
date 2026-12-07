@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -20,9 +22,12 @@ struct NativeCall {
   model::JsonValue result;
 };
 
+using ChannelFactory = std::function<std::unique_ptr<services::session::Channel>(
+    const services::session::Endpoint&, int, std::string&)>;
+
 NativeCall native_call(const services::session::Endpoint& endpoint, std::string method,
                        const std::vector<services::gcp::RequestParam>& params, std::string instance_id,
-                       int timeout_millis);
+                       int timeout_millis, const ChannelFactory& factory = ChannelFactory());
 
 }  // namespace app
 }  // namespace cli
