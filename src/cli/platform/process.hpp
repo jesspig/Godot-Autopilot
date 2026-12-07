@@ -41,6 +41,7 @@ std::int64_t process_current_pid();
 bool process_is_alive(std::int64_t pid);
 bool process_start_time_millis(std::int64_t pid, std::int64_t& epoch_millis);
 void process_reap(std::int64_t pid);
+bool process_wait_for(std::int64_t pid, int timeout_millis, int& exit_code);
 bool process_executable_path(std::string& out);
 Termination process_terminate(std::int64_t pid, bool graceful);
 StopRequest process_request_graceful_stop(std::int64_t pid);

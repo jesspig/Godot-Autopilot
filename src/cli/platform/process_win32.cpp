@@ -288,6 +288,20 @@ bool process_is_alive(std::int64_t pid) {
 
 void process_reap(std::int64_t pid) { (void)pid; }
 
+bool process_wait_for(std::int64_t pid, int timeout_millis, int& exit_code) {
+  exit_code = -1;
+  if (pid <= 0) return false;
+  const HandleGuard handle(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+                                       static_cast<DWORD>(pid)));
+  if (!handle.valid()) return false;
+  const DWORD wait = WaitForSingleObject(handle.handle, timeout_millis <= 0 ? INFINITE : static_cast<DWORD>(timeout_millis));
+  if (wait != WAIT_OBJECT_0) return false;
+  DWORD code = 0;
+  if (GetExitCodeProcess(handle.handle, &code) == FALSE) return false;
+  exit_code = static_cast<int>(code);
+  return true;
+}
+
 bool process_start_time_millis(std::int64_t pid, std::int64_t& epoch_millis) {
   epoch_millis = 0;
   if (pid <= 0) return false;

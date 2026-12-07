@@ -51,6 +51,10 @@ set(GDA_CLI_FOUNDATION_SOURCES
     src/cli/app/commands/trace.cpp
     src/cli/services/crypto/sha256.cpp
     src/cli/services/gcp/request.cpp
+    src/cli/services/archive/crc32.cpp
+    src/cli/services/archive/download.cpp
+    src/cli/services/archive/inflate.cpp
+    src/cli/services/archive/zip.cpp
     src/cli/services/skills/asset.cpp
     src/cli/services/skills/install.cpp
     src/cli/services/store/cache.cpp

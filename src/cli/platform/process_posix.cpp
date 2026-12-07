@@ -239,6 +239,26 @@ bool process_is_alive(std::int64_t pid) {
   return !process_is_zombie(static_cast<pid_t>(pid));
 }
 
+bool process_wait_for(std::int64_t pid, int timeout_millis, int& exit_code) {
+  exit_code = -1;
+  if (pid <= 0) return false;
+  const std::int64_t deadline = clock_monotonic_millis() + (timeout_millis <= 0 ? 600000 : timeout_millis);
+  for (;;) {
+    int status = 0;
+    const pid_t result = waitpid(static_cast<pid_t>(pid), &status, WNOHANG);
+    if (result == static_cast<pid_t>(pid)) {
+      exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : (128 + WTERMSIG(status));
+      return true;
+    }
+    if (result < 0 && errno == ECHILD) {
+      exit_code = 0;
+      return true;
+    }
+    if (clock_monotonic_millis() >= deadline) return false;
+    sleep_millis(25);
+  }
+}
+
 void process_reap(std::int64_t pid) {
   if (pid <= 0) return;
   int status = 0;
