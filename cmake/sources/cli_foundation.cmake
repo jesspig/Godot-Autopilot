@@ -42,6 +42,7 @@ set(GDA_CLI_FOUNDATION_SOURCES
     src/cli/app/commands/call.cpp
     src/cli/app/commands/dispatch.cpp
     src/cli/app/commands/docs.cpp
+    src/cli/app/commands/domain.cpp
     src/cli/app/commands/doctor.cpp
     src/cli/app/commands/logs.cpp
     src/cli/app/commands/shell.cpp

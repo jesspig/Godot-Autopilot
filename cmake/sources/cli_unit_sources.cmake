@@ -23,6 +23,7 @@ set(GDA_CLI_UNIT_BUSINESS_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/call.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/dispatch.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/docs.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/domain.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/doctor.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/logs.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/shell.cpp

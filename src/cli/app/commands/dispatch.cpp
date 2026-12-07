@@ -8,6 +8,7 @@
 #include "app/commands/call.hpp"
 #include "app/commands/docs.hpp"
 #include "app/commands/doctor.hpp"
+#include "app/commands/domain.hpp"
 #include "app/commands/editor.hpp"
 #include "app/commands/logs.hpp"
 #include "app/commands/project.hpp"
@@ -16,6 +17,7 @@
 #include "app/commands/tool.hpp"
 #include "app/commands/trace.hpp"
 #include "app/output.hpp"
+#include "spec/command_tokens.hpp"
 
 namespace gda {
 namespace cli {
@@ -30,7 +32,9 @@ int usage_failure(const CommandContext& context, const std::string& command, con
 
 bool dispatch_supported(std::string_view group) {
   return group == "editor" || group == "project" || group == "tool" || group == "logs" ||
-         group == "trace" || group == "doctor" || group == "shell";
+         group == "trace" || group == "doctor" || group == "shell" || group == "scene" ||
+         group == "script" || group == "resource" || group == "game" || group == "debug" ||
+         group == "test" || group == "monitor" || group == "job";
 }
 
 bool legacy_supported(std::string_view name) {
@@ -140,8 +144,18 @@ int dispatch_group(std::string_view group, const std::string& sub, const std::ve
     return usage_failure(context, "tool." + sub,
                          "unknown tool subcommand: " + sub + " (expected list/search/describe/categories)");
   }
-  return usage_failure(context, std::string(group) + "." + sub, "unsupported command group: " +
-                                                                       std::string(group));
+  const gda::cli::spec::CommandSpec* command =
+      gda::cli::spec::find_command(std::string(group) + "." + sub);
+  if (command == nullptr) {
+    const std::string fallback =
+        std::string(group) + "." + std::string(gda::cli::spec::default_subcommand(group));
+    command = gda::cli::spec::find_command(fallback);
+  }
+  if (command == nullptr) {
+    return usage_failure(context, std::string(group) + "." + sub,
+                         "no command spec for " + std::string(group) + "." + sub);
+  }
+  return domain_command(context, *command, sub, positional);
 }
 
 }  // namespace app
