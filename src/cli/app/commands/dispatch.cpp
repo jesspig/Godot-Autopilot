@@ -69,9 +69,7 @@ int dispatch_legacy(std::string_view name, const std::vector<std::string>& posit
                                         "status and clear.");
   }
   if (name == "skills") {
-    if (positional.empty()) {
-      return usage_failure(context, "skills", "skills requires a subcommand: list, show <name>, or sync");
-    }
+    if (positional.empty()) return skills_list(context);
     const std::string sub = positional[0];
     if (sub == "list") return skills_list(context);
     if (sub == "show") {
@@ -163,6 +161,33 @@ int dispatch_group(std::string_view group, const std::string& sub, const std::ve
   if (group == "shell") {
     if (sub == "run") return shell_run(context, std::string());
     return usage_failure(context, "shell." + sub, "unknown shell subcommand: " + sub + " (expected run)");
+  }
+  if (group == "docs") {
+    if (sub == "status") return docs_status(context);
+    if (sub == "sync") return docs_sync(context);
+    if (sub == "clear") return docs_clear(context);
+    if (sub == "search") return docs_search(context, positional);
+    if (sub == "class") return docs_class(context, positional);
+    if (sub == "member") return docs_member(context, positional);
+    return usage_failure(context, "docs." + sub, "unknown docs subcommand: " + sub);
+  }
+  if (group == "skills") {
+    if (sub == "list") return skills_list(context);
+    if (sub == "show") return skills_show(context, positional);
+    if (sub == "sync") return skills_sync(context);
+    return usage_failure(context, "skills." + sub, "unknown skills subcommand: " + sub);
+  }
+  if (group == "install") {
+    if (sub == "skills") return install_skills(context);
+    if (sub == "plugin") return install_plugin(context);
+    return usage_failure(context, "install." + sub, "install requires skills or plugin");
+  }
+  if (group == "update") return update_run(context);
+  if (group == "cache") {
+    if (sub == "list") return cache_list(context);
+    if (sub == "info") return cache_info(context);
+    if (sub == "clear" || sub == "clean") return cache_clear(context);
+    return usage_failure(context, "cache." + sub, "unknown cache subcommand: " + sub);
   }
   if (group == "tool") {
     if (sub == "call") return tool_call(context, positional);

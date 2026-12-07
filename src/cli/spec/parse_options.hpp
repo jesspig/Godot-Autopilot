@@ -44,6 +44,13 @@ class OptionsView {
   bool option_text(std::string_view key, std::string& out) const;
 
   const std::vector<std::string>& positionals() const { return positionals_; }
+  void remove_leading_positionals(std::size_t count) {
+    if (count >= positionals_.size()) {
+      positionals_.clear();
+      return;
+    }
+    positionals_.erase(positionals_.begin(), positionals_.begin() + static_cast<std::ptrdiff_t>(count));
+  }
   const std::vector<OptionValue>& values() const { return values_; }
 
   void clear();

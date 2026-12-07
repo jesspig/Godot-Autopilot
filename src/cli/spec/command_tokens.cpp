@@ -73,6 +73,21 @@ bool is_group_name(std::string_view name) {
   return false;
 }
 
+const CommandSpec* find_alias(std::string_view text, std::size_t& consumed_words) {
+  consumed_words = 0;
+  for (std::size_t index = 0; index < kAliasCount; ++index) {
+    if (kAliases[index].from != text) continue;
+    const CommandSpec* command = find_command(kAliases[index].to);
+    if (command == nullptr) return nullptr;
+    consumed_words = 1;
+    for (const char ch : text) {
+      if (ch == ' ') ++consumed_words;
+    }
+    return command;
+  }
+  return nullptr;
+}
+
 const CommandSpec* resolve_command(const std::vector<std::string>& tokens) {
   if (tokens.empty()) return nullptr;
   if (tokens.size() >= 2 && is_group_name(tokens[0])) {

@@ -201,9 +201,18 @@ std::string cli_home_path(const std::string& plugin_root) {
 }
 
 int run_group(const std::vector<std::string>& tokens, const std::vector<std::string>& rest) {
-  const std::string group = tokens[0];
-  const std::string sub =
-      tokens.size() > 1 ? tokens[1] : std::string(gda::cli::spec::default_subcommand(group));
+  std::string group = tokens[0];
+  std::string sub = tokens.size() > 1 ? tokens[1] : std::string(gda::cli::spec::default_subcommand(group));
+  std::size_t alias_words = 0;
+  const gda::cli::spec::CommandSpec* alias = nullptr;
+  if (!gda::cli::spec::is_group_name(group)) {
+    alias = tokens.size() > 1 ? gda::cli::spec::find_alias(group + " " + sub, alias_words) : nullptr;
+    if (alias == nullptr) alias = gda::cli::spec::find_alias(group, alias_words);
+  }
+  if (alias != nullptr) {
+    group = std::string(alias->group);
+    sub = std::string(alias->subcommand);
+  }
   const std::string key = group + "." + sub;
   const gda::cli::spec::CommandSpec* command = gda::cli::spec::find_command(key);
   if (command == nullptr) {
@@ -264,6 +273,40 @@ int run_legacy(const std::vector<std::string>& args) {
     context.pretty = pretty;
     std::vector<std::string> positional(options.positionals().begin() + 1, options.positionals().end());
     return gda::cli::app::dispatch_legacy(name, positional, context);
+  }
+  {
+    std::vector<std::string> positional(options.positionals().begin() + 1, options.positionals().end());
+    std::string alias_text = name;
+    std::size_t alias_words = 0;
+    const gda::cli::spec::CommandSpec* alias = nullptr;
+    if (!positional.empty()) {
+      std::size_t two_words = 0;
+      alias = gda::cli::spec::find_alias(name + " " + positional[0], two_words);
+      if (alias != nullptr) {
+        alias_text = name + " " + positional[0];
+        alias_words = two_words;
+      }
+    }
+    if (alias == nullptr) {
+      std::size_t one_word = 0;
+      alias = gda::cli::spec::find_alias(alias_text, one_word);
+      if (alias != nullptr) alias_words = one_word;
+    }
+    if (alias != nullptr) {
+      gda::cli::spec::OptionsView alias_options = options;
+      alias_options.remove_leading_positionals(alias_words);
+      gda::cli::app::CommandContext context;
+      context.options = &alias_options;
+      context.cwd = current_directory();
+      context.plugin_root = gda::cli::services::target::plugin_index_root();
+      context.cli_home = cli_home_path(context.plugin_root);
+      context.targets = build_target_context(context.cli_home);
+      context.pretty = pretty;
+      std::vector<std::string> rest(positional.begin() + static_cast<std::ptrdiff_t>(alias_words - 1),
+                                    positional.end());
+      return gda::cli::app::dispatch_group(std::string(alias->group), std::string(alias->subcommand), rest,
+                                           context);
+    }
   }
   return not_implemented(name);
 }
