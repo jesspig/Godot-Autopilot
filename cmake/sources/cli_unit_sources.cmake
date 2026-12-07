@@ -14,6 +14,7 @@ set(GDA_CLI_UNIT_BUSINESS_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/platform/net_win32.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/net_posix.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/process_common.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/platform/process_posix.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/process_win32.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/time.cpp)
 

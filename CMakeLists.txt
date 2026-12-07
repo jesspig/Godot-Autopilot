@@ -126,7 +126,8 @@ else()
     set(GDA_CLI_PLATFORM_TARGET_SOURCES
         ${CMAKE_SOURCE_DIR}/src/cli/platform/stdio_posix.cpp
         ${CMAKE_SOURCE_DIR}/src/cli/platform/platform_posix.cpp
-        ${CMAKE_SOURCE_DIR}/src/cli/platform/net_posix.cpp)
+        ${CMAKE_SOURCE_DIR}/src/cli/platform/net_posix.cpp
+        ${CMAKE_SOURCE_DIR}/src/cli/platform/process_posix.cpp)
 endif()
 list(APPEND GDA_CLI_PLATFORM_TARGET_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/platform/process_common.cpp
