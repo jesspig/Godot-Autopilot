@@ -40,7 +40,10 @@ function ensureDir(target: string): string {
 }
 
 export function createIsolation(label: string): Isolation {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gda-golden-" + label + "-"));
+  const base = process.env.GDA_GOLDEN_ROOT;
+  const parent = base !== undefined && base !== "" ? base : os.tmpdir();
+  fs.mkdirSync(parent, { recursive: true });
+  const root = fs.mkdtempSync(path.join(parent, "gda-golden-" + label + "-"));
   const home = ensureDir(path.join(root, "home"));
   const appdata = ensureDir(path.join(root, "appdata"));
   const tmp = ensureDir(path.join(root, "tmp"));

@@ -23,6 +23,7 @@ set(GDA_CLI_UNIT_BUSINESS_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/call.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/dispatch.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/docs.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/install.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/domain.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/doctor.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/logs.cpp
@@ -31,6 +32,8 @@ set(GDA_CLI_UNIT_BUSINESS_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/trace.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/crypto/sha256.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/gcp/request.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/services/skills/asset.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/services/skills/install.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/store/cache.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/store/registry.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/store/tasks.cpp

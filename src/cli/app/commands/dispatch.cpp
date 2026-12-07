@@ -8,6 +8,7 @@
 #include "app/commands/call.hpp"
 #include "app/commands/docs.hpp"
 #include "app/commands/doctor.hpp"
+#include "app/commands/install.hpp"
 #include "app/commands/domain.hpp"
 #include "app/commands/editor.hpp"
 #include "app/commands/logs.hpp"
@@ -38,7 +39,8 @@ bool dispatch_supported(std::string_view group) {
 }
 
 bool legacy_supported(std::string_view name) {
-  return name == "docs" || name == "skills" || name == "cache" || name == "call" || name == "batch";
+  return name == "docs" || name == "skills" || name == "cache" || name == "call" || name == "batch" ||
+         name == "install";
 }
 
 int dispatch_legacy(std::string_view name, const std::vector<std::string>& positional,
@@ -61,8 +63,15 @@ int dispatch_legacy(std::string_view name, const std::vector<std::string>& posit
       std::vector<std::string> rest(positional.begin() + 1, positional.end());
       return skills_show(context, rest);
     }
+    if (sub == "sync") return skills_sync(context);
     return usage_failure(context, "skills." + sub, "unknown skills subcommand: " + sub +
                                                                   " (expected list, show, or sync)");
+  }
+  if (name == "install") {
+    const std::string sub = positional.empty() ? std::string("skills") : positional[0];
+    if (sub == "skills") return install_skills(context);
+    return usage_failure(context, "install." + sub,
+                         "install " + sub + " is not available in this build yet.");
   }
   if (name == "call") return tool_call(context, positional);
   if (name == "batch") return batch_run(context, positional);

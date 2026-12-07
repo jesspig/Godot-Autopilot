@@ -42,6 +42,7 @@ set(GDA_CLI_FOUNDATION_SOURCES
     src/cli/app/commands/call.cpp
     src/cli/app/commands/dispatch.cpp
     src/cli/app/commands/docs.cpp
+    src/cli/app/commands/install.cpp
     src/cli/app/commands/domain.cpp
     src/cli/app/commands/doctor.cpp
     src/cli/app/commands/logs.cpp
@@ -50,6 +51,8 @@ set(GDA_CLI_FOUNDATION_SOURCES
     src/cli/app/commands/trace.cpp
     src/cli/services/crypto/sha256.cpp
     src/cli/services/gcp/request.cpp
+    src/cli/services/skills/asset.cpp
+    src/cli/services/skills/install.cpp
     src/cli/services/store/cache.cpp
     src/cli/services/store/registry.cpp
     src/cli/services/store/tasks.cpp
