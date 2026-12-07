@@ -15,7 +15,7 @@
 ## 准备
 
 1. 构建本机 GDExtension 产物：`cmake --preset debug && cmake --build --preset debug`（产物如 `build/godot-autopilot.dll` / `build/libgodot-autopilot.so`）。
-2. 准备 CLI：可用编译后的独立二进制（`bun build cli/bin/gda.ts --compile --outfile dist/gda`），或 `bun` + `cli/bin/gda.ts`。
+2. 准备 CLI：用 CMake 构建独立二进制（`cmake --build --preset debug --target gda_cli`，产物 `build/debug/gda-cpp`）。
 3. Godot 固定版本：`4.7.2.stable.mono.official.ed1daf0bf`。版本不符直接失败，不自动升级。
 
 ## 运行

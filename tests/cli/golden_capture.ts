@@ -292,7 +292,7 @@ export function buildGolden(runner: Runner, out: string, timeoutMs: number, filt
 
 function main(): number {
   const args = parseArgs(process.argv.slice(2));
-  const runner: Runner = { command: process.execPath, prefixArgs: [args.cli], label: "cli/bin/gda.ts" };
+  const runner: Runner = { command: args.cli, prefixArgs: [], label: path.relative(ROOT, args.cli).split(path.sep).join("/") };
   const manifest = buildGolden(runner, args.out, args.timeoutMs, args.filter);
   const kinds = Object.entries(manifest.kinds)
     .map(([kind, count]) => kind + "=" + String(count))

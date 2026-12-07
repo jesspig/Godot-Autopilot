@@ -863,7 +863,7 @@ class Runner {
           observed: { exit: result.code, request_sent: requestSent, message, recovered_exit: recovered.code },
           ok: null,
           status: "skip",
-          error: "mid-flight timeout was not reproducible: the call completed before --timeout 1 elapsed; CLI no-resend semantics stay covered by cli/tests/ipc_no_resend.test.ts",
+          error: "mid-flight timeout was not reproducible: the call completed before --timeout 1 elapsed; CLI no-resend semantics stay covered by the cli_unit call tests",
           stdout: result.stdout,
           stderr: result.stderr,
         };

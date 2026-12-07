@@ -67,17 +67,39 @@ TEST(SkillsAsset, MatchesTheEmbeddedAssetDigests) {
   EXPECT_FALSE(asset.version.empty());
 
   const std::string repo_root = gda::cli::platform::path_parent(skills_root);
-  const std::string asset_file =
-      gda::cli::platform::path_join(gda::cli::platform::path_join(repo_root, "cli"), "assets/skills.json");
+  const std::string golden_file = gda::cli::platform::path_join(
+      gda::cli::platform::path_join(gda::cli::platform::path_join(repo_root, "tests"), "data/cli_golden"),
+      "golden.jsonl");
   std::string text;
-  ASSERT_TRUE(gda::cli::platform::fs_read_file(asset_file, text, error)) << error;
+  ASSERT_TRUE(gda::cli::platform::fs_read_file(golden_file, text, error)) << error;
   gda::cli::model::JsonValue document;
   std::string parse_error;
-  ASSERT_TRUE(gda::cli::model::parse_json(text, document, parse_error)) << parse_error;
-  const gda::cli::model::JsonValue* digest = document.find("content_digest");
+  bool found = false;
+  std::size_t start = 0;
+  while (start <= text.size() && !found) {
+    const std::size_t end = text.find('\n', start);
+    const std::string line = end == std::string::npos ? text.substr(start) : text.substr(start, end - start);
+    if (line.find("\"cmd.install.skills.base\"") != std::string::npos) {
+      found = gda::cli::model::parse_json(line, document, parse_error);
+      break;
+    }
+    if (end == std::string::npos) break;
+    start = end + 1;
+  }
+  ASSERT_TRUE(found) << "cmd.install.skills.base golden not found";
+  const gda::cli::model::JsonValue* stdout_field = document.find("stdout");
+  ASSERT_NE(stdout_field, nullptr);
+  gda::cli::model::JsonValue envelope;
+  std::string envelope_error;
+  ASSERT_TRUE(gda::cli::model::parse_json(stdout_field->as_string(), envelope, envelope_error)) << envelope_error;
+  const gda::cli::model::JsonValue* payload = envelope.find("data");
+  ASSERT_NE(payload, nullptr);
+  const gda::cli::model::JsonValue* digest = payload->find("content_digest");
+  const gda::cli::model::JsonValue* tree = payload->find("tree_digest");
   ASSERT_NE(digest, nullptr);
+  ASSERT_NE(tree, nullptr);
   EXPECT_EQ(asset.content_digest, digest->as_string());
-  EXPECT_EQ(asset.tree_digest.size(), 64u);
+  EXPECT_EQ(asset.tree_digest, tree->as_string());
 }
 
 TEST_F(SkillsTest, InstallsFilesAndManifestThenVerifies) {

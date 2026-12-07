@@ -648,61 +648,6 @@ export function checkAll(en: Tree, contract: Contract): Violation[] {
   return violations.sort((a, b) => `${a.file}:${a.line}:${a.rule}`.localeCompare(`${b.file}:${b.line}:${b.rule}`));
 }
 
-function checkAsset(root: string, en: Tree, violations: Violation[]): void {
-  const assetPath = path.join(root, "cli", "assets", "skills.json");
-  const version = fs.readFileSync(path.join(root, "VERSION"), "utf8").trim();
-  let asset: { version?: unknown; files?: unknown };
-  try {
-    asset = JSON.parse(fs.readFileSync(assetPath, "utf8")) as typeof asset;
-  } catch (error) {
-    violations.push({
-      file: "cli/assets/skills.json",
-      line: 1,
-      rule: "asset-drift",
-      message: `cannot read the embedded skills asset: ${error instanceof Error ? error.message : String(error)}`,
-    });
-    return;
-  }
-  if (asset.version !== version) {
-    violations.push({
-      file: "cli/assets/skills.json",
-      line: 1,
-      rule: "asset-drift",
-      message: `asset version ${String(asset.version)} does not match VERSION ${version}`,
-    });
-  }
-  for (const [label, files, key] of [
-    ["files", en, "files"],
-  ] as const) {
-    const embedded = asset[key];
-    if (embedded === null || typeof embedded !== "object") {
-      violations.push({ file: "cli/assets/skills.json", line: 1, rule: "asset-drift", message: `missing ${label}` });
-      continue;
-    }
-    const record = embedded as Record<string, unknown>;
-    for (const [relative, content] of Object.entries(files)) {
-      if (record[relative] !== content) {
-        violations.push({
-          file: "cli/assets/skills.json",
-          line: 1,
-          rule: "asset-drift",
-          message: `${label} is stale for ${relative}; run bun cli/scripts/build-skills-asset.ts`,
-        });
-      }
-    }
-    for (const relative of Object.keys(record)) {
-      if (files[relative] === undefined) {
-        violations.push({
-          file: "cli/assets/skills.json",
-          line: 1,
-          rule: "asset-drift",
-          message: `${label} contains a removed file ${relative}; run bun cli/scripts/build-skills-asset.ts`,
-        });
-      }
-    }
-  }
-}
-
 function sampleTree(overrides: Record<string, string>): Tree {
   const tree: Tree = {};
   for (const book of BOOKS) {
@@ -776,7 +721,6 @@ function main(): void {
   }
   const en = collectTree(path.join(root, "skills"));
   const violations = checkAll(en, contract);
-  checkAsset(root, en, violations);
   if (violations.length > 0) {
     for (const violation of violations) {
       process.stderr.write(`${violation.file}:${violation.line}: [${violation.rule}] ${violation.message}\n`);

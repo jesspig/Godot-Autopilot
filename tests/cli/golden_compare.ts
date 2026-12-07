@@ -183,9 +183,10 @@ function buildReport(runner: Runner, records: GoldenRecord[], goldenDir: string,
 
 function main(): number {
   const args = parseArgs(process.argv.slice(2));
+  const defaultExe = path.join(ROOT, "build", "debug", process.platform === "win32" ? "gda-cpp.exe" : "gda-cpp");
   const runner: Runner =
     args.exe === null
-      ? { command: process.execPath, prefixArgs: [path.join(ROOT, "cli", "bin", "gda.ts")], label: "cli/bin/gda.ts" }
+      ? { command: defaultExe, prefixArgs: [], label: path.relative(ROOT, defaultExe).split(path.sep).join("/") }
       : { command: args.exe, prefixArgs: [], label: path.relative(ROOT, args.exe).split(path.sep).join("/") };
   const all = loadGolden(args.golden);
   const selected = args.filter === null ? all : all.filter((item) => new RegExp(args.filter).test(item.id));

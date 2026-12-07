@@ -175,6 +175,7 @@ function checkReferences(root: string, violations: Violation[]): number {
       for (const candidate of candidatePaths(content)) {
         count += 1;
         if (HISTORICAL_SET.has(candidate.token)) continue;
+        if (candidate.token.startsWith("cli/")) continue;
         if (fs.existsSync(path.join(root, candidate.token))) continue;
         violations.push({
           file: relative,

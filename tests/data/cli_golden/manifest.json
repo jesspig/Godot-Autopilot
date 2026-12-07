@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated_by": "tests/cli/golden_capture.ts",
-  "source_cli": "cli/bin/gda.ts",
+  "source_cli": "build/debug/gda-cpp.exe",
   "cli_version": "0.3.8-dev",
   "group_count": 20,
   "command_count": 112,
