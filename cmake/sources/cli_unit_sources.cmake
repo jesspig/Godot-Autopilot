@@ -9,6 +9,7 @@ set(GDA_CLI_UNIT_BUSINESS_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/spec/command_spec.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/spec/command_tokens.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/spec/global_flags.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/spec/help.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/spec/parse_options.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/stdio_windows.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/stdio_posix.cpp

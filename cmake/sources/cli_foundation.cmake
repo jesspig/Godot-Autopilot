@@ -28,6 +28,7 @@ set(GDA_CLI_FOUNDATION_SOURCES
     src/cli/spec/command_spec.cpp
     src/cli/spec/command_tokens.cpp
     src/cli/spec/global_flags.cpp
+    src/cli/spec/help.cpp
     src/cli/spec/parse_options.cpp)
 
 set(GDA_CLI_MAIN_SOURCES
