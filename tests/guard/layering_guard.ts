@@ -37,7 +37,7 @@ const RULES: readonly Rule[] = [
   },
 ];
 
-type Violation = [string, number, string, string];
+type Violation = [string, string, number, string];
 
 function readSource(file: string): string | null {
   try {

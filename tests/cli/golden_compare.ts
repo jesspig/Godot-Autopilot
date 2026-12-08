@@ -189,7 +189,8 @@ function main(): number {
       ? { command: defaultExe, prefixArgs: [], label: path.relative(ROOT, defaultExe).split(path.sep).join("/") }
       : { command: args.exe, prefixArgs: [], label: path.relative(ROOT, args.exe).split(path.sep).join("/") };
   const all = loadGolden(args.golden);
-  const selected = args.filter === null ? all : all.filter((item) => new RegExp(args.filter).test(item.id));
+  const pattern = args.filter === null ? null : new RegExp(args.filter);
+  const selected = pattern === null ? all : all.filter((item) => pattern.test(item.id));
   const report = buildReport(runner, selected, args.golden, args.maxDiffs);
   if (args.report !== null) {
     fs.mkdirSync(path.dirname(args.report), { recursive: true });

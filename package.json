@@ -2,7 +2,8 @@
   "name": "godot-autopilot-dev",
   "private": true,
   "scripts": {
-    "gda-dev-tools": "bun devtools/main.ts"
+    "gda-dev-tools": "bun devtools/main.ts",
+    "typecheck": "bun x tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
     "@clack/prompts": "^1.9.0",

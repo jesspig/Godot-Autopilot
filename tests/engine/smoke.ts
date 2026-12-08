@@ -129,7 +129,7 @@ function runCmd(cmd: string, args: string[], timeoutMs: number): CmdResult {
     maxBuffer: 32 * 1024 * 1024,
     windowsHide: true,
   });
-  const code = result.error?.code;
+  const code = (result.error as NodeJS.ErrnoException | undefined)?.code;
   const timedOut = code === "ETIMEDOUT" || /timed out|timeout/i.test(result.error?.message ?? "");
   return {
     args,
