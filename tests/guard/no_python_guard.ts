@@ -13,9 +13,11 @@ const SKIP_DIRS = new Set([
   ".venv",
   "build",
   "dist",
+  "gda_test_tmp",
   "node_modules",
   "out",
   "report",
+  "Testing",
   "third_party",
 ]);
 

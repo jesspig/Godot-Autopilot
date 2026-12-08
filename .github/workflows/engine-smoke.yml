@@ -32,6 +32,7 @@ jobs:
 
     env:
       GODOT_AUTOPILOT_CLI_HOME: ${{ github.workspace }}/.gda-home
+      SCCACHE_GHA_ENABLED: "true"
 
     steps:
       - uses: actions/checkout@v4
@@ -45,6 +46,22 @@ jobs:
 
       - name: Install Ninja
         uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.8
+
+      - name: Resolve submodule commits
+        id: submodules
+        shell: bash
+        run: echo "shas=$(git ls-files -s third_party | awk '{print $2}' | sort | tr '\n' '-')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache third_party submodules
+        uses: actions/cache@v4
+        with:
+          path: |
+            third_party/godot-cpp
+            third_party/googletest
+          key: submodules-debug-${{ runner.os }}-${{ steps.submodules.outputs.shas }}
 
       - name: Cache Godot (fixed version)
         id: cache-godot
@@ -114,8 +131,13 @@ jobs:
           fi
           echo "Godot version: $actual"
 
+      # 引擎冒烟只需要插件动态库：只建 godot-autopilot 目标，跳过 1500+ 测试可执行文件。
       - name: Build native extension
-        run: bun run gda-dev-tools build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --preset debug
+          cmake --build --preset debug --target godot-autopilot
 
       - name: Build standalone CLI
         shell: bash
@@ -168,6 +190,7 @@ jobs:
 
     env:
       GODOT_AUTOPILOT_CLI_HOME: ${{ github.workspace }}/.gda-home
+      SCCACHE_GHA_ENABLED: "true"
 
     steps:
       - uses: actions/checkout@v4
@@ -184,6 +207,22 @@ jobs:
 
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.8
+
+      - name: Resolve submodule commits
+        id: submodules
+        shell: bash
+        run: echo "shas=$(git ls-files -s third_party | awk '{print $2}' | sort | tr '\n' '-')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache third_party submodules
+        uses: actions/cache@v4
+        with:
+          path: |
+            third_party/godot-cpp
+            third_party/googletest
+          key: submodules-debug-${{ runner.os }}-${{ steps.submodules.outputs.shas }}
 
       - name: Cache Godot (fixed version)
         id: cache-godot
@@ -246,8 +285,13 @@ jobs:
           }
           Write-Host "Godot version: $actual"
 
+      # 引擎冒烟只需要插件动态库：只建 godot-autopilot 目标，跳过 1500+ 测试可执行文件。
       - name: Build native extension
-        run: bun run gda-dev-tools build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --preset debug
+          cmake --build --preset debug --target godot-autopilot
 
       - name: Build standalone CLI
         shell: pwsh

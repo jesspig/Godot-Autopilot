@@ -57,12 +57,12 @@
         { "name": "release-portable", "configurePreset": "release-portable", "configuration": "Release" }
     ],
     "testPresets": [
-        { "name": "unit",             "configurePreset": "debug", "filter": { "include": { "label": "unit" } } },
-        { "name": "guard",            "configurePreset": "debug", "filter": { "include": { "label": "guard" } } },
-        { "name": "cli",              "configurePreset": "debug", "filter": { "include": { "label": "cli" } } },
-        { "name": "debug",            "configurePreset": "debug" },
-        { "name": "debug-portable",   "configurePreset": "debug-portable",   "configuration": "Debug" },
-        { "name": "release",          "configurePreset": "release" },
-        { "name": "release-portable", "configurePreset": "release-portable", "configuration": "Release" }
+        { "name": "unit",             "configurePreset": "debug", "execution": { "jobs": 4 }, "filter": { "include": { "label": "unit" } } },
+        { "name": "guard",            "configurePreset": "debug", "execution": { "jobs": 4 }, "filter": { "include": { "label": "guard" } } },
+        { "name": "cli",              "configurePreset": "debug", "execution": { "jobs": 4 }, "filter": { "include": { "label": "cli" } } },
+        { "name": "debug",            "configurePreset": "debug", "execution": { "jobs": 4 } },
+        { "name": "debug-portable",   "configurePreset": "debug-portable",   "execution": { "jobs": 4 }, "configuration": "Debug" },
+        { "name": "release",          "configurePreset": "release", "execution": { "jobs": 4 } },
+        { "name": "release-portable", "configurePreset": "release-portable", "execution": { "jobs": 4 }, "configuration": "Release" }
     ]
 }
