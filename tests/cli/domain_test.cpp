@@ -263,7 +263,7 @@ TEST_F(DomainTest, SceneAddMapsParentFlagToParentPath) {
   EXPECT_EQ(code, 0);
   const SentRequest request = last_request(channel);
   ASSERT_TRUE(request.found);
-  EXPECT_EQ(request.method, "create_scene_node");
+  EXPECT_EQ(request.params.at("tool"), "create_scene_node");
   ASSERT_TRUE(request.params.count("parent_path"));
   EXPECT_EQ(request.params.at("parent_path"), "Root");
   ASSERT_TRUE(request.params.count("type"));
@@ -281,7 +281,7 @@ TEST_F(DomainTest, GameStartInjectsPlayAction) {
   EXPECT_EQ(code, 0);
   const SentRequest request = last_request(channel);
   ASSERT_TRUE(request.found);
-  EXPECT_EQ(request.method, "editor_scene_control");
+  EXPECT_EQ(request.params.at("tool"), "editor_scene_control");
   ASSERT_TRUE(request.params.count("action"));
   EXPECT_EQ(request.params.at("action"), "play");
   ASSERT_TRUE(request.params.count("path"));
@@ -314,7 +314,7 @@ TEST_F(DomainTest, ScriptCreateMapsSourceToSourceCode) {
   EXPECT_EQ(code, 0);
   const SentRequest request = last_request(channel);
   ASSERT_TRUE(request.found);
-  EXPECT_EQ(request.method, "create_script");
+  EXPECT_EQ(request.params.at("tool"), "create_script");
   ASSERT_TRUE(request.params.count("source_code"));
   EXPECT_EQ(request.params.at("source_code"), "extends Node");
   ASSERT_TRUE(request.params.count("extends"));
@@ -351,7 +351,7 @@ TEST_F(DomainTest, TestListSendsKindConstant) {
   EXPECT_EQ(gda::cli::app::domain_command(ctx, *command, "list", {}, factory(channel)), 0);
   const SentRequest request = last_request(channel);
   ASSERT_TRUE(request.found);
-  EXPECT_EQ(request.method, "resource_query");
+  EXPECT_EQ(request.params.at("tool"), "resource_query");
   EXPECT_EQ(request.params.at("action"), "list");
   EXPECT_EQ(request.params.at("kind"), "tests");
 }
@@ -368,7 +368,7 @@ TEST_F(DomainTest, SceneSignalSwitchesToDisconnectTool) {
   EXPECT_EQ(gda::cli::app::domain_command(ctx, *command, "signal", {}, factory(channel)), 0);
   const SentRequest request = last_request(channel);
   ASSERT_TRUE(request.found);
-  EXPECT_EQ(request.method, "signal_disconnect");
+  EXPECT_EQ(request.params.at("tool"), "signal_disconnect");
   EXPECT_EQ(request.params.at("source_path"), "A");
   EXPECT_EQ(request.params.at("target_path"), "B");
   EXPECT_EQ(request.params.at("persist"), "false");
@@ -385,7 +385,7 @@ TEST_F(DomainTest, GameInputSpreadsEventObjectButKeepsQueueAction) {
   EXPECT_EQ(gda::cli::app::domain_command(ctx, *command, "input", {}, factory(channel)), 0);
   const SentRequest request = last_request(channel);
   ASSERT_TRUE(request.found);
-  EXPECT_EQ(request.method, "game_input");
+  EXPECT_EQ(request.params.at("tool"), "game_input");
   EXPECT_EQ(request.params.at("action"), "queue");
   EXPECT_EQ(request.params.at("key"), "space");
   EXPECT_EQ(request.params.at("duration_ms"), "120");
@@ -401,6 +401,6 @@ TEST_F(DomainTest, ScriptExecParsesSourceAsJsonString) {
   EXPECT_EQ(gda::cli::app::domain_command(ctx, *command, "exec", {}, factory(channel)), 0);
   const SentRequest request = last_request(channel);
   ASSERT_TRUE(request.found);
-  EXPECT_EQ(request.method, "execute_script");
+  EXPECT_EQ(request.params.at("tool"), "execute_script");
   EXPECT_EQ(request.params.at("source_code"), "print(1)");
 }

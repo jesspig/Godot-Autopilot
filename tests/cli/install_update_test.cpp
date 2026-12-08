@@ -11,6 +11,7 @@
 #include "platform/platform.hpp"
 #include "platform/process.hpp"
 #include "services/archive/crc32.hpp"
+#include "services/archive/release_asset.hpp"
 #include "services/crypto/sha256.hpp"
 #include "services/skills/install.hpp"
 #include "services/store/cache.hpp"
@@ -232,6 +233,17 @@ TEST_F(InstallUpdateTest, InstallSkillsOfflinePrefersTheCachedArchive) {
   std::string reason;
   ASSERT_TRUE(gda::cli::services::skills::read_manifest(target, manifest, corrupt, reason)) << reason;
   EXPECT_EQ(manifest.version, "9.9.9");
+}
+
+
+TEST_F(InstallUpdateTest, ReleaseAssetReportsEveryTagFailure) {
+  ASSERT_TRUE(gda::cli::platform::env_set("GDA_GITHUB_BASE", "http://127.0.0.1:1/releases"));
+  gda::cli::services::archive::ReleaseAsset asset;
+  std::string error;
+  EXPECT_FALSE(gda::cli::services::archive::download_release_asset("skills.zip", "0.3.8-dev", project_, asset, error));
+  EXPECT_NE(error.find("no source could provide skills.zip v0.3.8-dev"), std::string::npos);
+  EXPECT_TRUE(asset.path.empty());
+  gda::cli::platform::env_set("GDA_GITHUB_BASE", "");
 }
 
 }  // namespace

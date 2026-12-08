@@ -1,7 +1,10 @@
 #include "app/native.hpp"
 
 #include <string>
+#include <string_view>
+#include <utility>
 
+#include "model/json_parse.hpp"
 #include "platform/platform.hpp"
 #include "platform/process.hpp"
 #include "services/session/socket_channel.hpp"
@@ -88,6 +91,30 @@ NativeCall native_call(const services::session::Endpoint& endpoint, std::string 
   call.ok = true;
   call.exit_code = 0;
   call.result = std::move(result);
+  return call;
+}
+
+NativeCall native_tool_call(const services::session::Endpoint& endpoint, std::string_view tool,
+                            const std::vector<services::gcp::RequestParam>& params, std::string instance_id,
+                            int timeout_millis, const ChannelFactory& factory) {
+  std::vector<services::gcp::RequestParam> merged;
+  merged.reserve(params.size() + 1);
+  services::gcp::RequestParam tool_param;
+  tool_param.key = "tool";
+  tool_param.value = std::string(tool);
+  merged.push_back(std::move(tool_param));
+  for (const services::gcp::RequestParam& param : params) merged.push_back(param);
+  NativeCall call = native_call(endpoint, "call.start", merged, std::move(instance_id), timeout_millis, factory);
+  if (!call.ok) return call;
+  const model::JsonValue* payload = call.result.find("payload");
+  if (payload != nullptr && payload->is_string()) {
+    model::JsonValue parsed;
+    std::string error;
+    if (gda::cli::model::parse_json(payload->as_string(), parsed, error)) {
+      call.result = std::move(parsed);
+      return call;
+    }
+  }
   return call;
 }
 

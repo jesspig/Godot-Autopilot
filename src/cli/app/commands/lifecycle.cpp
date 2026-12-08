@@ -370,8 +370,8 @@ int start_editor(const CommandContext& context, const ChannelFactory& factory, b
     }
   }
   if (options.boolean("--play")) {
-    NativeCall play = native_call(record.ipc.endpoint, "play_editor_current_scene", {}, record.instance_id,
-                                  5000, factory);
+    NativeCall play = native_tool_call(record.ipc.endpoint, "play_editor_current_scene", {}, record.instance_id,
+                                       5000, factory);
     if (!play.ok) error_line("play request failed (non-fatal): " + play.message);
   }
   JsonValue payload = JsonValue::object();

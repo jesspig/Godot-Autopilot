@@ -50,6 +50,9 @@ set(GDA_CLI_FOUNDATION_SOURCES
     src/cli/app/commands/domain_params.cpp
     src/cli/app/commands/domain_mapping_table.cpp
     src/cli/app/commands/domain_mapping_special.cpp
+    src/cli/app/commands/debug_sequences.cpp
+    src/cli/app/commands/job_sequences.cpp
+    src/cli/app/commands/test_sequences.cpp
     src/cli/app/commands/doctor.cpp
     src/cli/app/commands/logs.cpp
     src/cli/app/commands/monitor.cpp

@@ -164,7 +164,7 @@ int tool_call(const CommandContext& context, const std::vector<std::string>& pos
   }
   if (options.boolean("--progress")) error_line("progress is not available on the native call path");
 
-  const NativeCall call = native_call(resolution.target.endpoint, tool, encode_params(args), identity,
+  const NativeCall call = native_tool_call(resolution.target.endpoint, tool, encode_params(args), identity,
                                       request_timeout_millis(options), factory);
   if (!call.ok) {
     return report_failure(context, "tool.call", call.message, call.suggestion, call.exit_code,

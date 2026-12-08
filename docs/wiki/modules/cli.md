@@ -23,8 +23,8 @@
 | 规格层 | [spec/](../../../src/cli/spec/) | 命令表与选项解析：`command_spec.hpp`、生成的 `command_tables.hpp` 与 20 个分组头、`global_flags.hpp`、`parse_options.hpp`、`command_tokens.hpp`、`help.hpp` |
 | 模型层 | [model/](../../../src/cli/model/) | JSON 文本/值/解析（保序）、信封、payload、退出码、版本输出 |
 | 平台层 | [platform/](../../../src/cli/platform/) | Win32 与 POSIX 两套实现：进程、网络、stdio、锁、时钟；平台分支只允许出现在这里 |
-| 服务层 | [services/](../../../src/cli/services/) | session（握手与帧）、gcp（请求/响应）、target（寻址与探测）、store（注册表/任务/缓存）、docs（引擎文档分桶）、skills（资产与安装）、archive（inflate/zip/校验和）、update（自更新）、crypto（SHA-256） |
-| 应用层 | [app/](../../../src/cli/app/) | 输出封装、native 调用、离线工具目录、`commands/` 下的各命令实现与派发 |
+| 服务层 | [services/](../../../src/cli/services/) | session（握手与帧）、gcp（请求/响应）、target（寻址与探测）、store（注册表/任务/缓存）、docs（引擎文档分桶）、skills（资产与安装）、archive（inflate/zip/校验和、发布资产下载）、monitor（离线采集分析）、update（自更新）、crypto（SHA-256） |
+| 应用层 | [app/](../../../src/cli/app/) | 输出封装、native 工具调用（`call.start`）、离线工具目录、`commands/` 下的各命令实现与派发；`domain_params` 承载 domain 命令的 flag→工具参数映射，`debug/test/job_sequences` 承载多步命令 |
 
 分层约束：`app` 依赖 `services` 与 `model`，`services` 依赖 `platform`，反向依赖一律禁止；命令实现只通过 `CommandContext` 拿到选项、工作目录、根目录与目标缓存。
 
@@ -72,7 +72,7 @@
 
 | 层 | 命令 | 规模 |
 |---|---|---|
-| CLI 单元与契约 | `ctest --preset debug -R "cli_unit|cli_contract"` | `gda_cli_tests` 173 项 + 契约夹具 |
+| CLI 单元与契约 | `ctest --preset debug -R "cli_unit|cli_contract"` | `gda_cli_tests` 214 项 + 契约夹具 |
 | 黄金对比 | `bun tests/cli/golden_compare.ts --exe build/debug/gda-cpp.exe` | [golden.jsonl](../../../tests/data/cli_golden/golden.jsonl) 280 条逐字节比对 |
 | 守卫 | `ctest --preset debug -L guard` | 36 项，含五个守卫的漂移注入自测；`skills_guard` 与 `cross_language_contract_guard` 消费 CLI 契约块 |
 | 发布路径 | 本地 `cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DGDA_ENABLE_TESTS=OFF` | 产物 `--version` 与 `VERSION` 一致、打包并生成 `sha256sums.txt` |
@@ -90,7 +90,7 @@
 - `gda shell run` 不本地起进程，统一转发插件的 `shell_run` 工具；CLI 侧没有独立 shell 执行面。
 - strict 探测依赖插件 hello 握手；插件未就绪时只会回退到 light 判定。
 - `--id` 只匹配 unix-socket 插件记录（与 TS 版 `socketMatchesOwner` 对齐），TCP 记录需用 `--project`。
-- `install plugin` 遇到运行中实例先拒绝替换并提示关闭编辑器；优雅停止接线在后续版本补齐。
+- `install plugin` 遇到运行中实例先优雅停止再替换，安装完成后按原工程重启；停机超时才拒绝替换并提示手动关闭。
 - 引擎文档的 `engine`/`cache` 对象形状由 C++ 侧统一补齐（TS 会省略未解析字段）；查询结果字段已逐字段对齐。
 - `--apply-update` 的父进程校验在服务层可被显式覆盖（仅测试使用），CLI 入口始终校验。
 - macOS 与 Linux 的真实产物由发布流水线产出；本地仅验证了 Windows release 构建、打包与校验和。

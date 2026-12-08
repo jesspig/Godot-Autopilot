@@ -31,6 +31,9 @@ set(GDA_CLI_UNIT_BUSINESS_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/domain_params.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/domain_mapping_table.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/domain_mapping_special.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/debug_sequences.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/job_sequences.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/test_sequences.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/doctor.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/logs.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/monitor.cpp
@@ -97,7 +100,10 @@ set(GDA_CLI_UNIT_TEST_SOURCES
     ${CMAKE_SOURCE_DIR}/tests/cli/install_update_test.cpp
     ${CMAKE_SOURCE_DIR}/tests/cli/docs_test.cpp
     ${CMAKE_SOURCE_DIR}/tests/cli/lifecycle_test.cpp
-    ${CMAKE_SOURCE_DIR}/tests/cli/update_apply_test.cpp)
+    ${CMAKE_SOURCE_DIR}/tests/cli/update_apply_test.cpp
+    ${CMAKE_SOURCE_DIR}/tests/cli/debug_sequence_test.cpp
+    ${CMAKE_SOURCE_DIR}/tests/cli/test_sequence_test.cpp
+    ${CMAKE_SOURCE_DIR}/tests/cli/job_sequence_test.cpp)
 
 set(GDA_CLI_CONTRACT_TEST_SOURCES
     ${CMAKE_SOURCE_DIR}/tests/cli/contract/version_contract_test.cpp

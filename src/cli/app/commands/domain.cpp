@@ -4,8 +4,11 @@
 #include <utility>
 #include <vector>
 
+#include "app/commands/debug_sequences.hpp"
 #include "app/commands/domain_params.hpp"
 #include "app/commands/helpers.hpp"
+#include "app/commands/job_sequences.hpp"
+#include "app/commands/test_sequences.hpp"
 #include "app/native.hpp"
 #include "app/output.hpp"
 #include "model/json_value.hpp"
@@ -63,6 +66,13 @@ int domain_command(const CommandContext& context, const spec::CommandSpec& comma
                    const std::vector<std::string>& positional, const ChannelFactory& factory) {
   const spec::OptionsView& options = *context.options;
   const std::string path = command_path(command);
+  if (command.group == "debug" && sub != "attach" && sub != "eval") {
+    return debug_sequence(context, sub, positional, factory);
+  }
+  if (command.group == "test") return test_sequence(context, sub, positional, factory);
+  if (command.group == "job" && sub != "get" && sub != "clean") {
+    return job_sequence(context, sub, positional, factory);
+  }
   if (path == "job.get" || path == "job.clean") {
     return report_failure(context, path, "job requires list, status, wait, cancel, or logs", std::string(), 3,
                           false, true);
@@ -134,7 +144,7 @@ int domain_command(const CommandContext& context, const spec::CommandSpec& comma
   }
 
   if (confirmed) params.push_back({"confirm", "true"});
-  const NativeCall call = native_call(resolution.target.endpoint, tool, params,
+  const NativeCall call = native_tool_call(resolution.target.endpoint, tool, params,
                                       native_identity(resolution.target), request_timeout_millis(options), factory);
   if (!call.ok) {
     return report_failure(context, path, call.message, call.suggestion, call.exit_code, call.request_sent, true);

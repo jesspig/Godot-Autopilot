@@ -28,6 +28,9 @@ using ChannelFactory = std::function<std::unique_ptr<services::session::Channel>
 NativeCall native_call(const services::session::Endpoint& endpoint, std::string method,
                        const std::vector<services::gcp::RequestParam>& params, std::string instance_id,
                        int timeout_millis, const ChannelFactory& factory = ChannelFactory());
+NativeCall native_tool_call(const services::session::Endpoint& endpoint, std::string_view tool,
+                            const std::vector<services::gcp::RequestParam>& params, std::string instance_id,
+                            int timeout_millis, const ChannelFactory& factory = ChannelFactory());
 
 }  // namespace app
 }  // namespace cli

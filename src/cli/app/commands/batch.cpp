@@ -215,8 +215,8 @@ int batch_run(const CommandContext& context, const std::vector<std::string>& pos
       continue;
     }
     if (operation.confirm) operation.args.set("confirm", JsonValue::boolean(true));
-    const NativeCall call = native_call(resolution.target.endpoint, operation.tool,
-                                        encode_params(operation.args), identity, timeout, factory);
+    const NativeCall call = native_tool_call(resolution.target.endpoint, operation.tool,
+                                             encode_params(operation.args), identity, timeout, factory);
     BatchResult result;
     result.index = static_cast<int>(index);
     result.tool = operation.tool;

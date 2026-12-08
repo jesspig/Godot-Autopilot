@@ -111,8 +111,8 @@ int shell_run(const CommandContext& context, const std::string& stdin_text, cons
                   emit_frame(error_frame(id, "no native IPC endpoint is available; pass --socket or --id."));
                 } else {
                   std::vector<services::gcp::RequestParam> params;
-                  params.push_back({"argv", argv->dump_compact()});
-                  const NativeCall call = native_call(resolution.target.endpoint, "shell_run", params,
+                  params.push_back({"argv", argv->dump_compact(), ""});
+                  const NativeCall call = native_tool_call(resolution.target.endpoint, "shell_run", params,
                                                       native_identity(resolution.target),
                                                       request_timeout_millis(*context.options), factory);
                   if (!call.ok) {

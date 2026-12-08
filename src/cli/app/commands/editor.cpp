@@ -135,7 +135,7 @@ int editor_status(const CommandContext& context) {
   const NativeCall capability_call =
       native_call(resolution.target.endpoint, "capabilities.get", {}, instance_id, auth);
   if (!capability_call.ok) return status_failure(context, capability_call.message, 2);
-  const NativeCall catalog = native_call(resolution.target.endpoint, "catalog.list", {{"limit", "4096"}},
+  const NativeCall catalog = native_call(resolution.target.endpoint, "catalog.list", {{"limit", "4096", ""}},
                                          instance_id, request_timeout_millis(options));
   if (!catalog.ok) return status_failure(context, catalog.message, 2);
   const std::size_t tool_count = catalog.result.is_array() ? catalog.result.size() : 0;
