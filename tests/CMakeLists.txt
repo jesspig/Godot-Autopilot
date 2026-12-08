@@ -224,6 +224,42 @@ set_target_properties(gda_contract_server PROPERTIES
     CXX_STANDARD_REQUIRED ON)
 
 
+# ====================================================================
+# gda_cli_tests — C++ CLI 库级单测（链接 gda_cli_core，零子进程）
+# ====================================================================
+include(${CMAKE_SOURCE_DIR}/cmake/sources/cli_unit_sources.cmake)
+
+add_executable(gda_cli_process_helper ${CMAKE_CURRENT_SOURCE_DIR}/cli/process_helper.cpp)
+set_target_properties(gda_cli_process_helper PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON)
+
+add_executable(gda_cli_tests ${GDA_CLI_UNIT_TEST_SOURCES})
+add_dependencies(gda_cli_tests gda_cli_process_helper)
+target_include_directories(gda_cli_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/cli
+    ${CMAKE_BINARY_DIR}/generated)
+target_link_libraries(gda_cli_tests PRIVATE gda_cli_core GTest::gtest_main)
+set_target_properties(gda_cli_tests PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON)
+gda_apply_job_pools(gda_cli_tests)
+gtest_discover_tests(gda_cli_tests PROPERTIES LABELS "cli_unit")
+
+# ====================================================================
+# gda_cli_contract_tests — C++ CLI 契约层（字节与形状断言）
+# ====================================================================
+add_executable(gda_cli_contract_tests ${GDA_CLI_CONTRACT_TEST_SOURCES})
+target_include_directories(gda_cli_contract_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/cli
+    ${CMAKE_BINARY_DIR}/generated)
+target_link_libraries(gda_cli_contract_tests PRIVATE gda_cli_core GTest::gtest_main)
+set_target_properties(gda_cli_contract_tests PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON)
+gda_apply_job_pools(gda_cli_contract_tests)
+gtest_discover_tests(gda_cli_contract_tests PROPERTIES LABELS "cli_contract")
+
 # ── ctest 注册: 迁移守卫（零依赖，读源码断言，无需构建产物） ──
 add_test(NAME migration_guard
     COMMAND ${CMAKE_COMMAND}
@@ -307,12 +343,14 @@ add_test(NAME wiki_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/wiki_guard.ts" --self-test)
 
 # ── ctest 注册: CLI 契约 mock conformance（Bun 驱动 gda.ts 与进程内 mock server）──
-add_test(NAME cli_contract
-    COMMAND "${GDA_BUN_EXECUTABLE}" test cli/tests/contract.test.ts)
-set_tests_properties(cli_contract PROPERTIES
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    TIMEOUT 300)
+add_test(NAME platform_isolation_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/platform_isolation_guard.ts"
+            --root "${CMAKE_SOURCE_DIR}")
+add_test(NAME platform_isolation_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/platform_isolation_guard.ts" --self-test)
+set_tests_properties(platform_isolation_guard platform_isolation_guard_self_test PROPERTIES LABELS "guard")
 
+# ── ctest 注册: CLI 契约 mock conformance（Bun 驱动 gda.ts 与进程内 mock server）──
 # ── ctest 注册: 契约夹具与端到端（无 Godot 依赖）──
 add_test(NAME contract_fixture_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/contract_fixture_guard.ts"
@@ -322,16 +360,14 @@ add_test(NAME contract_fixture_guard_self_test
 # ── ctest 注册: 跨语言契约守卫（C++ 错误码表 / CLI 退出码 / fixture 数字映射与协议版本）──
 add_test(NAME cross_language_contract_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/cross_language_contract_guard.ts"
-            --root "${CMAKE_SOURCE_DIR}")
+            --root "${CMAKE_SOURCE_DIR}" --exe "$<TARGET_FILE:gda_cli>")
 add_test(NAME cross_language_contract_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/cross_language_contract_guard.ts" --self-test)
 set_tests_properties(cross_language_contract_guard cross_language_contract_guard_self_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     TIMEOUT 60
     LABELS "guard")
-add_test(NAME cli_contract_e2e
-    COMMAND "${GDA_BUN_EXECUTABLE}" test cli/tests/contract-e2e.test.ts)
-set_tests_properties(contract_fixture_guard contract_fixture_guard_self_test cli_contract_e2e PROPERTIES
+set_tests_properties(contract_fixture_guard contract_fixture_guard_self_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     TIMEOUT 180
     LABELS "gcp_contract")
@@ -340,24 +376,11 @@ set_tests_properties(contract_fixture_guard contract_fixture_guard_self_test cli
 # 与 cli_unit 里的 skills_contract.test.ts 共享同一实现。
 add_test(NAME skills_guard
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/skills_guard.ts"
-            --root "${CMAKE_SOURCE_DIR}")
+            --root "${CMAKE_SOURCE_DIR}" --exe "$<TARGET_FILE:gda_cli>")
 add_test(NAME skills_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/skills_guard.ts"
-            --root "${CMAKE_SOURCE_DIR}" --self-test)
+            --root "${CMAKE_SOURCE_DIR}" --self-test --exe "$<TARGET_FILE:gda_cli>")
 set_tests_properties(skills_guard skills_guard_self_test PROPERTIES LABELS "guard")
-
-# ── ctest 注册: 新 CLI TS 单测（bun test cli/tests，cwd 为仓库根）──
-# bun 在 configure 期即校验为必需（见上方 FATAL_ERROR）。
-file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/cli-test-tmp")
-add_test(NAME cli_unit
-    COMMAND ${CMAKE_COMMAND} -E env
-            "GDA_TEST_TMPDIR=${CMAKE_BINARY_DIR}/cli-test-tmp"
-            "TMP=${CMAKE_BINARY_DIR}/cli-test-tmp"
-            "TEMP=${CMAKE_BINARY_DIR}/cli-test-tmp"
-            "TMPDIR=${CMAKE_BINARY_DIR}/cli-test-tmp"
-            "${GDA_BUN_EXECUTABLE}" test --timeout 20000 cli/tests)
-set_tests_properties(cli_unit PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-set_tests_properties(cli_unit PROPERTIES TIMEOUT 900)
 
 # --- ctest: guard self-tests (built-in negative samples, --self-test mode) ---
 add_test(NAME migration_guard_self_test
@@ -424,15 +447,13 @@ set_tests_properties(
     tool_domain_guard_self_test
     PROPERTIES LABELS "guard")
 
-set_tests_properties(cli_contract cli_unit PROPERTIES LABELS "cli")
 # engine 层在盘点中显式可见：设置 GDA_GODOT_BIN 时注册真实 smoke；
 # 未提供时保留一条禁用条目；steps 由 tests/engine/smoke.ts 动态注册，需手动执行。
 if(DEFINED ENV{GDA_GODOT_BIN})
     add_test(NAME engine_smoke
         COMMAND ${GDA_BUN_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/engine/smoke.ts
             --godot $ENV{GDA_GODOT_BIN}
-            --cli ${GDA_BUN_EXECUTABLE}
-            --cli-runner ${CMAKE_SOURCE_DIR}/cli/bin/gda.ts
+            --cli ${CMAKE_SOURCE_DIR}/build/debug/gda-cpp.exe
             --project ${CMAKE_SOURCE_DIR}/tests/engine/project
             --mode headless
             --report ${CMAKE_BINARY_DIR}/engine-report.json)

@@ -56,7 +56,7 @@ build\debug\tests\gda_integration_tests.exe
 build\debug\tests\gda_integration_tests.exe --gtest_filter="IntegrationHarness.*"
 
 # CLI TS 单测
-bun test cli/tests
+ctest --preset debug -L "cli_unit|cli_contract"
 ```
 
 `bun run gda-dev-tools test` 等价于全量默认门，`bun run gda-dev-tools test --single <用例名>` 单跑；测试编排已收敛为无过滤 ctest（历史 `--l2`/`--all` 旗标随引擎轨删除）。
@@ -74,8 +74,8 @@ ctest 上除单元/集成层外的守卫与脚本项（源码守卫含 `no_pytho
 - `comment_guard`（`tests/guard/comment_guard.ts`）：扫描 `src/` 与 `tests/` 下的 C++ 文件，除 `// namespace` 结尾标记外禁止任何 `//`/`/*…*/` 注释；无违规退出 0，违规退出 1，文件无法解码退出 2。
 - `main_thread_guard`（`tests/guard/main_thread_guard.ts`）：主线程契约守卫，静态扫描 `src/` 下 `*.cpp/*.hpp` 里的 Godot API 直接调用。判定依据是「线程上下文分类」——每个源文件被显式归入主线程（`main`）/受管（`managed`）/外线程（`foreign`）三类，外线程文件里的 Godot API 调用默认违规，只有落在该文件显式登记的主线程作用域里才放行。退出码：0 = 无违规、1 = 有违规、2 = 文件读或解码失败。
 - `version_sync_guard`（`tests/guard/version_sync_guard.ts`）：版本号一致性——扫描 `skills/` 下全部文本文件与根 `README*.md` 的每一处版本钉，均须与根 `VERSION` 同值，另含 `VERSION` 与 `CLI_VERSION` 两个值源；非版本引用（如 `#develop`）只登记、不参与比对。退出码：0 = 全部一致、1 = 存在版本漂移（逐条打印 `文件:行号 = 值 (标签)`）、2 = `VERSION`/`CLI_VERSION` 读取失败、扫描文件读取失败或未知引用形态。覆盖范围以守卫脚本为准。
-- `cli_contract`（`cli/tests/contract.test.ts`）：CLI 契约 mock conformance（Bun 驱动 `gda.ts` 与进程内 mock server）；测试配置阶段缺失 Bun 时 configure 直接失败。
-- `cli_unit`（`tests/CMakeLists.txt` 直接执行 `bun test cli/tests`，TIMEOUT 900）：封装 TS 单测；文件数与 `test()`/`it()` 静态声明数见 [docs/wiki/tests.md](../docs/wiki/tests.md)「数值核算总表」，Bun 缺失即 configure 失败，无 SKIP 降级。
+- `cli_contract`（C++ 契约层，`gda_cli_contract_tests`）：信封字节、退出码与协议版本断言，零外部进程；由 `gtest_discover_tests` 注册，标签 `cli_contract`。
+- `cli_unit`（C++ 单元层，`gda_cli_tests`）：命令表、JSON 模型、平台层、服务层与命令级用例；由 `gtest_discover_tests` 注册，标签 `cli_unit`。黄金对比由 `bun tests/cli/golden_compare.ts` 单独执行。
 - `no_python_guard`（`tests/guard/no_python_guard.ts`）：扫描 `*.py`、`uv run`、`python main.py`、CMake Python 查找与 CI Python 步骤；历史文档按白名单豁免。`--self-test` 注入违规样本验证守卫自身。
 
 ## 7. 引擎行为验收

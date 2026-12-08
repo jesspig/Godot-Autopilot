@@ -12,7 +12,8 @@ const LAYERS: ReadonlyArray<{ name: string; label: string }> = [
   { name: "unit", label: "unit" },
   { name: "boundary", label: "boundary" },
   { name: "integration", label: "integration" },
-  { name: "cli", label: "cli" },
+  { name: "cli_unit", label: "cli_unit" },
+  { name: "cli_contract", label: "cli_contract" },
   { name: "gcp_contract", label: "gcp_contract" },
 ];
 const GROUPS: ReadonlyArray<{ name: string; label: string; parts: string[] }> = [
@@ -42,9 +43,9 @@ function ctestCount(preset: string | null, label: string | null): number {
 
 function collect(preset: string | null): Counts {
   const layers = new Map<string, number>();
-  for (const layer of LAYERS) layers.set(layer.name, ctestCount(preset, layer.label));
+  for (const layer of LAYERS) layers.set(layer.name, ctestCount(preset, "^" + layer.label + "$"));
   const groups = new Map<string, number>();
-  for (const group of GROUPS) groups.set(group.name, ctestCount(preset, group.label));
+  for (const group of GROUPS) groups.set(group.name, ctestCount(preset, "^(" + group.parts.join("|") + ")$"));
   return { total: ctestCount(preset, null), layers, groups };
 }
 
@@ -115,8 +116,8 @@ function report(counts: Counts, baseline: Baseline): void {
 
 function selfTest(): boolean {
   const baseline: Baseline = {
-    total: 10,
-    layers: { guard: 1, unit: 2, boundary: 3, integration: 2, cli: 1, gcp_contract: 1 },
+    total: 11,
+    layers: { guard: 1, unit: 2, boundary: 3, integration: 2, cli_unit: 1, cli_contract: 1, gcp_contract: 1 },
     groups: { "unit|boundary": 5 },
   };
   const counts: Counts = {
@@ -130,17 +131,17 @@ function selfTest(): boolean {
   }
   const deleted = new Map(counts.layers);
   deleted.set("unit", 1);
-  const deletionErrors = evaluate({ total: 9, layers: deleted, groups: new Map(counts.groups) }, baseline);
+  const deletionErrors = evaluate({ total: 8, layers: deleted, groups: new Map(counts.groups) }, baseline);
   if (!deletionErrors.some((error) => error.includes("unit 1 dropped below runtime baseline 2"))) {
     console.error("self-test deleted-case expectation failed: " + deletionErrors.join("; "));
     return false;
   }
-  const conservation = evaluate({ total: 11, layers: new Map(counts.layers), groups: new Map(counts.groups) }, baseline);
-  if (!conservation.some((error) => error.includes("layer sum 10 != ctest total 11"))) {
+  const conservation = evaluate({ total: 12, layers: new Map(counts.layers), groups: new Map(counts.groups) }, baseline);
+  if (!conservation.some((error) => error.includes("layer sum 11 != ctest total 12"))) {
     console.error("self-test conservation expectation failed: " + conservation.join("; "));
     return false;
   }
-  const partition = evaluate({ total: 10, layers: new Map(counts.layers), groups: new Map([["unit|boundary", 4]]) }, baseline);
+  const partition = evaluate({ total: 11, layers: new Map(counts.layers), groups: new Map([["unit|boundary", 4]]) }, baseline);
   if (!partition.some((error) => error.includes("union 4 != recursive part sum 5"))) {
     console.error("self-test recursion expectation failed: " + partition.join("; "));
     return false;

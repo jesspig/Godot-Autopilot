@@ -1,7 +1,80 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { numberField, readTraceRecords, stringField, type TraceRecord } from "../../cli/src/trace";
+import os from "node:os";
+
+type TraceRecord = Record<string, unknown>;
+
+function stringField(record: TraceRecord, key: string): string {
+  const value = record[key];
+  return typeof value === "string" ? value : "";
+}
+
+function numberField(record: TraceRecord, key: string): number {
+  const value = record[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function traceRoot(): string {
+  const override = process.env.GODOT_AUTOPILOT_HOME ?? process.env.GODOT_AUTOPILOT_USERDATA;
+  if (override !== undefined && override.trim() !== "") return path.resolve(override);
+  if (process.platform === "win32") return path.join(process.env.APPDATA ?? os.homedir(), "godot-autopilot");
+  if (process.platform === "darwin") {
+    return path.join(os.homedir(), "Library", "Application Support", "godot-autopilot");
+  }
+  return path.join(process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"), "godot-autopilot");
+}
+
+function readTraceDirectory(directory: string, records: TraceRecord[]): void {
+  let entries: import("node:fs").Dirent[] = [];
+  try {
+    entries = fs.readdirSync(directory, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.startsWith("trace-") || !entry.name.endsWith(".jsonl")) continue;
+    let text = "";
+    try {
+      text = fs.readFileSync(path.join(directory, entry.name), "utf8");
+    } catch {
+      continue;
+    }
+    for (const line of text.split(/\r?\n/)) {
+      if (line.trim() === "") continue;
+      try {
+        const parsed: unknown = JSON.parse(line);
+        if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+          records.push(parsed as TraceRecord);
+        }
+      } catch {
+        continue;
+      }
+    }
+  }
+}
+
+function readTraceRecords(): TraceRecord[] {
+  const records: TraceRecord[] = [];
+  readTraceDirectory(path.join(traceRoot(), "cli-traces"), records);
+  const projectsRoot = path.join(traceRoot(), "projects");
+  let projects: import("node:fs").Dirent[] = [];
+  try {
+    projects = fs.readdirSync(projectsRoot, { withFileTypes: true });
+  } catch {
+    projects = [];
+  }
+  for (const project of projects) {
+    if (!project.isDirectory()) continue;
+    readTraceDirectory(path.join(projectsRoot, project.name, "traces"), records);
+  }
+  records.sort((left, right) => {
+    const wall = numberField(left, "wall_end_ms") - numberField(right, "wall_end_ms");
+    if (wall !== 0) return wall;
+    return numberField(left, "seq") - numberField(right, "seq");
+  });
+  return records;
+}
 import { PROJECT_ROOT } from "../lib/config";
 import { getCanonicalCatalog } from "./tool-audit";
 

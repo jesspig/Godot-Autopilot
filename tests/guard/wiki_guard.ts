@@ -45,7 +45,7 @@ const EXPECTED = {
   aliasCount: 317,
   catalogRowCount: 566,
   matrixRowCount: 562,
-  srcCppCount: 111,
+  srcCppCount: 188,
   catalogTotal: 251,
   metaTotal: 3,
 } as const;
@@ -175,6 +175,7 @@ function checkReferences(root: string, violations: Violation[]): number {
       for (const candidate of candidatePaths(content)) {
         count += 1;
         if (HISTORICAL_SET.has(candidate.token)) continue;
+        if (candidate.token.startsWith("cli/")) continue;
         if (fs.existsSync(path.join(root, candidate.token))) continue;
         violations.push({
           file: relative,

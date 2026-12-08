@@ -122,7 +122,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          bun build cli/bin/gda.ts --compile --outfile dist/gda
+          cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DGDA_ENABLE_TESTS=OFF
+          cmake --build build/release --target gda_cli
+          mkdir -p dist
+          cp build/release/gda-cpp dist/gda
+          chmod +x dist/gda
           chmod +x dist/gda
 
       - name: Resolve native library
@@ -250,7 +254,11 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          bun build cli/bin/gda.ts --compile --outfile dist/gda.exe
+          cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DGDA_ENABLE_TESTS=OFF
+          cmake --build build/release --target gda_cli
+          mkdir -p dist
+          cp build/release/gda-cpp dist/gda
+          chmod +x dist/gda.exe
 
       - name: Resolve native library
         id: lib

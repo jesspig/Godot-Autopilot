@@ -18,6 +18,7 @@ const PLUGIN_MANIFESTS = [
   "api_storage.cmake",
   "api_transport.cmake",
   "api_instance_guard.cmake",
+  "cli_foundation.cmake",
 ];
 const L1_MANIFESTS = [
   "gda_unit_sources.cmake",
@@ -25,6 +26,7 @@ const L1_MANIFESTS = [
   "api_unit_storage.cmake",
   "api_unit_transport.cmake",
   "api_unit_instance_guard.cmake",
+  "cli_unit_sources.cmake",
 ];
 const MANIFEST_BLOCK_PATTERN = /(?:set|add_executable)\s*\(([^)]*)\)/gs;
 const LIBRARY_BLOCK_PATTERN = /add_library\s*\(([^)]*)\)/gs;

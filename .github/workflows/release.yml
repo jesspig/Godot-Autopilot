@@ -207,6 +207,8 @@ jobs:
   # gda CLI 独立可执行文件：单个自包含二进制（内嵌 Bun 运行时），供没装 Bun / Node 的用户
   # 直接下载使用。产物名带版本与目标：gda-<version>-<asset>.{zip,tar.gz}。
   # macOS 交叉编译产物必须 ad-hoc 签名，否则 Apple Silicon 内核会直接终止进程。
+  # CLI 由 CMake 构建（单二进制、零运行时依赖）：Windows 出 zip，其余出 tar.gz。
+  # musl 目标独立成 cli-musl 作业，在 alpine 容器内静态构建，失败不阻塞其它平台。
   cli:
     needs: validate
     strategy:
@@ -214,90 +216,88 @@ jobs:
       matrix:
         include:
           - os: windows-2022
-            target: bun-windows-x64
             asset: windows-x64
             ext: .exe
           - os: ubuntu-latest
-            target: bun-linux-x64
             asset: linux-x64
             ext: ""
-          - os: ubuntu-latest
-            target: bun-linux-x64-musl
-            asset: linux-x64-musl
-            ext: ""
           - os: macos-latest
-            target: bun-darwin-arm64
             asset: macos-arm64
             ext: ""
           - os: macos-latest
-            target: bun-darwin-x64
             asset: macos-x64
             ext: ""
 
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
+          submodules: recursive
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.x"
 
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Configure (Release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(-S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DGDA_ENABLE_TESTS=OFF)
+          if [[ "${{ matrix.os }}" == macos-* ]]; then
+            args+=(-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64")
+          fi
+          cmake "${args[@]}"
+
       - name: Build gda binary
         shell: bash
         env:
-          GDA_TARGET: ${{ matrix.target }}
           GDA_EXT: ${{ matrix.ext }}
         run: |
+          set -euo pipefail
+          cmake --build build/release --target gda_cli
           version="$(tr -d ' \t\r\n' < VERSION)"
-          extract_version() {
-            grep -o '"version":"[^"]*"' | head -n 1 | cut -d '"' -f 4
-          }
           mkdir -p dist
-          out="dist/gda${GDA_EXT}"
-          bun build cli/bin/gda.ts --compile --minify --target="${GDA_TARGET}" --outfile "$out"
-          chmod +x "$out" 2>/dev/null || true
-          if [[ "${GDA_TARGET}" == *musl* ]]; then
-            built="$(docker run --rm -v "${GITHUB_WORKSPACE}/dist:/dist:ro" alpine:3.20 sh -c 'apk add --no-cache libstdc++ >/dev/null 2>&1 && /dist/gda --version' | extract_version)"
-          else
-            built="$("$out" --version | extract_version)"
+          candidate="build/release/gda-cpp${GDA_EXT}"
+          if [[ ! -f "${candidate}" ]]; then
+            candidate="build/release/Release/gda-cpp${GDA_EXT}"
           fi
+          cp "${candidate}" "dist/gda${GDA_EXT}"
+          chmod +x "dist/gda${GDA_EXT}" 2>/dev/null || true
+          built="$("dist/gda${GDA_EXT}" --version | grep -o '"version":"[^"]*"' | head -n 1 | cut -d '"' -f 4)"
           if [ "${built}" != "${version}" ]; then
             echo "::error::Built gda reports version '${built}' but VERSION is '${version}'"
             exit 1
           fi
+          "dist/gda${GDA_EXT}" --version
+          "dist/gda${GDA_EXT}" list > /dev/null
+
+      - name: Verify universal binary (macOS)
+        if: startsWith(matrix.os, 'macos')
+        shell: bash
+        run: |
+          set -euo pipefail
+          lipo -info dist/gda
+          lipo -info dist/gda | grep -q "x86_64 arm64"
 
       - name: Ad-hoc sign (macOS)
         if: startsWith(matrix.os, 'macos')
-        run: |
-          codesign --force --sign - "dist/gda${{ matrix.ext }}"
-          codesign -dvv "dist/gda${{ matrix.ext }}" 2>&1 | head -5
-
-      - name: Verify binary runs
         shell: bash
-        env:
-          GDA_TARGET: ${{ matrix.target }}
-          GDA_EXT: ${{ matrix.ext }}
         run: |
-          if [[ "${GDA_TARGET}" == *musl* ]]; then
-            docker run --rm -v "${GITHUB_WORKSPACE}/dist:/dist:ro" alpine:3.20 sh -c '
-              set -e
-              apk add --no-cache libstdc++ >/dev/null 2>&1
-              /dist/gda --version
-              /dist/gda list'
-          else
-            chmod +x "dist/gda${GDA_EXT}" || true
-            "dist/gda${GDA_EXT}" --version
-            "dist/gda${GDA_EXT}" list
-          fi
+          set -euo pipefail
+          codesign --force --sign - dist/gda
+          codesign -dvv dist/gda 2>&1 | head -5
 
       - name: Package
         shell: bash
         run: |
+          set -euo pipefail
           version="$(tr -d ' \t\r\n' < VERSION)"
           name="gda-${version}-${{ matrix.asset }}"
           if [ "${{ matrix.os }}" = "windows-2022" ]; then
@@ -317,8 +317,48 @@ jobs:
             dist/gda-*.tar.gz
           if-no-files-found: error
 
+  # musl 目标：alpine 容器内 CMake 静态构建。若超时或产物不可运行，
+  # 只让本作业失败并在发布说明里记录放弃理由，不阻塞其它平台产物。
+  cli-musl:
+    needs: validate
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    container: alpine:3.20
+    timeout-minutes: 30
+
+    steps:
+      - name: Install toolchain
+        run: apk add --no-cache cmake ninja g++ git make
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          submodules: recursive
+
+      - name: Build static gda
+        shell: sh
+        run: |
+          set -eu
+          cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DGDA_ENABLE_TESTS=OFF \
+            -DCMAKE_EXE_LINKER_FLAGS="-static"
+          cmake --build build/release --target gda_cli
+          version="$(tr -d ' \t\r\n' < VERSION)"
+          mkdir -p dist
+          cp build/release/gda-cpp dist/gda
+          chmod +x dist/gda
+          dist/gda --version
+          tar -czf "dist/gda-${version}-linux-x64-musl.tar.gz" -C dist gda
+          rm -f dist/gda
+
+      - name: Upload CLI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gda-linux-x64-musl
+          path: dist/gda-*.tar.gz
+          if-no-files-found: error
+
   package:
-    needs: [build, cli, test]
+    needs: [build, cli, cli-musl, test]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

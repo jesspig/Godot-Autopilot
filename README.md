@@ -62,7 +62,7 @@ The plugin listens only on loopback or a local Unix socket; each connection auth
 
 ## Development
 
-The plugin builds with CMake against godot-cpp; the CLI runs directly from TypeScript with Bun. Build, test, and package with the repo devtools; see [docs/wiki/build.md](docs/wiki/build.md) and [tests/README.md](tests/README.md). Agent-facing repository rules are in [AGENTS.md](AGENTS.md).
+The plugin builds with CMake against godot-cpp; the CLI is a single C++17 binary built with CMake (`--target gda_cli`). Build, test, and package with the repo devtools; see [docs/wiki/build.md](docs/wiki/build.md) and [tests/README.md](tests/README.md). Agent-facing repository rules are in [AGENTS.md](AGENTS.md).
 
 ## License
 

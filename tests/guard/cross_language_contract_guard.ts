@@ -11,9 +11,38 @@ type Diagnostics = string[];
 const CPP_ERROR_TABLE = "src/util/tool_outcome.hpp";
 const CPP_ENVELOPE = "src/core/protocol/gcp_envelope.hpp";
 const CPP_ENDPOINT = "src/core/server_context.cpp";
-const CLI_ERRORS = "cli/src/errors.ts";
-const CLI_PROTOCOL_VERSION = "cli/src/protocol-version.ts";
-const CLI_INSTANCES = "cli/src/instances.ts";
+const CLI_CONTRACT_FILE_ENV = "GDA_CLI_CONTRACT_FILE";
+const CONTRACT_SAMPLE = "contract.sample.json";
+const CLI_EXECUTABLE = "build/debug/gda-cpp.exe";
+
+interface CliContractData {
+  gcp_exit_codes?: Record<string, number>;
+  envelope_version?: number;
+  ipc_protocol?: string;
+  ipc_version?: number;
+}
+
+function loadCliContract(root: string): CliContractData {
+  const file = process.env[CLI_CONTRACT_FILE_ENV];
+  if (file !== undefined && file !== "") {
+    return JSON.parse(decodeUtf8Strict(readBytes(path.resolve(file)))) as CliContractData;
+  }
+  const exeArg = process.argv.indexOf("--exe");
+  const executable = path.resolve(root, exeArg === -1 ? CLI_EXECUTABLE : (process.argv[exeArg + 1] ?? CLI_EXECUTABLE));
+  if (!fs.existsSync(executable)) {
+    throw new Error("CLI executable not found: " + executable + " (build it, pass --exe, or set " + CLI_CONTRACT_FILE_ENV + ")");
+  }
+  const result = Bun.spawnSync([executable, "commands", "--json"], {
+    env: { ...process.env, GDA_CLI_CONTRACT: "1" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (result.exitCode !== 0) throw new Error("gda commands --json failed: " + result.stderr.toString().trim());
+  const parsed = JSON.parse(result.stdout.toString()) as { data?: { contract?: CliContractData } };
+  const contract = parsed.data?.contract;
+  if (contract === undefined) throw new Error("the CLI did not emit a contract block");
+  return contract;
+}
 const FIXTURE_ERRORS = "tests/contract/fixtures/error_codes.json";
 const FIXTURE_PROTOCOL = "tests/contract/fixtures/protocol.json";
 
@@ -277,19 +306,22 @@ function expectEqual(errors: Diagnostics, label: string, actual: unknown, expect
 function check(root: string): Diagnostics {
   const errors: Diagnostics = [];
   const cppTable = parseCppTable(readText(root, CPP_ERROR_TABLE));
-  const cliErrors = tokenize(readText(root, CLI_ERRORS));
-  const cliCodes = parseNamedNumbers(cliErrors, "GCP_EXIT_CODES");
+  const contract = loadCliContract(root);
+  const cliCodes = new Map<number, number>();
+  for (const [key, value] of Object.entries(contract.gcp_exit_codes ?? {})) {
+    const code = Number.parseInt(key, 10);
+    if (Number.isFinite(code) && typeof value === "number" && Number.isFinite(value)) cliCodes.set(code, value);
+  }
   const fixtureCodes = numericMap(loadJson(root, FIXTURE_ERRORS), FIXTURE_ERRORS);
   if (cppTable.size === 0) errors.push(CPP_ERROR_TABLE + ": empty kErrorCodeTable");
-  if (cliCodes.size === 0) errors.push(CLI_ERRORS + ": empty GCP_EXIT_CODES");
+  if (cliCodes.size === 0) errors.push("CLI contract: empty gcp_exit_codes");
   for (const [code, exit] of cppTable) {
-    if (!cliCodes.has(String(code))) errors.push("error-code " + code + ": missing in " + CLI_ERRORS);
-    else expectEqual(errors, "error-code " + code + " CLI exit", cliCodes.get(String(code)), exit);
+    if (!cliCodes.has(code)) errors.push("error-code " + code + ": missing in CLI contract gcp_exit_codes");
+    else expectEqual(errors, "error-code " + code + " CLI exit", cliCodes.get(code), exit);
     if (!fixtureCodes.has(code)) errors.push("error-code " + code + ": missing in " + FIXTURE_ERRORS);
     else expectEqual(errors, "error-code " + code + " fixture exit", fixtureCodes.get(code), exit);
   }
-  for (const [key, exit] of cliCodes) {
-    const code = Number.parseInt(key, 10);
+  for (const [code, exit] of cliCodes) {
     if (code >= 0) {
       if (!cppTable.has(code)) errors.push("error-code " + code + ": not in C++ kErrorCodeTable");
       else expectEqual(errors, "error-code " + code + " CLI exit", exit, cppTable.get(code));
@@ -302,13 +334,13 @@ function check(root: string): Diagnostics {
       if (!cppTable.has(code)) errors.push("error-code " + code + ": not in C++ kErrorCodeTable");
       else expectEqual(errors, "error-code " + code + " fixture exit", exit, cppTable.get(code));
     }
-    if (!cliCodes.has(String(code))) errors.push("error-code " + code + ": missing in " + CLI_ERRORS);
-    else expectEqual(errors, "error-code " + code + " CLI exit", cliCodes.get(String(code)), exit);
+    if (!cliCodes.has(code)) errors.push("error-code " + code + ": missing in CLI contract gcp_exit_codes");
+    else expectEqual(errors, "error-code " + code + " CLI exit", cliCodes.get(code), exit);
   }
 
   const envelope = findConstValue(tokenize(readText(root, CPP_ENVELOPE)), ["constexpr", "int", "kEnvelopeVersion", "="]);
-  const gcpVersion = findConstValue(tokenize(readText(root, CLI_PROTOCOL_VERSION)), ["export", "const", "PROTOCOL_VERSION", "="]);
-  const ipcProtocol = findConstValue(tokenize(readText(root, CLI_INSTANCES)), ["export", "const", "NATIVE_IPC_PROTOCOL", "="]);
+  const gcpVersion = contract.envelope_version;
+  const ipcProtocol = contract.ipc_protocol;
   const cppIpcProtocol = findMemberValue(tokenize(readText(root, CPP_ENDPOINT)), ["record", "endpoints", "ipc", "protocol"]);
   const cppIpcVersion = findMemberValue(tokenize(readText(root, CPP_ENDPOINT)), ["record", "endpoints", "ipc", "version"]);
   const fixtureProtocol = loadJson(root, FIXTURE_PROTOCOL);
@@ -320,11 +352,12 @@ function check(root: string): Diagnostics {
     expectEqual(errors, "envelope version fixture", fixtureEnvelope, envelope);
     expectEqual(errors, "handshake version fixture", String(fixtureHandshake), String(envelope));
   }
-  if (typeof ipcProtocol !== "string") errors.push(CLI_INSTANCES + ": missing NATIVE_IPC_PROTOCOL");
+  if (typeof ipcProtocol !== "string") errors.push("CLI contract: missing ipc_protocol");
   else {
     expectEqual(errors, "IPC protocol fixture", fixtureProtocol.cli_ipc_protocol, ipcProtocol);
     expectEqual(errors, "IPC protocol C++", cppIpcProtocol, fixtureProtocol.ipc_protocol);
     expectEqual(errors, "IPC version C++", cppIpcVersion, fixtureProtocol.ipc_version);
+    expectEqual(errors, "IPC version CLI", contract.ipc_version, fixtureProtocol.ipc_version);
   }
   return errors;
 }
@@ -347,17 +380,6 @@ function sampleRoot(dir: string): string {
   ].join("\n"));
   write(dir, CPP_ENVELOPE, "namespace gcp { constexpr int kEnvelopeVersion = 1; }");
   write(dir, CPP_ENDPOINT, "record.endpoints.ipc.protocol = \"gcp-native\"; record.endpoints.ipc.version = 1;");
-  write(dir, CLI_ERRORS, [
-    "export const ExitCode = { Success: 0, ToolFailure: 1, Transport: 2 } as const;",
-    "export const GCP_EXIT_CODES: Readonly<Record<number, number>> = {",
-    "  0: ExitCode.Success,",
-    "  1: ExitCode.ToolFailure,",
-    "  6: ExitCode.Transport,",
-    "  [-32000]: ExitCode.ToolFailure,",
-    "};",
-  ].join("\n"));
-  write(dir, CLI_PROTOCOL_VERSION, "export const PROTOCOL_VERSION = 1;");
-  write(dir, CLI_INSTANCES, "export const NATIVE_IPC_PROTOCOL = \"gda-ipc-v1\";");
   write(dir, FIXTURE_ERRORS, JSON.stringify({ "0": 0, "1": 1, "6": 2, "-32000": 1 }));
   write(dir, FIXTURE_PROTOCOL, JSON.stringify({
     envelope_version: 1,
@@ -366,31 +388,65 @@ function sampleRoot(dir: string): string {
     ipc_version: 1,
     cli_ipc_protocol: "gda-ipc-v1",
   }));
+  write(dir, CONTRACT_SAMPLE, JSON.stringify({
+    gcp_exit_codes: { "0": 0, "1": 1, "6": 2, "-32000": 1 },
+    envelope_version: 1,
+    ipc_protocol: "gda-ipc-v1",
+    ipc_version: 1,
+  }));
   return dir;
+}
+
+function withContract<T>(dir: string, run: () => T): T {
+  const previous = process.env[CLI_CONTRACT_FILE_ENV];
+  process.env[CLI_CONTRACT_FILE_ENV] = path.join(dir, CONTRACT_SAMPLE);
+  try {
+    return run();
+  } finally {
+    if (previous === undefined) delete process.env[CLI_CONTRACT_FILE_ENV];
+    else process.env[CLI_CONTRACT_FILE_ENV] = previous;
+  }
+}
+
+function mutateContract(dir: string, mutate: (contract: Record<string, unknown>) => void): void {
+  const file = path.join(dir, CONTRACT_SAMPLE);
+  const contract = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
+  mutate(contract);
+  fs.writeFileSync(file, JSON.stringify(contract), "utf8");
 }
 
 function selfTest(): number {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "gda-cross-language-guard-"));
   try {
     const good = sampleRoot(path.join(temp, "good"));
-    if (check(good).length !== 0) {
+    if (withContract(good, () => check(good)).length !== 0) {
       console.error("self-test FAIL: clean sample reported violations");
       return 1;
     }
     const badCode = sampleRoot(path.join(temp, "bad-code"));
-    const errorsPath = path.join(badCode, ...CLI_ERRORS.split("/"));
-    fs.writeFileSync(errorsPath, fs.readFileSync(errorsPath, "utf8").replace("6: ExitCode.Transport", "6: ExitCode.ToolFailure"), "utf8");
-    if (!check(badCode).some((message) => message.includes("error-code 6 CLI exit"))) {
+    mutateContract(badCode, (contract) => {
+      const codes = contract.gcp_exit_codes as Record<string, number>;
+      codes["6"] = 1;
+    });
+    if (!withContract(badCode, () => check(badCode)).some((message) => message.includes("error-code 6 CLI exit"))) {
       console.error("self-test FAIL: CLI exit drift not detected");
       return 1;
     }
-    const badProtocol = sampleRoot(path.join(temp, "bad-protocol"));
-    const protocolPath = path.join(badProtocol, ...FIXTURE_PROTOCOL.split("/"));
+    const badFixture = sampleRoot(path.join(temp, "bad-fixture"));
+    const protocolPath = path.join(badFixture, ...FIXTURE_PROTOCOL.split("/"));
     const protocol = JSON.parse(fs.readFileSync(protocolPath, "utf8")) as Record<string, unknown>;
     protocol.envelope_version = 2;
     fs.writeFileSync(protocolPath, JSON.stringify(protocol), "utf8");
-    if (!check(badProtocol).some((message) => message.includes("envelope version fixture"))) {
+    if (!withContract(badFixture, () => check(badFixture)).some((message) => message.includes("envelope version fixture"))) {
       console.error("self-test FAIL: envelope version drift not detected");
+      return 1;
+    }
+    const badContract = sampleRoot(path.join(temp, "bad-contract"));
+    mutateContract(badContract, (contract) => {
+      contract.envelope_version = 2;
+    });
+    if (!withContract(badContract, () => check(badContract)).some((message) => message.includes("envelope version CLI"))) {
+      console.error("self-test FAIL: CLI envelope version drift not detected");
       return 1;
     }
     console.log("cross-language-contract-guard self-test OK");

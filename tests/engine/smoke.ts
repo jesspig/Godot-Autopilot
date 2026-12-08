@@ -129,7 +129,7 @@ function runCmd(cmd: string, args: string[], timeoutMs: number): CmdResult {
     maxBuffer: 32 * 1024 * 1024,
     windowsHide: true,
   });
-  const code = result.error?.code;
+  const code = (result.error as NodeJS.ErrnoException | undefined)?.code;
   const timedOut = code === "ETIMEDOUT" || /timed out|timeout/i.test(result.error?.message ?? "");
   return {
     args,
@@ -863,7 +863,7 @@ class Runner {
           observed: { exit: result.code, request_sent: requestSent, message, recovered_exit: recovered.code },
           ok: null,
           status: "skip",
-          error: "mid-flight timeout was not reproducible: the call completed before --timeout 1 elapsed; CLI no-resend semantics stay covered by cli/tests/ipc_no_resend.test.ts",
+          error: "mid-flight timeout was not reproducible: the call completed before --timeout 1 elapsed; CLI no-resend semantics stay covered by the cli_unit call tests",
           stdout: result.stdout,
           stderr: result.stderr,
         };

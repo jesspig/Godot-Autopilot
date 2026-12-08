@@ -19,16 +19,17 @@ resource: tests/
 
 测试由根 `CMakeLists.txt` 的 `GDA_ENABLE_TESTS` 引入（`CMakeLists.txt:100`）。该开关固化在 `CMakePresets.json` 的 `base-debug`/`base-release` 基座（cacheVariables 默认 `ON`），经 `inherits` 下发给全部 4 个可执行 configure 预设（`debug`/`debug-portable`/`release`/`release-portable`）：重建 `build/` 后重新配置（`bun run gda-dev-tools build` 或 `cmake --preset debug`）自动恢复测试目标，无需手动传参；裸 `cmake`（不带 preset）配置仍默认 OFF。
 
-**三层 + gcp_contract + 守卫与脚本项**（全部零引擎、零 Godot 进程；当前源码静态核算 **1354 = 823 + 378 + 94 + 18 + 41**，复算命令见「数值核算总表」；该数为静态注册点，Linux `ctest -N` 为 1354、Windows 实测 1349，差额来自平台条件编译的 gtest 用例，以及 `engine_smoke` / `engine_smoke_manual` 的 if/else 互斥（`GDA_GODOT_BIN` 未设时只注册后者）；具体构成以运行期 `ctest -N` 为准）：
+**三层 + gcp_contract + CLI（C++）+ 守卫与脚本项**（全部零引擎、零 Godot 进程；运行期 `ctest -N` 为 **1573 = 821 + 375 + 96 + 20 + 225 + 36**，复算命令见「数值核算总表」；该数以运行期注册点为准，平台条件编译的 gtest 用例会造成小幅差异）：
 
 | 层 | ctest 载体 | 数量 | 标签 | 判定方式 | 验证对象 |
 |---|---|---|---|---|---|
-| 单元 | `gda_unit_tests`（gtest，`gtest_discover_tests` 逐条注册） | 823（96 文件；另 12 个宏在 `tests/unit/gcp_envelope_test.cpp` 单列进 gcp_contract） | `unit` | gtest 断言 | 合法输入下的模块行为：纯逻辑、编解码、注册与查询 |
-| 边界 | `gda_boundary_tests`（gtest，同上） | 378（43 文件） | `boundary` | gtest 断言 | 非法 / 极端输入与拒绝路径：参数校验、错误映射、预算超时、门控守卫 |
-| 集成 | `gda_integration_tests`（gtest，同上） | 94（11 文件；另 6 个宏在 `tests/integration/gcp_contract_test.cpp` 单列进 gcp_contract） | `integration` | gtest 断言 | 进程内 inline 派发的 handler 契约（参数校验 / 错误串 / 注册面 / 运行期通道前置路径），零引擎零项目绑定 |
-| gcp_contract | `gda_gcp_contract_tests`（gtest） | 18（2 文件） | `gcp_contract` | gtest 断言 | GCP 原生协议信封与调用契约 |
-| 守卫与脚本项 | `tests/CMakeLists.txt` 的 `add_test`（源码守卫、守卫自测、`cli_contract` / `cli_unit`、engine 脚本项） | 41（静态计数 `add_test` 唯一名） | `guard` / `cli` | 脚本退出码 | 源码纪律、无 Python 回退与 CLI 帧契约 |
-| 合计 | `ctest -N` | 1354（823 + 378 + 94 + 18 + 41，静态注册点；Linux 注册点，Windows 为 1349） | — | — | — |
+| 单元 | `gda_unit_tests`（gtest，`gtest_discover_tests` 逐条注册） | 821 | `unit` | gtest 断言 | 合法输入下的模块行为：纯逻辑、编解码、注册与查询 |
+| 边界 | `gda_boundary_tests`（gtest，同上） | 375 | `boundary` | gtest 断言 | 非法 / 极端输入与拒绝路径：参数校验、错误映射、预算超时、门控守卫 |
+| 集成 | `gda_integration_tests`（gtest，同上） | 96 | `integration` | gtest 断言 | 进程内 inline 派发的 handler 契约（参数校验 / 错误串 / 注册面 / 运行期通道前置路径），零引擎零项目绑定 |
+| gcp_contract | `gda_gcp_contract_tests`（gtest） | 20 | `gcp_contract` | gtest 断言 | GCP 原生协议信封与调用契约 |
+| CLI（C++） | `gda_cli_tests` + `gda_cli_contract_tests`（gtest） | 225（216 单元 + 9 契约） | `cli_unit` / `cli_contract` | gtest 断言 | 命令表与选项解析、JSON 模型、平台层、服务层、命令级行为与信封字节契约 |
+| 守卫与脚本项 | `tests/CMakeLists.txt` 的 `add_test`（源码守卫、守卫自测、engine 脚本项） | 40（静态计数 `add_test` 唯一名；运行期 guard 标签 36 项） | `guard` | 脚本退出码 | 源码纪律、无 Python 回退、契约与文档一致性 |
+| 合计 | `ctest -N` | 1573（821 + 375 + 96 + 20 + 225 + 36，运行期注册点） | — | — | — |
 
 **回归属性**不是独立 ctest 目标，而是分布在单元 / 集成 / 脚本项内的基线断言组，钉住注册面、错误面、wire 形状与技能面，防工具集与协议漂移；清单与更新 SOP 见「回归属性清单」。
 
@@ -284,7 +285,7 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 | 单元测试 schema 基线 | `register_all_test.cpp` 的 `SchemaStatisticsBaseline` | 由 `tests/data/tool_catalog_baseline.json` 提供 | `tools.size()` / `non_empty` / `empty` 分别与 JSON 的 `catalog_total` / `schema_non_empty` / `schema_empty` 一致（读取器 `tests/support/tool_catalog_baseline.cpp`） |
 | 工具面动态枚举契约 | `toolface_contract_test.cpp`（集成层） | 全动态（无硬编码工具名单） | ① detail 契约：对运行时枚举的全部工具逐一断言响应为对象、`tool.name` 与枚举名一致、`input_schema` 为对象、`side_effect`/`mutating`/`dynamic` 存在且类型可读；② 排除划分自洽：候选∩排除=∅、计数和与全覆盖三重复算；③ 空参实调 2 组（`Mutating` / `Dynamic`）：带 `confirm=true` 空参调用断言缺参错误（`missing`）。枚举/排除/候选计数为观察值（`GTEST_SUCCEED` 输出），**不作断言钉**；未知名 detail 返回 `tool not found`（合成探针名） |
 | 错误全串契约 | `tests/integration/case_*_test.cpp` 各套件（集成层） | 逐字等价（错误串与 handler 源码字符串字面量一致，含 em dash 与引号转义） | 各 case TEST 对错误串的逐字断言；步骤级对照表在 `.handoff/evidence/` 各 mapping |
-| CLI wire 形状 | `cli_contract`（脚本项） | — | 进程内 mock GCP 服务端（先收 `auth` 回 `auth_response`，再按 `request` 帧处理 `hello` / `catalog.*` / `call.start` / `call.get` 等方法）驱动 gda CLI，断言 stdout JSON、退出码（0 成功 / 1 工具错 / 2 传输错 / 3 用法错）、直连与包装 wire、`--save-images` 落盘；Bun 在 configure 期即校验为必需 |
+| CLI wire 形状 | `gda_cli_contract_tests`（C++） | — | 进程内 mock GCP 服务端（先收 `auth` 回 `auth_response`，再按 `request` 帧处理 `hello` / `catalog.*` / `call.start` / `call.get` 等方法）驱动 gda CLI，断言 stdout JSON、退出码（0 成功 / 1 工具错 / 2 传输错 / 3 用法错）、直连与包装 wire、`--save-images` 落盘；Bun 在 configure 期即校验为必需 |
 | skill 白名单 | `skill_gen_test.cpp` 的 `SkillRegistryFixture`（单元测试层） | `kManualWhitelist` 覆盖状态/CLI 字段与 Godot API 词 | 工具名回验（正文反引号词 ∪ catalog 工具名 ∪ 参数名逐一比对）；发现契约（`SkillBooksDescribeDiscovery`）替代静态工具目录 |
 
 ### 基线更新 SOP
@@ -294,7 +295,7 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 | 新增 / 删除 / 改参域工具 | 运行 `bun run gda-dev-tools audit-tools --baseline` 更新 `tests/data/tool_catalog_baseline.json`；测试源码不再改硬断言；toolface 契约与 skill 回验无需改（动态枚举 / 运行时 catalog 驱动）；技能书用发现契约（`SkillBooksDescribeDiscovery`）而非静态工具目录 | `ctest -R "SchemaStatisticsBaseline|SkillRegistryFixture"`，收口跑 `bun run gda-dev-tools test` |
 | 新增 `SideEffect` 枚举值 | detail 契约（动态枚举）自动覆盖，无需新增分组；同步 [security_contract.md](security_contract.md) §3 风险类表 | `ctest -R toolface` |
 | 改任何域工具错误文案 | 先查 `.handoff/evidence/` 各 mapping 对照表定位钉住该串的 case TEST，同步修改断言 | `ctest -R "case_"`（或对应套件） |
-| 改 CLI 帧格式 / 方法 / 输出形状 | 同步 `cli/tests/contract.test.ts` 的 mock 服务端断言（auth/auth_response 与 request 帧） | `ctest -R cli_contract` |
+| 改 CLI 帧格式 / 方法 / 输出形状 | 同步 `tests/cli/contract/` 的字节断言与 `tests/data/cli_golden/` 黄金（`bun tests/cli/golden_compare.ts`） | `ctest -L cli_contract` 与全量黄金 |
 | 技能书正文新增词汇误伤回验 | 确认非工具名/参数名后加入 `kManualWhitelist` 并归入语义类别 | `ctest -R "SkillGenTest|SkillRegistryFixture"` |
 
 ## 守卫与脚本项（tests/guard/，ctest 常驻）
@@ -321,8 +322,8 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 - `test_inventory_guard`（`test_inventory_guard.ts`）：ctest 注册点不低于运行期基线、各分层计数不低于基线、分层之和等于 ctest 总数（守恒断言）。
 - `wiki_guard`（`wiki_guard.ts`）：知识库路径引用可解析、`tests.md` 数值核算总表与基线一致、发布说明相对链接可达、工具页与 `tool_catalog_baseline.json` 口径一致；`--self-test` 注入违规样本验证守卫自身能报错。
 - 守卫自测项（17 个）：`<主题>_guard_self_test`，与对应守卫成对注册，以注入违规样本验证守卫自身能报出违规（守卫的守卫）；`migration_guard_self_test` 带 `RESOURCE_LOCK` 防与其他守卫并发。
-- `cli_contract`（`cli/tests/contract.test.ts`）：CLI 契约 mock conformance，详见「回归属性清单」的 CLI wire 形状行；仓库内不写盘（图片落临时目录）。
-- `cli_unit`（`tests/CMakeLists.txt` 直接执行 `bun test cli/tests`，cwd 为仓库根，TIMEOUT 900）：`cmake -E env` 注入 `GDA_TEST_TMPDIR` 与 `TMP`/`TEMP`/`TMPDIR`；Bun 在 configure 期即校验为必需（`tests/CMakeLists.txt:19-24` 的 `FATAL_ERROR`），无 SKIP 降级。TS 用例文件数与 `test()`/`it()` 静态声明数见「数值核算总表」；通过/跳过项以实测输出为准。
+- `cli_contract`（`gda_cli_contract_tests`）：C++ 契约层，断言信封字节、退出码与协议版本，零外部进程；详见「回归属性清单」的 CLI wire 形状行。
+- `cli_unit`（`gda_cli_tests`）：C++ 单元层，覆盖命令表、选项解析、JSON 模型、平台层、服务层与命令行为；由 `gtest_discover_tests` 逐条注册，标签 `cli_unit`。黄金对比由 `bun tests/cli/golden_compare.ts` 单独执行，默认目标为 `build/debug/gda-cpp`。
 - 上述守卫与脚本项与两层 gtest 目标合为默认门：`ctest --preset debug`（或 `bun run gda-dev-tools test`）**无过滤全跑**——引擎轨删除后不再需要 `-E "^gda_runner_|^pool_"` 之类的排除模式。
 
 ## 数值核算总表
@@ -345,12 +346,12 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 | 边界 | 378 个 `TEST`/`TEST_F` 宏（43 文件） | 复算：同上命令把 `tests/unit` 换为 `tests/boundary` | 一致 |
 | 集成 | 100 个 `TEST`/`TEST_F` 宏（12 文件；`gda_integration_tests` 为 11 文件/94，另 6 个在 `tests/integration/gcp_contract_test.cpp`） | 复算：同上命令把 `tests/unit` 换为 `tests/integration` | 一致 |
 | gcp_contract | 18 个宏（2 文件：`tests/unit/gcp_envelope_test.cpp` + `tests/integration/gcp_contract_test.cpp`） | 对这两个文件套用同一正则统计 | 一致 |
-| 守卫与脚本项 | 41 个 `add_test` 唯一名（守卫/脚本项/cli/engine 脚本项） | 复算：PowerShell 正则 `(?m)add_test\s*\(\s*NAME\s+([\w-]+)` 对 `tests/CMakeLists.txt` 取 `Groups[1]` 后 `Sort-Object -Unique` | 一致 |
-| ctest 注册总数 | 1354（静态注册点 = 823 + 378 + 94 + 18 + 41） | 各层宏计数命令见本表对应行，`add_test` 唯一名见守卫行；`ctest --preset debug -N` 可复核注册点（Linux 1354 / Windows 1349）；分层守恒由 `bun tests/guard/test_inventory_guard.ts` 校验，2026-12-05 全量实测通过 | 一致 |
-| CLI TS 单测 | 69 个 `*.test.ts`，611 处 `test()`/`it()` 静态声明（不声称实测 pass/skip） | `Get-ChildItem cli/tests -Recurse -File -Filter *.test.ts \| Measure-Object`；声明数：对上述文件用正则 `\b(test\|it)\s*\(` 统计 | 一致 |
+| 守卫与脚本项 | 40 个 `add_test` 唯一名（守卫/脚本项/engine 脚本项） | 复算：PowerShell 正则 `(?m)add_test\s*\(\s*NAME\s+([\w-]+)` 对 `tests/CMakeLists.txt` 取 `Groups[1]` 后 `Sort-Object -Unique` | 一致 |
+| ctest 注册总数 | 1573（运行期 = 821 + 375 + 96 + 20 + 225 + 36） | `ctest --preset debug -N` 复核；分层守恒与基线由 `bun tests/guard/test_inventory_guard.ts --preset debug` 校验（基线文件 `tests/data/test_inventory_baseline.json`） | 一致 |
+| CLI C++ 单测 | 216 项（`gtest_discover_tests` 运行期计数，标签 `cli_unit`；另 `cli_contract` 9 项） | `ctest --preset debug -L cli_unit -N` 复核 | 一致 |
 | 技能卡 | 24 文件（1 张入口卡 SKILL.md + 23 篇 references，含 8 个 recipe） | PowerShell：`Get-ChildItem skills -Recurse -File -Filter *.md \| Measure-Object`；目录数：`Get-ChildItem skills -Directory \| Measure-Object` | 一致 |
-| add_library 源文件 | 111 个 `.cpp` | `Get-ChildItem src -Recurse -File -Filter *.cpp \| Measure-Object`；`bun tests/guard/source_manifest_guard.ts` 复核 plugin sources 与磁盘一致；根 `CMakeLists.txt` 另直列 `image_ops.cpp` / `mesh_ops.cpp` | 一致 |
-| 端口与 env | `GDA_DEFAULT_PORT=9527` 常量；IPC TCP 绑 `127.0.0.1:0` 由 OS 分配，POSIX 走 AF_UNIX；`GODOT_AUTOPILOT_PORT`/`GODOT_AUTOPILOT_HOST` 仅被检测并拒绝 | `src/core/config.hpp`、`src/core/server_context.cpp`（`legacy_transport_env_refusal`）、`cli/src/target.ts`（`rejectLegacyTransportEnv` / `rejectPortSelector`） | 一致 |
+| add_library 源文件 | 188 个 `.cpp`（含 `src/cli/` 的 C++ CLI 重写源） | `Get-ChildItem src -Recurse -File -Filter *.cpp \| Measure-Object`；`bun tests/guard/source_manifest_guard.ts` 复核 plugin sources 与磁盘一致；根 `CMakeLists.txt` 另直列 `image_ops.cpp` / `mesh_ops.cpp`，CLI 源的清单在 `cmake/sources/cli_foundation.cmake` | 一致 |
+| 端口与 env | `GDA_DEFAULT_PORT=9527` 常量；IPC TCP 绑 `127.0.0.1:0` 由 OS 分配，POSIX 走 AF_UNIX；`GODOT_AUTOPILOT_PORT`/`GODOT_AUTOPILOT_HOST` 仅被检测并拒绝 | `src/core/config.hpp`、`src/core/server_context.cpp`（`legacy_transport_env_refusal`）、`src/cli/services/target/target.cpp`（`rejectLegacyTransportEnv` / `rejectPortSelector`） | 一致 |
 | 破坏类档位 | 7 个声明者 + 4 档判据；高风险四类合计 27（Destructive 7 + Process 7 + CodeExecute 6 + GameRuntime 7） | `src/tools/base/side_effect_policy.hpp` 的 `kTierCriteria` 四档判据与边界规则、`kDestructiveExemptions` 3 条豁免白名单（每条带理由）；声明 `destructive` 的工具 7 个（`delete_scene_node` / `delete_display_window` / `remove_animation` / `remove_animation_track` / `remove_audio_bus_effect` / `remove_debug_custom_monitor` / `free_render_rid`）；高风险工具由 `confirm=true` 控制；单元测试 `destructive_tier_guard_test`（15 项）防漂移 | 判据保留 |
 | 主线程预算 | 默认 27000 ms / 健康探针 5000 ms / 长阻塞 29000 ms | `src/core/config.hpp`（常量即生效值）；预算选择逻辑 `src/tools/base/dispatch.cpp`；长阻塞预算经 `env_int_clamped` 钳制在 `[1000, 29000]`，未设 `GODOT_AUTOPILOT_LONG_BLOCKING_TIMEOUT_MS` 时生效 29000 ms | 一致 |
 | `code_execute` 超时上界 | 静态 27000 ms，实际生效 = `min(27000, 生效长阻塞派发预算)` | `src/core/config.hpp` 的 `GDA_CODE_EXEC_MAX_TIMEOUT_MS = 27000`；唯一实现点 `code_exec_ops.cpp` 的 `max_timeout_ms()`；派发侧余量 2000 ms、传输侧余量 2000 ms，由 `config.hpp` 三条 `static_assert` 约束 | 一致 |

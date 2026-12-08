@@ -64,7 +64,7 @@ Godot Autopilot (GDA) は、Godot エディター内で動作する **GDExtensio
 
 ## 開発
 
-プラグインは godot-cpp に対して CMake でビルドし、CLI は Bun で TypeScript を直接実行します。リポジトリの devtools でビルド、テスト、パッケージングを行います。[docs/wiki/build.md](docs/wiki/build.md) と [tests/README.md](tests/README.md) を参照してください。エージェント向けのリポジトリルールは [AGENTS.md](AGENTS.md) にあります。
+プラグインは godot-cpp に対して CMake でビルドし、CLI は CMake でビルドする単一の C++17 バイナリです（`--target gda_cli`）。リポジトリの devtools でビルド、テスト、パッケージングを行います。[docs/wiki/build.md](docs/wiki/build.md) と [tests/README.md](tests/README.md) を参照してください。エージェント向けのリポジトリルールは [AGENTS.md](AGENTS.md) にあります。
 
 ## ライセンス
 

@@ -135,10 +135,10 @@ Godot-Autopilot/
 │   │                           #   skill_gen、skill_content_generated（构建期嵌入薄胶水）；共 30 个文件（7 cpp + 23 hpp）
 │   │                           #   本轮新增 header-only helper：hash_util（摘要/哈希）、input_guards（取参与输入校验公共守卫）、string_util（大小写与字符串公共函数）；另有 core/path_util 提供原子写与路径工具
 ├── skills/                     # 插件技能卡源（1 张入口卡 + 23 篇 references，含 8 个 recipe；共 24 个 .md；SKILL_COUNT=1 指技能书册数）
-├── cli/                        # CLI 载体（Bun + TS 源码直跑，零运行时依赖）：cli/bin/gda.ts 入口 + cli/src/（含 ipc/ 本机通道、commands/）+ cli/tests/（69 个 *.test.ts，数值见 tests.md 数值核算总表）
+├── src/cli/                    # CLI 载体（C++17 单二进制，零运行时依赖）：main.cpp + spec/ + model/ + platform/ + services/ + app/（分层见 modules/cli.md）
 ├── tests/                      # 单元/边界/集成 gtest 目标 + support/ 夹具 + guard/ 源码守卫（含 no_python_guard）+ gcp_contract 目标（数值见 tests.md 数值核算总表）
 ├── docs/                       # 本知识库（docs/wiki/，含 modules/、plans/、changelog/）
-├── package.json                # CLI 包定义（name godot-autopilot-cli，bin gda → cli/bin/gda.ts，scripts.gda-dev-tools → devtools/main.ts，零运行时依赖）
+├── package.json                # 开发期依赖与 devtools 入口（scripts.gda-dev-tools → devtools/main.ts；不含 CLI 运行期代码）
 ├── bun.lock                    # CLI devDependency 锁（@types/bun + typescript）
 └── examples/                   # 本地示例/e2e 工程（不入库；按 <主题>/<项目> 嵌套；deploy/clean 递归发现并跳过 intake；jam 生成 intake 与最终项目）
 ```

@@ -62,10 +62,6 @@ const TEXT_BASENAMES = new Set([
 const SCAN_TREES: ReadonlyArray<readonly [string, Area]> = [
   ["src", "source"],
   ["csharp_bridge", "source"],
-  ["cli/src", "cli"],
-  ["cli/bin", "cli"],
-  ["cli/scripts", "cli"],
-  ["cli/assets", "cli"],
   ["cmake", "build"],
   ["devtools", "build"],
   ["tools", "build"],
@@ -75,7 +71,7 @@ const SCAN_TREES: ReadonlyArray<readonly [string, Area]> = [
   ["skills", "skills"],
   [".agents/skills", "skills"],
 ];
-const SCAN_FILES: ReadonlyArray<readonly [string, Area]> = [["cli/tsconfig.json", "cli"]];
+const SCAN_FILES: ReadonlyArray<readonly [string, Area]> = [];
 const AREAS: Area[] = ["source", "cli", "build", "docs", "skills"];
 const MAX_EXCERPT = 240;
 const MCP_PATTERN = /\bmcp::|\bMcp(?:Server|Client|Error|SessionHandler|Transport|HttpShim|Json|JsonValue|CallToolResult|ToolOptions|RequestId)\b|\/mcp\b|\bmcp_url\b|\bmcpEndpoint\b|\bmcpServers\b|\bmcp-jsonrpc\b|\bMCP-Protocol-Version\b|\bmcp-cpp-sdk\b|\bendpoints\.mcp\b|\bendpoints\.api\b/gi;
@@ -134,7 +130,7 @@ function pushActiveFile(
 ): void {
   const relative = toPosix(path.relative(root, absolute));
   if (isHistoryPath(relative) || !isTextFile(path.basename(absolute))) return;
-  const resolvedArea = relative === "cli/assets/skills.json" ? "skills" : area;
+  const resolvedArea = area;
   files.push({ absolute, relative, area: resolvedArea });
 }
 
@@ -266,8 +262,7 @@ function runSelfTest(): number {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gda-no-mcp-self-"));
   try {
     for (const [tree] of SCAN_TREES) fs.mkdirSync(path.join(dir, tree), { recursive: true });
-    fs.writeFileSync(path.join(dir, "cli/tsconfig.json"), "{}", "utf8");
-    const sample = path.join(dir, "src", "self_sample.cpp");
+      const sample = path.join(dir, "src", "self_sample.cpp");
     fs.writeFileSync(sample, "void probe() { mcp::Server server; }\r\n", "utf8");
     const dirty = report(scanRoot(dir), true, true);
     fs.writeFileSync(sample, "void probe() {}\r\n", "utf8");
