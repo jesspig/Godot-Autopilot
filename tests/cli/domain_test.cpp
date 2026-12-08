@@ -353,6 +353,54 @@ TEST_F(DomainTest, TestListSendsKindConstant) {
   ASSERT_TRUE(request.found);
   EXPECT_EQ(request.method, "resource_query");
   EXPECT_EQ(request.params.at("action"), "list");
-  EXPECT_EQ(request.params.at("kind"), "\"tests\"");
+  EXPECT_EQ(request.params.at("kind"), "tests");
 }
 
+
+TEST_F(DomainTest, SceneSignalSwitchesToDisconnectTool) {
+  auto channel = std::make_shared<MockChannel>();
+  const std::string id_flag = "--id=" + instance_id_;
+  const gda::cli::spec::CommandSpec* command = gda::cli::spec::find_command("scene.signal");
+  ASSERT_NE(command, nullptr);
+  CommandContext ctx = command_context(
+      *command, {id_flag.c_str(), "--disconnect", "--from=A", "--signal=hit", "--to=B", "--method=on_hit",
+                 "--no-persist"});
+  EXPECT_EQ(gda::cli::app::domain_command(ctx, *command, "signal", {}, factory(channel)), 0);
+  const SentRequest request = last_request(channel);
+  ASSERT_TRUE(request.found);
+  EXPECT_EQ(request.method, "signal_disconnect");
+  EXPECT_EQ(request.params.at("source_path"), "A");
+  EXPECT_EQ(request.params.at("target_path"), "B");
+  EXPECT_EQ(request.params.at("persist"), "false");
+}
+
+TEST_F(DomainTest, GameInputSpreadsEventObjectButKeepsQueueAction) {
+  auto channel = std::make_shared<MockChannel>();
+  const std::string id_flag = "--id=" + instance_id_;
+  const gda::cli::spec::CommandSpec* command = gda::cli::spec::find_command("game.input");
+  ASSERT_NE(command, nullptr);
+  CommandContext ctx = command_context(
+      *command, {id_flag.c_str(), "--confirm", "--event={\"action\":\"jump\",\"key\":\"space\"}",
+                 "--duration=120"});
+  EXPECT_EQ(gda::cli::app::domain_command(ctx, *command, "input", {}, factory(channel)), 0);
+  const SentRequest request = last_request(channel);
+  ASSERT_TRUE(request.found);
+  EXPECT_EQ(request.method, "game_input");
+  EXPECT_EQ(request.params.at("action"), "queue");
+  EXPECT_EQ(request.params.at("key"), "space");
+  EXPECT_EQ(request.params.at("duration_ms"), "120");
+}
+
+TEST_F(DomainTest, ScriptExecParsesSourceAsJsonString) {
+  auto channel = std::make_shared<MockChannel>();
+  const std::string id_flag = "--id=" + instance_id_;
+  const gda::cli::spec::CommandSpec* command = gda::cli::spec::find_command("script.exec");
+  ASSERT_NE(command, nullptr);
+  CommandContext ctx =
+      command_context(*command, {id_flag.c_str(), "--confirm", "--source=\"print(1)\""});
+  EXPECT_EQ(gda::cli::app::domain_command(ctx, *command, "exec", {}, factory(channel)), 0);
+  const SentRequest request = last_request(channel);
+  ASSERT_TRUE(request.found);
+  EXPECT_EQ(request.method, "execute_script");
+  EXPECT_EQ(request.params.at("source_code"), "print(1)");
+}

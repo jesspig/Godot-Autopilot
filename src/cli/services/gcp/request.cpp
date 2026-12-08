@@ -101,6 +101,10 @@ std::string build_request_frame(std::string_view method, const std::vector<Reque
     frame += quote(sorted[index].key);
     frame += ",\"value\":";
     frame += quote(sorted[index].value);
+    if (!sorted[index].typed_value.empty()) {
+      frame += ",\"typed_value\":";
+      frame += sorted[index].typed_value;
+    }
     frame += "}";
   }
   frame += "],\"trace\":{\"traceparent\":";

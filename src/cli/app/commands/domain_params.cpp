@@ -34,6 +34,41 @@ bool parse_json_text(const std::string& text, JsonValue& out, std::string& error
   return true;
 }
 
+struct FlagValue {
+  bool present = false;
+  spec::FlagType type = spec::FlagType::kString;
+  bool boolean = false;
+  double number = 0.0;
+  std::string text;
+};
+
+FlagValue read_flag(const spec::OptionsView& options, const std::string& name) {
+  FlagValue out;
+  const std::vector<spec::OptionValue>& values = options.values();
+  for (std::size_t index = values.size(); index > 0; --index) {
+    const spec::OptionValue& value = values[index - 1];
+    if (value.name != name) continue;
+    out.present = true;
+    out.type = value.type;
+    out.boolean = value.boolean;
+    out.number = value.number;
+    out.text = value.text;
+    return out;
+  }
+  return out;
+}
+
+std::string flag_text(const FlagValue& value) {
+  if (value.type == spec::FlagType::kNumber) return JsonValue::number(value.number).dump_compact();
+  return value.text;
+}
+
+bool flag_truthy(const FlagValue& value) {
+  if (!value.present) return false;
+  if (value.type == spec::FlagType::kBoolean) return value.boolean;
+  return value.text == "true" || value.text == "1" || value.text == "yes";
+}
+
 void set_param(std::vector<services::gcp::RequestParam>& out, const std::string& key, const std::string& value) {
   for (services::gcp::RequestParam& existing : out) {
     if (existing.key == key) {
@@ -52,7 +87,12 @@ void add_string(std::vector<services::gcp::RequestParam>& out, const std::string
 }
 
 void add_json(std::vector<services::gcp::RequestParam>& out, const std::string& key, const JsonValue& value) {
-  set_param(out, key, value.dump_compact());
+  set_param(out, key, value.is_string() ? value.as_string() : value.dump_compact());
+  for (services::gcp::RequestParam& existing : out) {
+    if (existing.key != key) continue;
+    existing.typed_value = value.dump_compact();
+    return;
+  }
 }
 
 bool merge_args(const spec::OptionsView& options, std::vector<services::gcp::RequestParam>& out,
@@ -84,7 +124,8 @@ bool merge_args(const spec::OptionsView& options, std::vector<services::gcp::Req
 }  // namespace
 
 std::string domain_tool_name(const spec::OptionsView& options, const DomainMapping& mapping) {
-  if (mapping.alt_tool != nullptr && mapping.alt_flag != nullptr && options.boolean(mapping.alt_flag)) {
+  if (mapping.alt_tool != nullptr && mapping.alt_flag != nullptr &&
+      flag_truthy(read_flag(options, mapping.alt_flag))) {
     return std::string(mapping.alt_tool);
   }
   return mapping.tool == nullptr ? std::string() : std::string(mapping.tool);
@@ -97,10 +138,9 @@ bool build_domain_params(const spec::OptionsView& options, const DomainMapping& 
   error.clear();
   std::string action = mapping.action == nullptr ? std::string() : std::string(mapping.action);
   if (mapping.conditional_flag != nullptr && mapping.conditional_action != nullptr &&
-      options.has(mapping.conditional_flag)) {
+      read_flag(options, mapping.conditional_flag).present) {
     action = mapping.conditional_action;
   }
-  if (!action.empty()) add_string(out, "action", action);
   for (std::size_t index = 0; index < mapping.param_count; ++index) {
     const DomainParam& param = mapping.params[index];
     if (param.source == DomainParam::Source::kMergeArgs) {
@@ -124,14 +164,15 @@ bool build_domain_params(const spec::OptionsView& options, const DomainMapping& 
       continue;
     }
     const std::string flag(param.flag);
+    const FlagValue raw = read_flag(options, flag);
     if (param.value == DomainParam::Value::kBoolean || param.value == DomainParam::Value::kBooleanFalse) {
-      if (!options.boolean(flag)) continue;
+      if (!flag_truthy(raw)) continue;
       add_json(out, key, JsonValue::boolean(param.value == DomainParam::Value::kBoolean));
       continue;
     }
     if (param.source == DomainParam::Source::kAppendArray) {
-      std::string append_text;
-      if (!options.text(flag, append_text) || append_text.empty()) continue;
+      const std::string append_text = flag_text(raw);
+      if (append_text.empty()) continue;
       JsonValue appended = JsonValue::string(append_text);
       bool replaced = false;
       for (services::gcp::RequestParam& existing : out) {
@@ -155,8 +196,8 @@ bool build_domain_params(const spec::OptionsView& options, const DomainMapping& 
       continue;
     }
     if (param.source == DomainParam::Source::kSpreadFlag) {
-      std::string spread_text;
-      if (!options.text(flag, spread_text) || spread_text.empty()) continue;
+      const std::string spread_text = flag_text(raw);
+      if (spread_text.empty()) continue;
       JsonValue spread;
       if (!parse_json_text(spread_text, spread, error)) return false;
       if (spread.is_object()) {
@@ -166,8 +207,8 @@ bool build_domain_params(const spec::OptionsView& options, const DomainMapping& 
       }
       continue;
     }
-    std::string text;
-    if (!options.text(flag, text) || text.empty()) {
+    const std::string text = flag_text(raw);
+    if (text.empty()) {
       if (param.value == DomainParam::Value::kNumberDefault && param.constant != nullptr) {
         double fallback = 0.0;
         if (!parse_number(param.constant, fallback)) {
@@ -197,6 +238,7 @@ bool build_domain_params(const spec::OptionsView& options, const DomainMapping& 
     }
     add_string(out, key, text);
   }
+  if (!action.empty()) add_string(out, "action", action);
   return true;
 }
 

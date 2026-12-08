@@ -14,6 +14,7 @@ namespace gcp {
 struct RequestParam {
   std::string key;
   std::string value;
+  std::string typed_value;
 };
 
 struct Response {
