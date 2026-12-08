@@ -19,11 +19,13 @@ using namespace gda::cli::services::target;
 
 std::string temp_root() {
   std::string configured;
-  if (gda::cli::platform::env_get_non_empty("GDA_TEST_TMPDIR", configured)) return configured;
+  if (gda::cli::platform::env_get_non_empty("GDA_TEST_TMPDIR", configured)) {
+    return gda::cli::platform::path_absolute(configured);
+  }
   std::string current;
   std::string error;
   if (!gda::cli::platform::fs_current_directory(current, error)) return std::string(".");
-  return gda::cli::platform::path_join(current, "gda_test_tmp");
+  return gda::cli::platform::path_absolute(gda::cli::platform::path_join(current, "gda_test_tmp"));
 }
 
 class TargetTest : public ::testing::Test {
