@@ -8,6 +8,7 @@
 
 #include "app/commands/context.hpp"
 #include "app/commands/domain.hpp"
+#include "app/commands/monitor.hpp"
 #include "app/commands/trace.hpp"
 #include "app/native.hpp"
 #include "model/json_parse.hpp"
@@ -29,6 +30,7 @@ class MockChannel : public Channel {
  public:
   std::vector<std::string> writes;
   std::vector<std::string> pending;
+  std::string result = "{}";
 
   std::size_t request_count() const {
     std::size_t count = 0;
@@ -54,9 +56,18 @@ class MockChannel : public Channel {
     }
     const JsonValue* id = parsed.find("id");
     if (id != nullptr && id->is_string()) {
-      pending.push_back(gda::cli::services::session::encode_frame(
-          "{\"v\":1,\"kind\":\"response\",\"id\":\"r-" + id->as_string() +
-          "\",\"status\":\"ok\",\"params\":[{\"key\":\"result\",\"value\":\"{}\"}]}"));
+      JsonValue param = JsonValue::object();
+      param.set("key", JsonValue::string("result"));
+      param.set("value", JsonValue::string(result));
+      JsonValue params = JsonValue::array();
+      params.push(std::move(param));
+      JsonValue response = JsonValue::object();
+      response.set("v", JsonValue::number(1));
+      response.set("kind", JsonValue::string("response"));
+      response.set("id", JsonValue::string("r-" + id->as_string()));
+      response.set("status", JsonValue::string("ok"));
+      response.set("params", std::move(params));
+      pending.push_back(gda::cli::services::session::encode_frame(response.dump_compact()));
     }
     return true;
   }
@@ -403,4 +414,34 @@ TEST_F(DomainTest, ScriptExecParsesSourceAsJsonString) {
   ASSERT_TRUE(request.found);
   EXPECT_EQ(request.params.at("tool"), "execute_script");
   EXPECT_EQ(request.params.at("source_code"), "print(1)");
+}
+
+TEST_F(DomainTest, MonitorSessionsPaginatesLocally) {
+  auto channel = std::make_shared<MockChannel>();
+  channel->result = R"({"sessions":[{"id":"a"},{"id":"b"},{"id":"c"}]})";
+  const std::string id_flag = "--id=" + instance_id_;
+  const gda::cli::spec::CommandSpec* command = gda::cli::spec::find_command("monitor.sessions");
+  ASSERT_NE(command, nullptr);
+  CommandContext ctx = command_context(*command, {id_flag.c_str(), "--limit=2", "--cursor=1"});
+  EXPECT_EQ(gda::cli::app::monitor_command(ctx, "sessions", {}, factory(channel)), 0);
+  const SentRequest request = last_request(channel);
+  ASSERT_TRUE(request.found);
+  EXPECT_EQ(request.params.at("tool"), "game_monitor");
+  EXPECT_EQ(request.params.at("action"), "sessions");
+  EXPECT_EQ(request.params.count("limit"), 0u);
+  EXPECT_EQ(request.params.count("cursor"), 0u);
+}
+
+TEST_F(DomainTest, MonitorExportNormalizesTheImagePath) {
+  auto channel = std::make_shared<MockChannel>();
+  channel->result = R"({"session_id":"s1","image_path":"res://monitor"})";
+  const std::string id_flag = "--id=" + instance_id_;
+  const gda::cli::spec::CommandSpec* command = gda::cli::spec::find_command("monitor.export");
+  ASSERT_NE(command, nullptr);
+  CommandContext ctx = command_context(*command, {id_flag.c_str(), "s1", "--image=shots/a"});
+  EXPECT_EQ(gda::cli::app::monitor_command(ctx, "export", {"s1"}, factory(channel)), 0);
+  const SentRequest request = last_request(channel);
+  ASSERT_TRUE(request.found);
+  EXPECT_EQ(request.params.at("action"), "export");
+  EXPECT_EQ(request.params.at("session"), "s1");
 }

@@ -347,8 +347,8 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 | 集成 | 100 个 `TEST`/`TEST_F` 宏（12 文件；`gda_integration_tests` 为 11 文件/94，另 6 个在 `tests/integration/gcp_contract_test.cpp`） | 复算：同上命令把 `tests/unit` 换为 `tests/integration` | 一致 |
 | gcp_contract | 18 个宏（2 文件：`tests/unit/gcp_envelope_test.cpp` + `tests/integration/gcp_contract_test.cpp`） | 对这两个文件套用同一正则统计 | 一致 |
 | 守卫与脚本项 | 40 个 `add_test` 唯一名（守卫/脚本项/engine 脚本项） | 复算：PowerShell 正则 `(?m)add_test\s*\(\s*NAME\s+([\w-]+)` 对 `tests/CMakeLists.txt` 取 `Groups[1]` 后 `Sort-Object -Unique` | 一致 |
-| ctest 注册总数 | 1571（运行期 = 821 + 375 + 96 + 20 + 223 + 36） | `ctest --preset debug -N` 复核；分层守恒与基线由 `bun tests/guard/test_inventory_guard.ts --preset debug` 校验（基线文件 `tests/data/test_inventory_baseline.json`） | 一致 |
-| CLI C++ 单测 | 214 项（`gtest_discover_tests` 运行期计数，标签 `cli_unit`；另 `cli_contract` 9 项） | `ctest --preset debug -L cli_unit -N` 复核 | 一致 |
+| ctest 注册总数 | 1573（运行期 = 821 + 375 + 96 + 20 + 225 + 36） | `ctest --preset debug -N` 复核；分层守恒与基线由 `bun tests/guard/test_inventory_guard.ts --preset debug` 校验（基线文件 `tests/data/test_inventory_baseline.json`） | 一致 |
+| CLI C++ 单测 | 216 项（`gtest_discover_tests` 运行期计数，标签 `cli_unit`；另 `cli_contract` 9 项） | `ctest --preset debug -L cli_unit -N` 复核 | 一致 |
 | 技能卡 | 24 文件（1 张入口卡 SKILL.md + 23 篇 references，含 8 个 recipe） | PowerShell：`Get-ChildItem skills -Recurse -File -Filter *.md \| Measure-Object`；目录数：`Get-ChildItem skills -Directory \| Measure-Object` | 一致 |
 | add_library 源文件 | 188 个 `.cpp`（含 `src/cli/` 的 C++ CLI 重写源） | `Get-ChildItem src -Recurse -File -Filter *.cpp \| Measure-Object`；`bun tests/guard/source_manifest_guard.ts` 复核 plugin sources 与磁盘一致；根 `CMakeLists.txt` 另直列 `image_ops.cpp` / `mesh_ops.cpp`，CLI 源的清单在 `cmake/sources/cli_foundation.cmake` | 一致 |
 | 端口与 env | `GDA_DEFAULT_PORT=9527` 常量；IPC TCP 绑 `127.0.0.1:0` 由 OS 分配，POSIX 走 AF_UNIX；`GODOT_AUTOPILOT_PORT`/`GODOT_AUTOPILOT_HOST` 仅被检测并拒绝 | `src/core/config.hpp`、`src/core/server_context.cpp`（`legacy_transport_env_refusal`）、`src/cli/services/target/target.cpp`（`rejectLegacyTransportEnv` / `rejectPortSelector`） | 一致 |

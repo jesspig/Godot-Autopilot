@@ -149,6 +149,9 @@ int dispatch_group(std::string_view group, const std::string& sub, const std::ve
       std::string text;
       if (context.options->text("--input-file", text) && !text.empty()) return monitor_report_file(context, text);
     }
+    if (sub == "status" || sub == "sessions" || sub == "report" || sub == "export") {
+      return monitor_command(context, sub, positional);
+    }
   }
   if (group == "logs") {
     if (sub == "list") return logs_list(context);
