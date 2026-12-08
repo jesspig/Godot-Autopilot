@@ -232,9 +232,11 @@ jobs:
         shell: bash
         run: cmake -S . -B build/debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGDA_ENABLE_TESTS=ON
 
+      # 契约层与单测同为独立可执行文件；只建单测会让 -L "cli_unit|cli_contract"
+      # 中的契约用例因缺可执行文件而失败，故两个测试目标都建。
       - name: Build CLI and its tests
         shell: bash
-        run: cmake --build build/debug --target gda_cli gda_cli_tests
+        run: cmake --build build/debug --target gda_cli gda_cli_tests gda_cli_contract_tests
 
       - name: Smoke test
         shell: bash
@@ -279,7 +281,7 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
 
       - name: Build CLI tests
-        run: cmake --build build/asan --target gda_cli_tests
+        run: cmake --build build/asan --target gda_cli_tests gda_cli_contract_tests
 
       - name: CLI tests under sanitizers
         shell: bash
