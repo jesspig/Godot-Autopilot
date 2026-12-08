@@ -19,7 +19,7 @@ resource: tests/
 
 测试由根 `CMakeLists.txt` 的 `GDA_ENABLE_TESTS` 引入（`CMakeLists.txt:100`）。该开关固化在 `CMakePresets.json` 的 `base-debug`/`base-release` 基座（cacheVariables 默认 `ON`），经 `inherits` 下发给全部 4 个可执行 configure 预设（`debug`/`debug-portable`/`release`/`release-portable`）：重建 `build/` 后重新配置（`bun run gda-dev-tools build` 或 `cmake --preset debug`）自动恢复测试目标，无需手动传参；裸 `cmake`（不带 preset）配置仍默认 OFF。
 
-**三层 + gcp_contract + CLI（C++）+ 守卫与脚本项**（全部零引擎、零 Godot 进程；运行期 `ctest -N` 为 **1530 = 821 + 375 + 96 + 20 + 182 + 36**，复算命令见「数值核算总表」；该数以运行期注册点为准，平台条件编译的 gtest 用例会造成小幅差异）：
+**三层 + gcp_contract + CLI（C++）+ 守卫与脚本项**（全部零引擎、零 Godot 进程；运行期 `ctest -N` 为 **1573 = 821 + 375 + 96 + 20 + 225 + 36**，复算命令见「数值核算总表」；该数以运行期注册点为准，平台条件编译的 gtest 用例会造成小幅差异）：
 
 | 层 | ctest 载体 | 数量 | 标签 | 判定方式 | 验证对象 |
 |---|---|---|---|---|---|
@@ -27,9 +27,9 @@ resource: tests/
 | 边界 | `gda_boundary_tests`（gtest，同上） | 375 | `boundary` | gtest 断言 | 非法 / 极端输入与拒绝路径：参数校验、错误映射、预算超时、门控守卫 |
 | 集成 | `gda_integration_tests`（gtest，同上） | 96 | `integration` | gtest 断言 | 进程内 inline 派发的 handler 契约（参数校验 / 错误串 / 注册面 / 运行期通道前置路径），零引擎零项目绑定 |
 | gcp_contract | `gda_gcp_contract_tests`（gtest） | 20 | `gcp_contract` | gtest 断言 | GCP 原生协议信封与调用契约 |
-| CLI（C++） | `gda_cli_tests` + `gda_cli_contract_tests`（gtest） | 182（173 单元 + 9 契约） | `cli_unit` / `cli_contract` | gtest 断言 | 命令表与选项解析、JSON 模型、平台层、服务层、命令级行为与信封字节契约 |
+| CLI（C++） | `gda_cli_tests` + `gda_cli_contract_tests`（gtest） | 225（216 单元 + 9 契约） | `cli_unit` / `cli_contract` | gtest 断言 | 命令表与选项解析、JSON 模型、平台层、服务层、命令级行为与信封字节契约 |
 | 守卫与脚本项 | `tests/CMakeLists.txt` 的 `add_test`（源码守卫、守卫自测、engine 脚本项） | 40（静态计数 `add_test` 唯一名；运行期 guard 标签 36 项） | `guard` | 脚本退出码 | 源码纪律、无 Python 回退、契约与文档一致性 |
-| 合计 | `ctest -N` | 1530（821 + 375 + 96 + 20 + 182 + 36，运行期注册点） | — | — | — |
+| 合计 | `ctest -N` | 1573（821 + 375 + 96 + 20 + 225 + 36，运行期注册点） | — | — | — |
 
 **回归属性**不是独立 ctest 目标，而是分布在单元 / 集成 / 脚本项内的基线断言组，钉住注册面、错误面、wire 形状与技能面，防工具集与协议漂移；清单与更新 SOP 见「回归属性清单」。
 
