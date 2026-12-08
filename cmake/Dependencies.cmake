@@ -32,9 +32,11 @@ endfunction()
 # ====================================================================
 # godot-cpp — Godot Engine C++ 绑定层 (10.0.0-stable / 507ed9d)
 # ====================================================================
-gda_require_submodule(godot-cpp)
-set(GODOTCPP_API_VERSION "4.7" CACHE STRING "The Godot API version to target" FORCE)
-add_subdirectory("${GDA_THIRD_PARTY_DIR}/godot-cpp" "${GDA_SUBMODULE_BIN_DIR}/godot-cpp")
+if(GDA_BUILD_PLUGIN)
+    gda_require_submodule(godot-cpp)
+    set(GODOTCPP_API_VERSION "4.7" CACHE STRING "The Godot API version to target" FORCE)
+    add_subdirectory("${GDA_THIRD_PARTY_DIR}/godot-cpp" "${GDA_SUBMODULE_BIN_DIR}/godot-cpp")
+endif()
 
 # rapidjson — 头文件 JSON codec (297637bc0a0f00dc504dbc1a47ebdaa577f8ae19, MIT)
 # 仅使用 include/rapidjson 头文件，不 add_subdirectory、不编译 bin/jsonchecker (JSON License)

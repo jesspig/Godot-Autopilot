@@ -129,8 +129,9 @@ jobs:
 
       # 打包完整性自检：单平台 CI 无法交叉编译，用本地产物复制成三平台库名
       # 验证打包收集逻辑（三平台库齐备、6 个 C# 桥 .cs 入包、.pdb 不入包、
-      # gdextension 与包内文件一一对应）。
+      # gdextension 与包内文件一一对应）。逻辑与平台无关，只在 ubuntu 执行。
       - name: Package integrity self-check
+        if: matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
           set -euo pipefail
@@ -146,9 +147,11 @@ jobs:
           bun run gda-dev-tools package --libs-dir dist/pkg-libs
           bun run gda-dev-tools package-check dist/godot-autopilot-*.zip
 
-      # 分层执行：守卫（零依赖秒级）→ 单元 → 边界 → 集成 → CLI，GCP 契约由独立作业执行。
-      # 分层只为失败时能一眼定位到层；守恒断言核对五组命令之和等于全量。
+      # 分层执行：守卫（零依赖秒级）→ 单元 → 边界 → 集成；GCP 契约与 CLI 由独立作业执行。
+      # 守卫读源码与文档，与平台无关，只在 ubuntu 跑一次即可；单元/边界/集成三层
+      # 保留三平台矩阵，覆盖平台条件编译分支。
       - name: Guards
+        if: matrix.os == 'ubuntu-latest'
         run: ctest --preset debug -L guard --output-on-failure
 
       - name: Unit and boundary tests
@@ -157,13 +160,11 @@ jobs:
       - name: Integration tests
         run: ctest --preset debug -L integration --output-on-failure
 
-      - name: CLI tests
-        run: ctest --preset debug -L "cli_unit|cli_contract" --output-on-failure
-
       - name: Test inventory guard
         run: bun tests/guard/test_inventory_guard.ts --preset debug
 
       - name: Reconcile numeric baseline
+        if: matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
           set -euo pipefail
@@ -183,9 +184,14 @@ jobs:
     timeout-minutes: 20
 
     steps:
+      # 契约服务器与契约用例都不链接 godot-cpp：不检出该子模块，只装 gtest 与 rapidjson。
       - uses: actions/checkout@v4
         with:
-          submodules: true
+          submodules: false
+
+      - name: Init CLI submodules
+        shell: bash
+        run: git submodule update --init --depth 1 third_party/googletest third_party/rapidjson
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -196,7 +202,7 @@ jobs:
         uses: seanmiddleditch/gha-setup-ninja@v5
 
       - name: Configure (Debug)
-        run: cmake --preset debug
+        run: cmake --preset debug -DGDA_BUILD_PLUGIN=OFF
 
       - name: Build GCP contract tests
         run: cmake --build --preset debug --target gda_gcp_contract_tests gda_contract_server
@@ -215,10 +221,19 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
 
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+
     steps:
+      # CLI 作业只建命令行二进制与测试：不检出 godot-cpp，也不生成 2000+ 绑定文件，
+      # 配置时间从分钟级降到十秒级；googletest 与 rapidjson 仍是必需依赖。
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
+          submodules: false
+
+      - name: Init CLI submodules
+        shell: bash
+        run: git submodule update --init --depth 1 third_party/googletest third_party/rapidjson
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -228,9 +243,12 @@ jobs:
       - name: Install Ninja
         uses: seanmiddleditch/gha-setup-ninja@v5
 
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.8
+
       - name: Configure (Debug)
         shell: bash
-        run: cmake -S . -B build/debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGDA_ENABLE_TESTS=ON
+        run: cmake -S . -B build/debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGDA_ENABLE_TESTS=ON -DGDA_BUILD_PLUGIN=OFF
 
       # 契约层与单测同为独立可执行文件；只建单测会让 -L "cli_unit|cli_contract"
       # 中的契约用例因缺可执行文件而失败，故两个测试目标都建。
@@ -259,10 +277,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
+          submodules: false
+
+      - name: Init CLI submodules
+        shell: bash
+        run: git submodule update --init --depth 1 third_party/googletest third_party/rapidjson
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -272,10 +297,14 @@ jobs:
       - name: Install Ninja
         uses: seanmiddleditch/gha-setup-ninja@v5
 
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.8
+
       - name: Configure (ASan + UBSan)
         shell: bash
         run: |
           cmake -S . -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGDA_ENABLE_TESTS=ON \
+            -DGDA_BUILD_PLUGIN=OFF \
             -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g" \
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"

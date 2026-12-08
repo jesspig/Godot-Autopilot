@@ -63,6 +63,7 @@ file(GLOB_RECURSE GDA_UNIT_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/unit/*.cpp")
 list(FILTER GDA_UNIT_SOURCES EXCLUDE REGEX "/unit/gcp_envelope_test.cpp")
 
+if(GDA_BUILD_PLUGIN)
 if(GDA_UNIT_SOURCES)
     set(GDA_UNIT_ALL_SOURCES ${GDA_UNIT_SOURCES} ${GDA_UNIT_BUSINESS_SOURCES})
     list(REMOVE_DUPLICATES GDA_UNIT_ALL_SOURCES)
@@ -171,6 +172,7 @@ if(GDA_INTEGRATION_TEST_SOURCES)
     gda_apply_job_pools(gda_integration_tests)
 
     gtest_discover_tests(gda_integration_tests PROPERTIES LABELS "integration")
+endif()
 endif()
 
 # ====================================================================
