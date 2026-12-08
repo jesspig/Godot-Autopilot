@@ -25,6 +25,7 @@
 #include <mach-o/dyld.h>
 #include <sys/proc.h>
 #include <sys/proc_info.h>
+#include <sys/sysctl.h>
 #endif
 
 extern char** environ;
@@ -126,10 +127,16 @@ bool process_is_zombie(pid_t pid) {
   if (probe == pid) return true;
   if (probe == 0) return false;
 #if defined(__APPLE__)
-  struct proc_bsdinfo information {};
-  const int length = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &information, sizeof(information));
-  if (length != static_cast<int>(sizeof(information))) return false;
-  return information.pbi_status == SZOMB;
+  int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, static_cast<int>(pid)};
+  struct kinfo_proc information {};
+  std::size_t size = sizeof(information);
+  if (sysctl(mib, 4, &information, &size, nullptr, 0) == 0 && size != 0) {
+    return information.kp_proc.p_stat == SZOMB;
+  }
+  struct proc_bsdinfo bsd {};
+  const int length = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsd, sizeof(bsd));
+  if (length != static_cast<int>(sizeof(bsd))) return false;
+  return bsd.pbi_status == SZOMB;
 #else
   std::string stat_text;
   std::string error;
