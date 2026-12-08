@@ -23,6 +23,7 @@
 #if defined(__APPLE__)
 #include <libproc.h>
 #include <mach-o/dyld.h>
+#include <sys/proc.h>
 #include <sys/proc_info.h>
 #endif
 

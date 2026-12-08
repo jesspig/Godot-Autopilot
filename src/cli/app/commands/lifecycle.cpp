@@ -149,18 +149,16 @@ bool run_import_step(const std::string& binary, const std::string& project, std:
   return true;
 }
 
-JsonValue instance_json(const std::string& id, const std::string& project, int port, std::int64_t pid,
-                        bool headless, const std::string& godot, const std::string& log,
-                        const std::string& started_at) {
+JsonValue instance_view(const std::string& id, const std::string& project, int port, std::int64_t pid,
+                       bool headless, const std::string& started_at) {
   JsonValue instance = JsonValue::object();
   instance.set("id", JsonValue::string(id));
-  instance.set("pid", JsonValue::number(static_cast<double>(pid)));
   instance.set("project", JsonValue::string(project));
   instance.set("port", JsonValue::number(port));
+  instance.set("pid", JsonValue::number(static_cast<double>(pid)));
   instance.set("headless", JsonValue::boolean(headless));
-  instance.set("godot", JsonValue::string(godot));
-  instance.set("log", JsonValue::string(log));
-  instance.set("started_at", JsonValue::string(started_at));
+  instance.set("startedAt", JsonValue::string(started_at));
+  instance.set("live", JsonValue::boolean(gda::cli::platform::process_is_alive(pid)));
   return instance;
 }
 
@@ -312,10 +310,12 @@ int start_editor(const CommandContext& context, const ChannelFactory& factory, b
                                                    ".log");
   gda::cli::platform::ProcessLaunch launch;
   launch.executable = binary;
-  launch.arguments = {"--path", project};
   if (headless) launch.arguments.push_back("--headless");
+  launch.arguments.push_back("--editor");
+  launch.arguments.push_back("--path");
+  launch.arguments.push_back(project);
   launch.log_path = pending_log;
-  launch.environment.push_back({"GDA_FORCE_HEADLESS", headless ? "1" : "0"});
+  if (headless) launch.environment.push_back({"GDA_FORCE_HEADLESS", "1"});
   const gda::cli::platform::ProcessStart started = gda::cli::platform::process_launch(launch);
   if (!started.started) {
     std::string ignored;
@@ -374,11 +374,8 @@ int start_editor(const CommandContext& context, const ChannelFactory& factory, b
                                        5000, factory);
     if (!play.ok) error_line("play request failed (non-fatal): " + play.message);
   }
-  JsonValue payload = JsonValue::object();
-  payload.set("ok", JsonValue::boolean(true));
-  payload.set("started", JsonValue::boolean(true));
-  payload.set("instance", instance_json(id, project, port, started.pid, headless, binary, log_path,
-                                        gda::cli::platform::clock_format_iso_millis(started_at)));
+  JsonValue payload = instance_view(id, project, port, started.pid, headless,
+                                    gda::cli::platform::clock_format_iso_millis(started_at));
   if (emit_output) write_payload(context, std::move(payload), "editor.start", true);
   return 0;
 }

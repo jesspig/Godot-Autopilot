@@ -1,6 +1,7 @@
 #include "services/gcp/request.hpp"
 
 #include <cstdint>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -17,26 +18,18 @@ namespace {
 
 using gda::cli::model::JsonValue;
 
-std::string hex32(std::uint32_t value) {
+std::string hex64(std::uint64_t value) {
   constexpr char kDigits[] = "0123456789abcdef";
   std::string out;
-  for (int shift = 28; shift >= 0; shift -= 4) out.push_back(kDigits[(value >> shift) & 0xF]);
+  for (int shift = 60; shift >= 0; shift -= 4) {
+    out.push_back(kDigits[(value >> shift) & 0xFull]);
+  }
   return out;
 }
 
-std::string hex16(std::uint32_t value) {
-  constexpr char kDigits[] = "0123456789abcdef";
-  std::string out;
-  for (int shift = 12; shift >= 0; shift -= 4) out.push_back(kDigits[(value >> shift) & 0xF]);
-  return out;
-}
-
-std::uint32_t mix(std::uint32_t seed, std::uint64_t value) {
-  seed ^= static_cast<std::uint32_t>(value & 0xFFFFFFFFu);
-  seed *= 16777619u;
-  seed ^= static_cast<std::uint32_t>((value >> 32) & 0xFFFFFFFFu);
-  seed *= 16777619u;
-  return seed;
+std::uint64_t random_u64() {
+  static std::mt19937_64 engine(std::random_device{}());
+  return engine();
 }
 
 std::string quote(std::string_view text) {
@@ -65,15 +58,7 @@ double number_member(const JsonValue& value, std::string_view key) {
 }  // namespace
 
 std::string make_traceparent() {
-  const std::int64_t now = gda::cli::platform::clock_now_millis();
-  const std::int64_t pid = gda::cli::platform::process_current_pid();
-  static std::uint32_t counter = 0;
-  ++counter;
-  std::uint32_t trace = mix(0x811C9DC5u, static_cast<std::uint64_t>(now));
-  trace = mix(trace, static_cast<std::uint64_t>(pid));
-  trace = mix(trace, counter);
-  const std::uint32_t span = mix(trace, 0x9E3779B9u);
-  return "00-" + hex32(trace) + "-" + hex16(span) + "-01";
+  return "00-" + hex64(random_u64()) + hex64(random_u64()) + "-" + hex64(random_u64()) + "-01";
 }
 
 std::string build_request_frame(std::string_view method, const std::vector<RequestParam>& params,

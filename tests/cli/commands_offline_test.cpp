@@ -125,7 +125,22 @@ TEST(GcpFrames, BuildsSortedParamsWithDeadline) {
               std::string::npos)
       << frame;
   EXPECT_TRUE(frame.find("\"deadline_ms\":1234") != std::string::npos) << frame;
-  EXPECT_TRUE(frame.find("\"traceparent\":\"00-") != std::string::npos) << frame;
+  const std::string marker = "\"traceparent\":\"";
+  const std::size_t trace_at = frame.find(marker);
+  ASSERT_NE(trace_at, std::string::npos) << frame;
+  const std::size_t value_at = trace_at + marker.size();
+  const std::size_t value_end = frame.find('"', value_at);
+  ASSERT_NE(value_end, std::string::npos) << frame;
+  const std::string traceparent = frame.substr(value_at, value_end - value_at);
+  ASSERT_EQ(traceparent.size(), 55u) << traceparent;
+  EXPECT_EQ(traceparent.compare(0, 3, "00-"), 0) << traceparent;
+  EXPECT_EQ(traceparent[35], '-') << traceparent;
+  EXPECT_EQ(traceparent.compare(52, 3, "-01"), 0) << traceparent;
+  for (std::size_t index = 3; index < traceparent.size(); ++index) {
+    if (index == 35 || index >= 52) continue;
+    const char ch = traceparent[index];
+    EXPECT_TRUE((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')) << traceparent;
+  }
 }
 
 TEST(GcpFrames, ParsesResponsesAndExtractsResults) {
