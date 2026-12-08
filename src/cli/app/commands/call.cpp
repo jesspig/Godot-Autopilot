@@ -1,5 +1,7 @@
 #include "app/commands/call.hpp"
 
+#include <cstdint>
+
 #include <iostream>
 #include <string>
 #include <utility>
@@ -10,6 +12,7 @@
 #include "app/output.hpp"
 #include "model/json_parse.hpp"
 #include "model/json_text.hpp"
+#include "model/json_parse.hpp"
 #include "model/json_value.hpp"
 #include "platform/platform.hpp"
 #include "services/gcp/request.hpp"
@@ -162,13 +165,50 @@ int tool_call(const CommandContext& context, const std::vector<std::string>& pos
       return 4;
     }
   }
-  if (options.boolean("--progress")) error_line("progress is not available on the native call path");
+  const bool wait_for_terminal = options.boolean("--call-wait");
+  const bool progress = options.boolean("--progress");
+  if (progress && !wait_for_terminal) error_line("progress is not available without --call-wait");
 
-  const NativeCall call = native_tool_call(resolution.target.endpoint, tool, encode_params(args), identity,
+  NativeCall call = native_tool_call(resolution.target.endpoint, tool, encode_params(args), identity,
                                       request_timeout_millis(options), factory);
   if (!call.ok) {
     return report_failure(context, "tool.call", call.message, call.suggestion, call.exit_code,
                           call.request_sent, true);
+  }
+  if (wait_for_terminal) {
+    const std::int64_t deadline =
+        gda::cli::platform::clock_monotonic_millis() + request_timeout_millis(options);
+    while (true) {
+      const JsonValue* task = call.result.find("task_id");
+      const JsonValue* state = call.result.find("state");
+      const std::string task_id = task != nullptr && task->is_string() ? task->as_string() : std::string();
+      const std::string state_text = state != nullptr && state->is_string() ? state->as_string() : std::string();
+      const bool terminal = state_text == "succeeded" || state_text == "failed" || state_text == "cancelled" ||
+                            state_text == "interrupted" || state_text == "expired" || state_text == "not_found";
+      if (task_id.empty() || terminal) break;
+      if (progress) {
+        error_line("{\"kind\":\"progress\",\"task_id\":\"" + task_id + "\",\"state\":\"" + state_text +
+                   "\"}");
+      }
+      if (gda::cli::platform::clock_monotonic_millis() >= deadline) break;
+      gda::cli::platform::sleep_millis(250);
+      const NativeCall polled = native_call(resolution.target.endpoint, "task.get",
+                                            {{"task_id", task_id, ""}}, identity, 5000, factory);
+      if (!polled.ok) break;
+      call.result = polled.result;
+      const JsonValue* payload = call.result.find("result");
+      if (payload != nullptr) {
+        if (payload->is_string()) {
+          JsonValue parsed;
+          std::string error;
+          if (gda::cli::model::parse_json(payload->as_string(), parsed, error)) {
+            call.result = std::move(parsed);
+            continue;
+          }
+        }
+        call.result = *payload;
+      }
+    }
   }
   write_payload(context, call.result, "tool.call", true);
   return 0;
