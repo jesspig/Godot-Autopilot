@@ -83,7 +83,7 @@
 
 - 目标：`gda_cli`（可执行文件）、`gda_cli_core`（静态库）、`gda_cli_tests`（gtest 套件）、`gda_cli_process_helper`（进程/生命周期夹具）；源清单在 [cli_foundation.cmake](../../../cmake/sources/cli_foundation.cmake) 与 [cli_unit_sources.cmake](../../../cmake/sources/cli_unit_sources.cmake)，两份清单必须双向闭合。
 - 预设：`debug` / `release`（Ninja）与 `debug-portable` / `release-portable`（平台生成器）。
-- CI：[ci.yml](../../../.github/workflows/ci.yml) 的 `cli-cpp` 三平台矩阵构建并跑 CLI 测试，`cli-sanitizers` 在 Linux 上跑 ASan/UBSan；发布由 [release.yml](../../../.github/workflows/release.yml) 的 `cli` / `cli-musl` 作业承担。
+- CI：[ci.yml](../../../.github/workflows/ci.yml) 的 `cli-cpp` 在 ubuntu / windows 构建并跑 CLI 测试（macOS 的 CLI 用例并入 `build (macos)` 作业，单次 macOS 占用减半），`cli-sanitizers` 在 Linux 上跑 ASan/UBSan；发布由 [release.yml](../../../.github/workflows/release.yml) 的 `cli` / `cli-musl` 作业承担。
 
 ## 已知限制与偏差
 

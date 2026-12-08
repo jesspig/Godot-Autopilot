@@ -124,8 +124,18 @@ jobs:
             third_party/googletest
           key: submodules-debug-${{ runner.os }}-${{ steps.submodules.outputs.shas }}
 
+      # macOS 调试构建只出 arm64：universal 会把插件与全部测试编两遍，而发布产物的
+      # universal 由 release.yml 单独构建，CI 只需要验证 runner 自身架构可编译可测。
       - name: Build (Debug)
-        run: bun run gda-dev-tools build
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ matrix.os }}" == macos-* ]]; then
+            cmake --preset debug -DCMAKE_OSX_ARCHITECTURES=arm64
+            cmake --build --preset debug
+          else
+            bun run gda-dev-tools build
+          fi
 
       # 打包完整性自检：单平台 CI 无法交叉编译，用本地产物复制成三平台库名
       # 验证打包收集逻辑（三平台库齐备、6 个 C# 桥 .cs 入包、.pdb 不入包、
@@ -159,6 +169,11 @@ jobs:
 
       - name: Integration tests
         run: ctest --preset debug -L integration --output-on-failure
+
+      # cli-cpp 矩阵不含 macOS，CLI 用例在 macOS 上由本作业执行。
+      - name: CLI tests (macOS)
+        if: matrix.os == 'macos-latest'
+        run: ctest --preset debug -L "cli_unit|cli_contract" --output-on-failure
 
       - name: Test inventory guard
         run: bun tests/guard/test_inventory_guard.ts --preset debug
@@ -215,8 +230,9 @@ jobs:
   cli-cpp:
     strategy:
       fail-fast: false
+      # macOS 的 CLI 用例并入 build(macos) 作业：单次 macOS 占用减半，也不再重复编译一遍。
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-2022]
+        os: [ubuntu-latest, windows-2022]
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
