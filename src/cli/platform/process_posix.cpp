@@ -121,6 +121,10 @@ bool read_start_time_from_proc(pid_t pid, std::int64_t& epoch_millis) {
 }
 
 bool process_is_zombie(pid_t pid) {
+  int probe_status = 0;
+  const pid_t probe = waitpid(pid, &probe_status, WNOHANG | WNOWAIT);
+  if (probe == pid) return true;
+  if (probe == 0) return false;
 #if defined(__APPLE__)
   struct proc_bsdinfo information {};
   const int length = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &information, sizeof(information));
