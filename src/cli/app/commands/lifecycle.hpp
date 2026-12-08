@@ -10,7 +10,8 @@ namespace gda {
 namespace cli {
 namespace app {
 
-int start_editor(const CommandContext& context, const ChannelFactory& factory = ChannelFactory());
+int start_editor(const CommandContext& context, const ChannelFactory& factory = ChannelFactory(),
+                 bool emit_output = true);
 int stop_editor(const CommandContext& context);
 int restart_editor(const CommandContext& context);
 

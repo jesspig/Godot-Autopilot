@@ -47,8 +47,12 @@ set(GDA_CLI_FOUNDATION_SOURCES
     src/cli/app/commands/plugin_install.cpp
     src/cli/app/commands/update.cpp
     src/cli/app/commands/domain.cpp
+    src/cli/app/commands/domain_params.cpp
+    src/cli/app/commands/domain_mapping_table.cpp
+    src/cli/app/commands/domain_mapping_special.cpp
     src/cli/app/commands/doctor.cpp
     src/cli/app/commands/logs.cpp
+    src/cli/app/commands/monitor.cpp
     src/cli/app/commands/shell.cpp
     src/cli/app/commands/skills.cpp
     src/cli/app/commands/trace.cpp
@@ -60,12 +64,14 @@ set(GDA_CLI_FOUNDATION_SOURCES
     src/cli/services/gcp/request.cpp
     src/cli/services/archive/crc32.cpp
     src/cli/services/archive/download.cpp
+    src/cli/services/archive/release_asset.cpp
     src/cli/services/archive/inflate.cpp
     src/cli/services/archive/zip.cpp
     src/cli/services/skills/asset.cpp
     src/cli/services/skills/install.cpp
     src/cli/services/store/cache.cpp
     src/cli/services/store/registry.cpp
+    src/cli/services/monitor/analyze.cpp
     src/cli/services/store/tasks.cpp
     src/cli/services/session/session.cpp
     src/cli/services/session/socket_channel.cpp

@@ -30,6 +30,7 @@ bool fs_rename(std::string_view from, std::string_view to, std::string& error);
 bool fs_make_executable(std::string_view path, std::string& error);
 bool fs_list_directory(std::string_view path, std::vector<std::string>& out, std::string& error);
 bool fs_current_directory(std::string& out, std::string& error);
+bool read_stdin_all(std::string& out, std::string& error);
 
 enum class FileCreateResult { Created, Exists, Failed };
 

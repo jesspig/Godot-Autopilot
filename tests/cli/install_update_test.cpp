@@ -12,6 +12,7 @@
 #include "platform/process.hpp"
 #include "services/archive/crc32.hpp"
 #include "services/crypto/sha256.hpp"
+#include "services/skills/install.hpp"
 #include "services/store/cache.hpp"
 #include "spec/parse_options.hpp"
 
@@ -171,10 +172,67 @@ class InstallUpdateTest : public ::testing::Test {
         << error;
   }
 
+
+  void prepare_cached_skills_archive() {
+    std::string error;
+    const std::string cache = gda::cli::platform::path_join(
+        gda::cli::platform::path_join(
+            gda::cli::platform::path_join(gda::cli::platform::path_join(root_, ".godot-autopilot"), "cache"),
+            "skills"),
+        "9.9.9");
+    ASSERT_TRUE(gda::cli::platform::fs_make_directories(cache, error)) << error;
+    const std::string zip = build_stored_zip(
+        {{"skills/demo/SKILL.md", "# Demo\n"}, {"skills/demo/references/a.md", "# A\n"},
+         {"manifest.json", "{}"}});
+    const std::string asset = gda::cli::platform::path_join(cache, "skills.zip");
+    ASSERT_TRUE(gda::cli::platform::fs_write_file(asset, zip, error)) << error;
+    gda::cli::services::store::CacheManifest manifest;
+    manifest.artifact = "skills";
+    manifest.version = "9.9.9";
+    manifest.source = "github";
+    manifest.asset = "skills.zip";
+    manifest.sha256 = gda::cli::services::crypto::sha256_hex(zip);
+    manifest.size = static_cast<double>(zip.size());
+    manifest.fetched_at = "2026-12-08T00:00:00.000Z";
+    ASSERT_TRUE(gda::cli::services::store::write_cache_manifest(
+        gda::cli::platform::path_join(root_, ".godot-autopilot"), manifest, error))
+        << error;
+  }
+
   std::string root_;
   std::string project_;
   gda::cli::spec::OptionsView options_;
 };
+
+
+TEST_F(InstallUpdateTest, InstallSkillsFromCacheInstallsTheCachedArchive) {
+  prepare_cached_skills_archive();
+  const std::string target = gda::cli::platform::path_join(project_, "skills-target");
+  const std::string source_flag = "--source=cache";
+  const std::string path_flag = "--path=" + target;
+  CommandContext ctx = context({source_flag.c_str(), path_flag.c_str()});
+  EXPECT_EQ(gda::cli::app::install_skills(ctx), 0);
+  EXPECT_TRUE(gda::cli::platform::fs_exists(
+      gda::cli::platform::path_join(gda::cli::platform::path_join(target, "demo"), "SKILL.md")));
+  gda::cli::services::skills::InstalledManifest manifest;
+  bool corrupt = false;
+  std::string reason;
+  ASSERT_TRUE(gda::cli::services::skills::read_manifest(target, manifest, corrupt, reason)) << reason;
+  EXPECT_EQ(manifest.version, "9.9.9");
+}
+
+TEST_F(InstallUpdateTest, InstallSkillsOfflinePrefersTheCachedArchive) {
+  prepare_cached_skills_archive();
+  const std::string target = gda::cli::platform::path_join(project_, "skills-offline");
+  const std::string path_flag = "--path=" + target;
+  CommandContext ctx = context({"--offline", path_flag.c_str()});
+  EXPECT_EQ(gda::cli::app::install_skills(ctx), 0);
+  gda::cli::services::skills::InstalledManifest manifest;
+  bool corrupt = false;
+  std::string reason;
+  ASSERT_TRUE(gda::cli::services::skills::read_manifest(target, manifest, corrupt, reason)) << reason;
+  EXPECT_EQ(manifest.version, "9.9.9");
+}
 
 }  // namespace
 

@@ -25,6 +25,7 @@ struct SkillAsset {
 std::string resolve_skills_root(const std::string& cwd);
 std::vector<std::string> retired_skills();
 bool collect_skill_files(const std::string& root, std::vector<SkillFile>& out, std::string& error);
+bool collect_tree_files(const std::string& root, std::vector<SkillFile>& out, std::string& error);
 bool load_skill_asset(const std::string& root, SkillAsset& out, std::string& error);
 std::string skill_tree_digest(const std::vector<SkillFile>& files);
 std::string skill_content_digest(std::string_view version, const std::string& tree_digest);

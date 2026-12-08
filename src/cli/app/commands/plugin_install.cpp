@@ -11,8 +11,11 @@
 #include "model/json_value.hpp"
 #include "platform/platform.hpp"
 #include "platform/process.hpp"
+#include "app/commands/lifecycle.hpp"
 #include "services/archive/download.hpp"
+#include "services/archive/release_asset.hpp"
 #include "services/archive/zip.hpp"
+#include "spec/parse_options.hpp"
 #include "services/skills/asset.hpp"
 #include "services/skills/install.hpp"
 #include "services/store/cache.hpp"
@@ -175,11 +178,24 @@ int install_plugin(const CommandContext& context) {
     gda::cli::platform::fs_remove_tree(temp, error);
     return report_failure(context, "install", error, std::string(), 3, false, false);
   }
-  if (options.option_boolean("offline")) source = "offline";
+  if (options.option_boolean("offline")) source = "cache";
 
   std::string archive_path;
   std::string origin;
+  if (source == "online" || source == "auto") {
+    gda::cli::services::archive::ReleaseAsset asset;
+    std::string online_error;
+    if (gda::cli::services::archive::download_release_asset("addons.zip", GDA_VERSION, temp, asset, online_error)) {
+      archive_path = asset.path;
+      origin = "online";
+    } else if (source == "online") {
+      gda::cli::platform::fs_remove_tree(temp, error);
+      return report_failure(context, "install", online_error,
+                            "Pass --source cache to install from a cached archive.", 2, false, false);
+    }
+  }
   for (const store::CacheManifest& manifest : store::list_cache_manifests(context.plugin_root)) {
+    if (!archive_path.empty()) break;
     if (manifest.artifact != "plugin") continue;
     const std::string asset = gda::cli::platform::path_join(
         gda::cli::platform::path_join(gda::cli::platform::path_join(cache_root, "plugin"), manifest.version),
@@ -221,13 +237,18 @@ int install_plugin(const CommandContext& context) {
   }
 
   const std::vector<RunningInstance> running = running_instances(context.cli_home, project);
-  if (!running.empty()) {
-    gda::cli::platform::fs_remove_tree(temp, error);
-    return report_failure(
-        context, "install",
-        "editor (pid " + std::to_string(running.front().pid) +
-            ") did not exit after a graceful stop; refusing to replace the plugin while it is running",
-        "Close the editor and retry the install.", 2, false, false);
+  for (const RunningInstance& instance : running) {
+    gda::cli::platform::process_terminate(instance.pid, true);
+    int exit_code = 0;
+    gda::cli::platform::process_wait_for(instance.pid, 60000, exit_code);
+    if (gda::cli::platform::process_is_alive(instance.pid)) {
+      gda::cli::platform::fs_remove_tree(temp, error);
+      return report_failure(
+          context, "install",
+          "editor (pid " + std::to_string(instance.pid) +
+              ") did not exit after a graceful stop; refusing to replace the plugin while it is running",
+          "Close the editor and retry the install.", 2, false, false);
+    }
   }
 
   const std::string target = gda::cli::platform::path_join(
@@ -265,6 +286,18 @@ int install_plugin(const CommandContext& context) {
   }
   gda::cli::platform::fs_remove_tree(temp, error);
 
+  if (!running.empty()) {
+    gda::cli::spec::OptionsView start_options = *context.options;
+    gda::cli::spec::OptionValue project_value;
+    project_value.name = "project";
+    project_value.type = gda::cli::spec::FlagType::kString;
+    project_value.text = project;
+    start_options.add_keyed("project", project_value);
+    CommandContext start_context = context;
+    start_context.options = &start_options;
+    start_editor(start_context, ChannelFactory(), false);
+  }
+
   JsonValue payload = JsonValue::object();
   payload.set("ok", JsonValue::boolean(true));
   payload.set("artifact", JsonValue::string("plugin"));
@@ -272,7 +305,7 @@ int install_plugin(const CommandContext& context) {
   payload.set("origin", JsonValue::string(origin));
   payload.set("target", JsonValue::string(target));
   payload.set("backup", had_target ? JsonValue::string(backup) : JsonValue::null_value());
-  payload.set("restarted", JsonValue::number(0));
+  payload.set("restarted", JsonValue::number(static_cast<double>(running.size())));
   payload.set("csharp_runtime", JsonValue::string(csharp.status));
   payload.set("csharp_runtime_reason", JsonValue::string(csharp.reason));
   payload.set("csharp_runtime_hint",

@@ -508,6 +508,24 @@ bool write_stderr(std::string_view bytes) {
   return std::fflush(stderr) == 0 && written == bytes.size();
 }
 
+bool read_stdin_all(std::string& out, std::string& error) {
+  out.clear();
+  error.clear();
+  char buffer[8192];
+  for (;;) {
+    const std::size_t received = std::fread(buffer, 1, sizeof(buffer), stdin);
+    out.append(buffer, received);
+    if (received < sizeof(buffer)) {
+      if (std::ferror(stdin) != 0) {
+        error = "cannot read standard input";
+        return false;
+      }
+      break;
+    }
+  }
+  return true;
+}
+
 }  // namespace platform
 }  // namespace cli
 }  // namespace gda

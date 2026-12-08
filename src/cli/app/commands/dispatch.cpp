@@ -13,6 +13,7 @@
 #include "app/commands/domain.hpp"
 #include "app/commands/editor.hpp"
 #include "app/commands/logs.hpp"
+#include "app/commands/monitor.hpp"
 #include "app/commands/project.hpp"
 #include "app/commands/shell.hpp"
 #include "app/commands/skills.hpp"
@@ -20,7 +21,9 @@
 #include "app/commands/trace.hpp"
 #include "app/commands/update.hpp"
 #include "app/output.hpp"
+#include "platform/platform.hpp"
 #include "spec/command_tokens.hpp"
+#include "spec/parse_options.hpp"
 
 namespace gda {
 namespace cli {
@@ -126,12 +129,26 @@ int dispatch_group(std::string_view group, const std::string& sub, const std::ve
     }
     if (sub == "open") {
       if (positional.empty()) return usage_failure(context, "project.open", "project open requires <dir>.");
-      return report_failure(context, "project.open",
-                            "project open is not available in this build yet; run 'gda start --project <dir>'.",
-                            std::string(), 3, false, true);
+      gda::cli::spec::OptionsView options = *context.options;
+      gda::cli::spec::OptionValue project;
+      project.name = "project";
+      project.type = gda::cli::spec::FlagType::kString;
+      project.text = gda::cli::platform::path_absolute(positional[0]);
+      options.add_keyed("project", project);
+      CommandContext start_context = context;
+      start_context.options = &options;
+      return start_editor(start_context);
     }
     return usage_failure(context, "project." + sub,
                          "unknown project subcommand: " + sub + " (expected list/info/open)");
+  }
+  if (group == "monitor") {
+    if (sub == "report") {
+      std::string file;
+      if (context.options->option_text("file", file) && !file.empty()) return monitor_report_file(context, file);
+      std::string text;
+      if (context.options->text("--input-file", text) && !text.empty()) return monitor_report_file(context, text);
+    }
   }
   if (group == "logs") {
     if (sub == "list") return logs_list(context);

@@ -261,7 +261,7 @@ bool has_selector(const CommandContext& context) {
 
 }  // namespace
 
-int start_editor(const CommandContext& context, const ChannelFactory& factory) {
+int start_editor(const CommandContext& context, const ChannelFactory& factory, bool emit_output) {
   const spec::OptionsView& options = *context.options;
   const std::string project = project_path_of(context);
   std::string error;
@@ -379,7 +379,7 @@ int start_editor(const CommandContext& context, const ChannelFactory& factory) {
   payload.set("started", JsonValue::boolean(true));
   payload.set("instance", instance_json(id, project, port, started.pid, headless, binary, log_path,
                                         gda::cli::platform::clock_format_iso_millis(started_at)));
-  write_payload(context, std::move(payload), "editor.start", true);
+  if (emit_output) write_payload(context, std::move(payload), "editor.start", true);
   return 0;
 }
 

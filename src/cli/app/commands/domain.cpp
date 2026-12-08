@@ -4,6 +4,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/commands/domain_params.hpp"
 #include "app/commands/helpers.hpp"
 #include "app/native.hpp"
 #include "app/output.hpp"
@@ -60,7 +61,6 @@ std::vector<services::gcp::RequestParam> build_params(const spec::OptionsView& o
 
 int domain_command(const CommandContext& context, const spec::CommandSpec& command, const std::string& sub,
                    const std::vector<std::string>& positional, const ChannelFactory& factory) {
-  (void)sub;
   const spec::OptionsView& options = *context.options;
   const std::string path = command_path(command);
   if (path == "job.get" || path == "job.clean") {
@@ -88,11 +88,26 @@ int domain_command(const CommandContext& context, const spec::CommandSpec& comma
                           "'gda editor list'.",
                           std::string(), 2, false, true);
   }
+  std::vector<services::gcp::RequestParam> params;
+  const DomainMapping* mapping = find_domain_mapping(path);
+  std::string tool = tool_name(command);
+  if (mapping != nullptr) {
+    const std::string override_tool = domain_tool_name(options, *mapping);
+    if (!override_tool.empty()) tool = override_tool;
+  }
+  if (mapping != nullptr) {
+    std::string build_error;
+    if (!build_domain_params(options, *mapping, positional, params, build_error)) {
+      return report_failure(context, path, build_error, "Run gda " + path + " --help for valid arguments.", 3,
+                            false, true);
+    }
+  } else {
+    params = build_params(options, command, positional);
+  }
   const bool confirmed = options.boolean("--confirm");
   if (command.risk == spec::RiskLevel::kHigh && !confirmed) {
-    const std::string tool = tool_name(command);
     std::string args_json = "[";
-    const std::vector<services::gcp::RequestParam> preview = build_params(options, command, positional);
+    const std::vector<services::gcp::RequestParam>& preview = params;
     for (std::size_t index = 0; index < preview.size(); ++index) {
       if (index > 0) args_json += ",";
       args_json += "{\"key\":\"" + preview[index].key + "\",\"value\":" + preview[index].value + "}";
@@ -118,9 +133,8 @@ int domain_command(const CommandContext& context, const spec::CommandSpec& comma
     return 4;
   }
 
-  std::vector<services::gcp::RequestParam> params = build_params(options, command, positional);
   if (confirmed) params.push_back({"confirm", "true"});
-  const NativeCall call = native_call(resolution.target.endpoint, tool_name(command), params,
+  const NativeCall call = native_call(resolution.target.endpoint, tool, params,
                                       native_identity(resolution.target), request_timeout_millis(options), factory);
   if (!call.ok) {
     return report_failure(context, path, call.message, call.suggestion, call.exit_code, call.request_sent, true);

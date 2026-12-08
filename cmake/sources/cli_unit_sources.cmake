@@ -28,8 +28,12 @@ set(GDA_CLI_UNIT_BUSINESS_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/plugin_install.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/update.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/domain.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/domain_params.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/domain_mapping_table.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/domain_mapping_special.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/doctor.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/logs.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/app/commands/monitor.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/shell.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/skills.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/app/commands/trace.cpp
@@ -41,10 +45,12 @@ set(GDA_CLI_UNIT_BUSINESS_SOURCES
     ${CMAKE_SOURCE_DIR}/src/cli/services/gcp/request.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/archive/crc32.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/archive/download.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/services/archive/release_asset.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/archive/inflate.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/archive/zip.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/skills/asset.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/skills/install.cpp
+    ${CMAKE_SOURCE_DIR}/src/cli/services/monitor/analyze.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/store/cache.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/store/registry.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/services/store/tasks.cpp

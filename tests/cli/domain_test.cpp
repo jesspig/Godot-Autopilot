@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -155,6 +156,20 @@ class DomainTest : public ::testing::Test {
     };
   }
 
+  CommandContext command_context(const gda::cli::spec::CommandSpec& command,
+                                std::initializer_list<const char*> argv) {
+    std::vector<std::string> args;
+    for (const char* item : argv) args.push_back(item);
+    gda::cli::spec::ParseFailure failure;
+    EXPECT_TRUE(gda::cli::spec::parse_options(command, args, options_, failure)) << failure.message;
+    CommandContext context;
+    context.options = &options_;
+    context.cwd = project_;
+    context.plugin_root = root_;
+    context.cli_home = gda::cli::platform::path_join(root_, "cli");
+    return context;
+  }
+
   std::string root_;
   std::string project_;
   std::string instance_id_;
@@ -201,3 +216,143 @@ TEST_F(DomainTest, TraceExportRejectsUnknownFormats) {
   CommandContext ctx = context({"--export-format=yaml"});
   EXPECT_EQ(gda::cli::app::trace_export(ctx, {}), 3);
 }
+
+namespace {
+
+struct SentRequest {
+  std::string method;
+  std::map<std::string, std::string> params;
+  bool found = false;
+};
+
+SentRequest last_request(const std::shared_ptr<MockChannel>& channel) {
+  SentRequest request;
+  for (std::size_t index = channel->writes.size(); index > 0; --index) {
+    const std::string& write = channel->writes[index - 1];
+    const std::string payload = write.size() > 4 ? write.substr(4) : std::string();
+    JsonValue parsed;
+    std::string error;
+    if (!gda::cli::model::parse_json(payload, parsed, error)) continue;
+    const JsonValue* kind = parsed.find("kind");
+    if (kind == nullptr || !kind->is_string() || kind->as_string() != "request") continue;
+    const JsonValue* method = parsed.find("method");
+    const JsonValue* params = parsed.find("params");
+    if (method == nullptr || !method->is_string() || params == nullptr || !params->is_array()) continue;
+    request.method = method->as_string();
+    for (const JsonValue& item : params->items()) {
+      const JsonValue* key = item.find("key");
+      const JsonValue* value = item.find("value");
+      if (key == nullptr || !key->is_string() || value == nullptr) continue;
+      request.params[key->as_string()] = value->is_string() ? value->as_string() : value->dump_compact();
+    }
+    request.found = true;
+    return request;
+  }
+  return request;
+}
+
+}  // namespace
+
+TEST_F(DomainTest, SceneAddMapsParentFlagToParentPath) {
+  auto channel = std::make_shared<MockChannel>();
+  const std::string id_flag = "--id=" + instance_id_;
+  const gda::cli::spec::CommandSpec* command = gda::cli::spec::find_command("scene.add");
+  ASSERT_NE(command, nullptr);
+  CommandContext ctx = command_context(*command, {id_flag.c_str(), "Node2D", "--parent=Root", "--type=Sprite2D"});
+  const int code = gda::cli::app::domain_command(ctx, *command, "add", {"Node2D"}, factory(channel));
+  EXPECT_EQ(code, 0);
+  const SentRequest request = last_request(channel);
+  ASSERT_TRUE(request.found);
+  EXPECT_EQ(request.method, "create_scene_node");
+  ASSERT_TRUE(request.params.count("parent_path"));
+  EXPECT_EQ(request.params.at("parent_path"), "Root");
+  ASSERT_TRUE(request.params.count("type"));
+  EXPECT_EQ(request.params.at("type"), "Sprite2D");
+  EXPECT_EQ(request.params.count("parent"), 0u);
+}
+
+TEST_F(DomainTest, GameStartInjectsPlayAction) {
+  auto channel = std::make_shared<MockChannel>();
+  const std::string id_flag = "--id=" + instance_id_;
+  const gda::cli::spec::CommandSpec* command = gda::cli::spec::find_command("game.start");
+  ASSERT_NE(command, nullptr);
+  CommandContext ctx = command_context(*command, {id_flag.c_str(), "--confirm", "--path=res://main.tscn"});
+  const int code = gda::cli::app::domain_command(ctx, *command, "start", {}, factory(channel));
+  EXPECT_EQ(code, 0);
+  const SentRequest request = last_request(channel);
+  ASSERT_TRUE(request.found);
+  EXPECT_EQ(request.method, "editor_scene_control");
+  ASSERT_TRUE(request.params.count("action"));
+  EXPECT_EQ(request.params.at("action"), "play");
+  ASSERT_TRUE(request.params.count("path"));
+  EXPECT_EQ(request.params.at("path"), "res://main.tscn");
+}
+
+TEST_F(DomainTest, SceneNodeParsesPropsIntoPropertiesObject) {
+  auto channel = std::make_shared<MockChannel>();
+  const std::string id_flag = "--id=" + instance_id_;
+  const gda::cli::spec::CommandSpec* command = gda::cli::spec::find_command("scene.node");
+  ASSERT_NE(command, nullptr);
+  CommandContext ctx =
+      command_context(*command, {id_flag.c_str(), "--type=Node2D", "--props={\"visible\":false}"});
+  const int code = gda::cli::app::domain_command(ctx, *command, "node", {}, factory(channel));
+  EXPECT_EQ(code, 0);
+  const SentRequest request = last_request(channel);
+  ASSERT_TRUE(request.found);
+  ASSERT_TRUE(request.params.count("properties"));
+  EXPECT_EQ(request.params.at("properties"), "{\"visible\":false}");
+  EXPECT_EQ(request.params.count("props"), 0u);
+}
+
+TEST_F(DomainTest, ScriptCreateMapsSourceToSourceCode) {
+  auto channel = std::make_shared<MockChannel>();
+  const std::string id_flag = "--id=" + instance_id_;
+  const gda::cli::spec::CommandSpec* command = gda::cli::spec::find_command("script.create");
+  ASSERT_NE(command, nullptr);
+  CommandContext ctx = command_context(*command, {id_flag.c_str(), "res://x.gd", "--extends=Node", "--source=extends Node"});
+  const int code = gda::cli::app::domain_command(ctx, *command, "create", {"res://x.gd"}, factory(channel));
+  EXPECT_EQ(code, 0);
+  const SentRequest request = last_request(channel);
+  ASSERT_TRUE(request.found);
+  EXPECT_EQ(request.method, "create_script");
+  ASSERT_TRUE(request.params.count("source_code"));
+  EXPECT_EQ(request.params.at("source_code"), "extends Node");
+  ASSERT_TRUE(request.params.count("extends"));
+  EXPECT_EQ(request.params.at("extends"), "Node");
+  EXPECT_EQ(request.params.count("source"), 0u);
+}
+
+TEST_F(DomainTest, SceneSaveSwitchesActionWhenPathIsGiven) {
+  auto plain_channel = std::make_shared<MockChannel>();
+  const std::string id_flag = "--id=" + instance_id_;
+  const gda::cli::spec::CommandSpec* command = gda::cli::spec::find_command("scene.save");
+  ASSERT_NE(command, nullptr);
+  CommandContext plain_ctx = command_context(*command, {id_flag.c_str()});
+  EXPECT_EQ(gda::cli::app::domain_command(plain_ctx, *command, "save", {}, factory(plain_channel)), 0);
+  const SentRequest plain = last_request(plain_channel);
+  ASSERT_TRUE(plain.found);
+  EXPECT_EQ(plain.params.at("action"), "save");
+
+  auto backup_channel = std::make_shared<MockChannel>();
+  CommandContext path_ctx = command_context(*command, {id_flag.c_str(), "--path=res://copy.tscn"});
+  EXPECT_EQ(gda::cli::app::domain_command(path_ctx, *command, "save", {}, factory(backup_channel)), 0);
+  const SentRequest saved = last_request(backup_channel);
+  ASSERT_TRUE(saved.found);
+  EXPECT_EQ(saved.params.at("action"), "save_as");
+  EXPECT_EQ(saved.params.at("path"), "res://copy.tscn");
+}
+
+TEST_F(DomainTest, TestListSendsKindConstant) {
+  auto channel = std::make_shared<MockChannel>();
+  const std::string id_flag = "--id=" + instance_id_;
+  CommandContext ctx = context({id_flag.c_str()});
+  const gda::cli::spec::CommandSpec* command = gda::cli::spec::find_command("test.list");
+  ASSERT_NE(command, nullptr);
+  EXPECT_EQ(gda::cli::app::domain_command(ctx, *command, "list", {}, factory(channel)), 0);
+  const SentRequest request = last_request(channel);
+  ASSERT_TRUE(request.found);
+  EXPECT_EQ(request.method, "resource_query");
+  EXPECT_EQ(request.params.at("action"), "list");
+  EXPECT_EQ(request.params.at("kind"), "\"tests\"");
+}
+

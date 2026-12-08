@@ -126,6 +126,42 @@ bool collect_skill_files(const std::string& root, std::vector<SkillFile>& out, s
   return true;
 }
 
+bool collect_tree_files(const std::string& root, std::vector<SkillFile>& out, std::string& error) {
+  out.clear();
+  error.clear();
+  if (root.empty() || !gda::cli::platform::fs_is_directory(root)) {
+    error = "archive root does not exist";
+    return false;
+  }
+  std::vector<std::string> pending = {root};
+  while (!pending.empty()) {
+    const std::string directory = pending.back();
+    pending.pop_back();
+    std::vector<std::string> entries;
+    if (!gda::cli::platform::fs_list_directory(directory, entries, error)) return false;
+    std::sort(entries.begin(), entries.end(), locale_less);
+    for (const std::string& entry : entries) {
+      const std::string full = gda::cli::platform::path_join(directory, entry);
+      if (gda::cli::platform::fs_is_directory(full)) {
+        pending.push_back(full);
+        continue;
+      }
+      std::string relative = full.substr(root.size());
+      while (!relative.empty() && (relative.front() == '/' || relative.front() == '\\')) relative.erase(0, 1);
+      std::string content;
+      if (!gda::cli::platform::fs_read_file(full, content, error)) return false;
+      SkillFile file;
+      file.relative = relative;
+      file.content = normalize_newlines(content);
+      out.push_back(std::move(file));
+    }
+  }
+  std::sort(out.begin(), out.end(), [](const SkillFile& left, const SkillFile& right) {
+    return left.relative < right.relative;
+  });
+  return true;
+}
+
 std::string skills_version(const std::string& root) {
   const std::string version_file =
       gda::cli::platform::path_join(gda::cli::platform::path_parent(root), "VERSION");
