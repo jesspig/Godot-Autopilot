@@ -53,6 +53,8 @@ elseif(GDA_NINJA AND NOT CMAKE_GENERATOR MATCHES "Ninja")
     message(WARNING "[gda] Ninja available (${GDA_NINJA}) but generator is '${CMAKE_GENERATOR}'. Use -G Ninja for faster builds.")
 endif()
 
+option(GDA_BUILD_PLUGIN "Build the GDExtension plugin (CLI-only jobs turn this off)" ON)
+
 include(Platform)
 include(BuildOptimization)
 include(CompilerOptions)
@@ -65,6 +67,8 @@ include(skill_gen)
 # godot-autopilot — SHARED (GDExtension)
 # ====================================================================
 configure_file(src/core/version.hpp.in "${CMAKE_BINARY_DIR}/generated/version.hpp" @ONLY)
+
+if(GDA_BUILD_PLUGIN)
 
 include(cmake/sources/gda_core.cmake)
 include(cmake/sources/api_contract.cmake)
@@ -99,6 +103,8 @@ if(WIN32)
 endif()
 if(MSVC)
     target_link_options(godot-autopilot PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:godot-cpp>")
+endif()
+
 endif()
 
 # ====================================================================
