@@ -61,7 +61,7 @@ resource:
 | C++（`system_status.version`） | `configure_file(src/core/version.hpp.in → <build>/generated/version.hpp @ONLY)` 用完整 `GDA_VERSION` 生成字符串宏；`server_context.cpp` / `register_all.cpp` 包含 `<version.hpp>` 引用 |
 | `devtools/lib/config.ts` | `ADDON_VERSION = fs.readFileSync(path.join(PROJECT_ROOT, "VERSION"), "utf8").trim()`，用于打包产物名 |
 
-升版：递增规则见 [`AGENTS.md`](../../AGENTS.md)「版本号规则」（固定 `0.y.x`，默认只增 `x`，只有用户明确要求才增 `y`）；同步根 `VERSION`、`cli/src/version.ts`、`cli/assets/skills.json`，随后重新 configure。去掉 `-dev` 后缀需用户明确许可。
+升版：递增规则见 [`AGENTS.md`](../../AGENTS.md)「版本号规则」（固定 `0.y.x`，默认只增 `x`，只有用户明确要求才增 `y`）；只改根 `VERSION`，随后重新 configure（CLI 版本与技能资产均由 C++ 构建/生成管线派生）。去掉 `-dev` 后缀需用户明确许可。
 
 开发期 `VERSION` 可带 `-dev` 后缀（当前开发版 `0.3.8-dev`），`GDA_VERSION`、CLI `CLI_VERSION` 与 `gda status` 原样显示，用于区分开发版与正式版。`.github/workflows/release.yml` 的 validate 校验 tag 与 `VERSION` 完全一致，带后缀无法发布。
 
@@ -69,7 +69,7 @@ resource:
 
 版本与 LTO 各只有一处决策点，CI 由 `.github/workflows/release.yml` 的断言兜底：
 
-- **版本**：唯一事实源为根 `VERSION`（上表）。validate 校验 tag 与 `VERSION` 一致（`v` 前缀可选；`workflow_dispatch` 的 tag 经步骤级 `env: TAG_NAME` 间接取用，不内插进 `run:` 脚本，消解注入面）；cli 作业 `bun build --compile` 后立即跑 `gda --version`，输出第二段与 `VERSION` 不一致即报 `::error` 并中止发布，防止二进制内嵌版本（`cli/src/version.ts` 的 `CLI_VERSION`，由 `version_sync_guard` 与 `VERSION` 对齐）漂移。
+- **版本**：唯一事实源为根 `VERSION`（上表）。validate 校验 tag 与 `VERSION` 一致（`v` 前缀可选；`workflow_dispatch` 的 tag 经步骤级 `env: TAG_NAME` 间接取用，不内插进 `run:` 脚本，消解注入面）；CLI 构建后立即跑 `gda --version`，输出第二段与 `VERSION` 不一致即报 `::error` 并中止发布，防止二进制内嵌版本漂移。
 - **LTO**：唯一决策点为 `cmake/Lto.cmake`（Clang ThinLTO > MSVC LTCG > GCC IPO；非 Release 静默跳过，见「cmake/ 模块职责」）。CI 与本地同走 `bun run gda-dev-tools build --release`；release 作业把 Release 构建日志 `tee` 到 `build-release.log` 并 `grep -E '\[gda\] LTO: (thin|LTCG|full)'`，未命中报 `::error` 失败，防止静默退化为无 LTO。Debug 侧不加 skipped 断言（非 Release 静默 return，无日志可断）。
 - **workflow 权限**：两 workflow 顶层 `permissions: contents: read`（最小权限基线），仅 release 的 package 作业按需覆盖为 `contents: write`。
 
@@ -133,7 +133,7 @@ resource:
 
 ## CI 与 Release
 
-`.github/workflows/ci.yml` — develop/master push 与 PR 触发，作业分工：`no-python`（Bun-only，无 Python 残留守卫）、`docs-guards`（Bun-only，`wiki_guard` 含自测 + `source_manifest_guard` + `install_docs_guard`；`build` 矩阵 `needs` 它，文档类违规在构建前秒级失败）、`build` 三平台 matrix（ubuntu-latest / macos-latest / windows-2022，Debug 编译 → 打包完整性自检 → 分层测试门 `-L guard` → `-L "unit|boundary"` → `-L integration` → `-L cli` → `bun tests/guard/test_inventory_guard.ts --preset debug` → 数值基线核对）、`gcp-contract`（`-L gcp_contract`）；ninja 由 `seanmiddleditch/gha-setup-ninja@v5` 装入 PATH，`resolvePreset` 恒选 `debug` 而非 `debug-portable`（ctest 步骤写死 `ctest --preset debug`、不经过 `resolvePreset`，依赖该前提）；sccache + `third_party/` 子模块缓存加速（`actions/checkout` 带 `submodules: true`；`actions/cache` 的 path 为 `third_party/godot-cpp`、`third_party/googletest`，key `submodules-debug-${{ runner.os }}-${{ steps.submodules.outputs.shas }}`，shas 取 `git ls-files -s third_party` 的 gitlink sha，子模块升级即换 key）。build job 不装 Python：开发链只依赖 Bun + CMake + 编译器，skill 嵌入由 `oven-sh/setup-bun@v2` 提供的 Bun 执行 `tools/embed_skills.ts`；`release.yml` 的 build job 同步为 Bun setup。另有 `cli-bins` 作业：三平台各自 `bun build --compile` 出可执行文件并跑 `--version` / `list` 冒烟，**不发布**（发布走 `release.yml` 的 `cli` 作业）。
+`.github/workflows/ci.yml` — develop/master push 与 PR 触发，作业分工：`no-python`（Bun-only，无 Python 残留守卫）、`docs-guards`（Bun-only，`wiki_guard` 含自测 + `source_manifest_guard` + `install_docs_guard`；`build` 矩阵 `needs` 它，文档类违规在构建前秒级失败）、`build` 三平台 matrix（ubuntu-latest / macos-latest / windows-2022，Debug 编译 → 打包完整性自检 → 分层测试门 `-L guard` → `-L "unit|boundary"` → `-L integration` → `-L cli` → `bun tests/guard/test_inventory_guard.ts --preset debug` → 数值基线核对）、`gcp-contract`（`-L gcp_contract`）；ninja 由 `seanmiddleditch/gha-setup-ninja@v5` 装入 PATH，`resolvePreset` 恒选 `debug` 而非 `debug-portable`（ctest 步骤写死 `ctest --preset debug`、不经过 `resolvePreset`，依赖该前提）；sccache + `third_party/` 子模块缓存加速（`actions/checkout` 带 `submodules: true`；`actions/cache` 的 path 为 `third_party/godot-cpp`、`third_party/googletest`，key `submodules-debug-${{ runner.os }}-${{ steps.submodules.outputs.shas }}`，shas 取 `git ls-files -s third_party` 的 gitlink sha，子模块升级即换 key）。build job 不装 Python：开发链只依赖 Bun + CMake + 编译器，skill 嵌入由 `oven-sh/setup-bun@v2` 提供的 Bun 执行 `tools/embed_skills.ts`；`release.yml` 的 build job 同步为 Bun setup。另有 `cli-cpp` / `cli-sanitizers` 作业：三平台用 CMake 构建 C++ CLI 并跑 `--version` / `list` 冒烟与 sanitizer 检查，**不发布**（发布走 `release.yml` 的 `cli` 作业）。
 
 `.github/workflows/release.yml` — tag 双格式触发（`v*.*.*` / `[0-9]*.*.*`，另支持 `workflow_dispatch` 手动指定 tag）：
 
@@ -142,10 +142,10 @@ resource:
 | validate | 校验 tag 与根 `VERSION` 一致（`v` 前缀可选：`v0.3.7` / `0.3.7` ↔ `0.3.7`，版本号以根 `VERSION` 为准，当前开发版 `0.3.8-dev`，带 `-dev` 后缀无法发布），不一致 fail |
 | test | `Docs guards` 步骤前置（`wiki_guard` 含自测 + `source_manifest_guard` + `install_docs_guard`，排在 Configure/Build 之前），随后五组测试门（`-L guard` / `-L "unit|boundary"` / `-L integration` / `-L gcp_contract` / `-L cli`）+ `test_inventory_guard` + 数值基线核对，任一失败即中止发布 |
 | build | 同 CI 环境（Ninja/sccache/msvc-dev-cmd，ninja 由 `seanmiddleditch/gha-setup-ninja@v5` 提供，故 `resolvePreset` 恒选 `release`；checkout 带 `submodules: true`，缓存同 CI 改为 `key: submodules-release-${{ runner.os }}-${{ steps.submodules.outputs.shas }}`），Release 构建后按精确文件名上传各平台库 artifact（天然排除 pdb） |
-| cli | 5 个目标的 `bun build --compile` 独立二进制（`windows-x64` / `linux-x64` / `linux-x64-musl` / `macos-arm64` / `macos-x64`），macOS 产物 ad-hoc 签名（`codesign --force --sign -`），各自打 zip/tar.gz 后上传 artifact；二进制名带根 `VERSION` |
+| cli | 5 个目标的 CMake 构建 C++ 独立二进制（`windows-x64` / `linux-x64` / `linux-x64-musl` / `macos-arm64` / `macos-x64`），macOS 产物 ad-hoc 签名（`codesign --force --sign -`），各自打 zip/tar.gz 后上传 artifact；二进制名带根 `VERSION` |
 | package | 下载全部 artifact → `bun run gda-dev-tools package --libs-dir dist` 合并 → **跑 `bun run gda-dev-tools package-check dist/godot-autopilot-*.zip` 自检（失败即中止发布）** → 重命名为 `addons.zip` → 收集 `cli-dist/` 下二进制并生成 `sha256sums.txt` → softprops/action-gh-release 一并发布（`addons.zip` + `gda-<version>-<platform>.*` + 校验和）。校验和覆盖 `addons.zip` 与全部 CLI 二进制 |
 
-Release 资产下载对 tag 的 `v` 前缀与无前缀两种形式依次尝试，校验文件固定为 `sha256sums.txt`；`gda install plugin` 与 `scripts/install.*` 共用该口径。安装侧三点行为：① `cli/src/commands/install.ts` 的 `shouldStopRunningForInstall(archiveReady)`——仅在归档校验通过、确认含 `.gdextension` 后才 `stopForce` 运行中的插件实例（不再安装开始即强停）；② `scripts/install.ps1` / `install.sh` 在校验通过后写自更新 manifest 到 `~/.godot-autopilot/cache/manifests/cli-<version>.json`（含 sha256/size/platform/fetched_at 等字段，跳过校验时不写）；③ 二进制替换失败时恢复旧版本到原路径并报错退出。安装与缓存的详细口径见 [modules/cli.md](./modules/cli.md)。
+Release 资产下载对 tag 的 `v` 前缀与无前缀两种形式依次尝试，校验文件固定为 `sha256sums.txt`；`gda install plugin` 与 `scripts/install.*` 共用该口径。安装侧三点行为：① CLI 的 `shouldStopRunningForInstall(archiveReady)`——仅在归档校验通过、确认含 `.gdextension` 后才 `stopForce` 运行中的插件实例（不再安装开始即强停）；② `scripts/install.ps1` / `install.sh` 在校验通过后写自更新 manifest 到 `~/.godot-autopilot/cache/manifests/cli-<version>.json`（含 sha256/size/platform/fetched_at 等字段，跳过校验时不写）；③ 二进制替换失败时恢复旧版本到原路径并报错退出。安装与缓存的详细口径见 [modules/cli.md](./modules/cli.md)。
 
 macOS runner 为 ARM64，preset 设 `CMAKE_OSX_ARCHITECTURES=x86_64;arm64` 编译 universal 双架构（仅 Apple 平台生效），gdextension 对应条目为 `macos.{debug,release}.universal`。
 
@@ -306,15 +306,15 @@ version 8，**6 个 configure 预设**（2 个 hidden 基座 + 4 个可直接 `-
 | `CI` | 存在即 `GDA_IS_CI=ON` | 隐式；关闭 `-march=native` 以保证可复现 |
 | `GDA_UNITY_BUILD` / `GDA_UNITY_BATCH_SIZE` / `GDA_MAX_COMPILE_MEM_MB` / `GDA_MAX_LINK_MEM_MB` / `GDA_UNITY_MEM_MB` | Unity 与内存估算 | 仅 CMake 缓存参数（`-D`），**不支持环境变量** |
 
-## 本地 CLI 开发（Bun）
+## 本地 CLI 开发（C++）
 
-CLI 载体（`cli/`）为 Bun + TypeScript 源码直跑，**不参与 `gda-dev-tools build`/`deploy`/`package` 构建流水线**。本地开发只需 Bun：
+CLI 为 C++ 二进制 `gda_cli`（输出名 `gda-cpp`），入口 `src/cli/main.cpp`，由 CMake 目标 `gda_protocol` / `gda_cli_core` / `gda_cli` 构建：
 
-- 跑测试：`bun test cli/tests`（文件数与通过/跳过项以本次输出为准；权威口径见 [tests.md](./tests.md)「数值核算总表」）
-- 类型检查：`bun x tsc -p cli/tsconfig.json --noEmit`
-- 手动调用：`bun cli/bin/gda.ts --help`
+- 构建：`cmake --build --preset debug --target gda_cli`
+- 跑测试：`ctest --preset debug -L cli_unit`（C++ 单元测试）与 `ctest --preset debug -L cli_contract`（契约测试）
+- 手动调用：`build/debug/gda-cpp --help`
 
-CI 经 ctest `cli_unit`（封装 `bun test`）与 `cli_contract`（CLI 载体契约）接入，Bun 由 CI 环境提供；Bun 缺失即 configure 失败，无 SKIP 降级；`cli_unit` TIMEOUT 900、`cli_contract` TIMEOUT 300。详见 [modules/cli.md](./modules/cli.md)。
+Bun 仅用于开发守卫与测试辅助（见 [tests.md](./tests.md)），不参与 CLI 编译；`cli_unit` TIMEOUT 900、`cli_contract` TIMEOUT 300。详见 [modules/cli.md](./modules/cli.md)。
 
 ## 关联页面
 

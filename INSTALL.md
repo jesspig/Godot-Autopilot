@@ -303,14 +303,10 @@ xattr -dr com.apple.quarantine "<project>/addons/godot-autopilot"
 Choose one scope:
 
 ```bash
-# Global, shared by all projects
+# Global, shared by all projects / 全局（所有项目共享）
 gda install skills --force
 
-# Project-only
-gda install skills --path "<project>/.agents/skills" --force
-
-# Chinese
-gda install skills --force
+# Project-only / 仅当前项目
 gda install skills --path "<project>/.agents/skills" --force
 ```
 

@@ -154,7 +154,7 @@ catalog 口径（含元工具与 `system_status`）：
 - 查询集 [search_queries.json](../../tests/data/search_queries.json) 共 50 条，每条带 `expect_any`；T-03 证据 `search-queries-test.txt` 只验证查询集格式（1 个 Bun 用例、268 个 `expect()` 通过），不能作为压缩后排序质量不下降的证据。
 - T-24 计划的 `SearchQuality`、`AliasCoverage`、`CapabilityMatrix` 三项回归测试由同阶段测试任务新增在 `tests/unit/`；本报告未执行这些测试，结果标记为未验证。
 - ctest 注册点与 CLI 单测的本轮数值以 [tests.md](tests.md)「数值核算总表」为准；本轮未运行测试，不把历史通过数当作当前结论。
-- 计划引用的 `evidence/T-03/search-baseline.json` 在 T-03 证据目录中不存在；搜索质量“不下降”缺少可对比基线，属待补项，不是已通过结论。
+- 搜索质量“不下降”缺少可对比基线，属待补项，不是已通过结论（原计划引用的 T-03 证据基线未入库）。
 
 ## 未验证项
 
