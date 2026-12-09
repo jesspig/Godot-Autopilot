@@ -14,6 +14,7 @@
 #include "app/native.hpp"
 #include "app/output.hpp"
 #include "model/envelope.hpp"
+#include "model/json_members.hpp"
 #include "model/json_parse.hpp"
 #include "model/json_value.hpp"
 #include "platform/platform.hpp"
@@ -27,6 +28,9 @@ namespace app {
 namespace {
 
 using gda::cli::model::JsonValue;
+using gda::cli::model::bool_field;
+using gda::cli::model::number_field;
+using gda::cli::model::text_field;
 
 constexpr int kDefaultLimit = 50;
 constexpr int kReportLimit = 100;
@@ -71,28 +75,6 @@ struct Runner {
   std::string failure_message;
   std::string failure_suggestion;
 };
-
-std::string text_field(const JsonValue& record, std::string_view key) {
-  if (!record.is_object()) return std::string();
-  const JsonValue* field = record.find(key);
-  if (field == nullptr || !field->is_string()) return std::string();
-  return field->as_string();
-}
-
-double number_field(const JsonValue& record, std::string_view key) {
-  if (!record.is_object()) return 0.0;
-  const JsonValue* field = record.find(key);
-  if (field == nullptr || !field->is_number()) return 0.0;
-  return field->as_number();
-}
-
-bool bool_field(const JsonValue& record, std::string_view key, bool& out) {
-  if (!record.is_object()) return false;
-  const JsonValue* field = record.find(key);
-  if (field == nullptr || !field->is_boolean()) return false;
-  out = field->as_boolean();
-  return true;
-}
 
 JsonValue as_record(const JsonValue& value) {
   if (value.is_object()) return value;
@@ -181,38 +163,23 @@ std::vector<std::string> list_trace_files(const std::string& directory) {
 }
 
 void read_trace_lines(const std::string& file, std::vector<TraceRecord>& out) {
-  std::string text;
-  std::string read_error;
-  if (!gda::cli::platform::fs_read_file(file, text, read_error)) return;
-  std::size_t start = 0;
-  while (start <= text.size()) {
-    const std::size_t end = text.find('\n', start);
-    std::string line = end == std::string::npos ? text.substr(start) : text.substr(start, end - start);
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    if (!line.empty()) {
-      JsonValue parsed;
-      std::string parse_error;
-      if (gda::cli::model::parse_json(line, parsed, parse_error) && parsed.is_object()) {
-        TraceRecord record;
-        record.kind = text_field(parsed, "kind");
-        record.tool = text_field(parsed, "tool");
-        record.name = text_field(parsed, "name");
-        record.error_code = text_field(parsed, "error_code");
-        record.retry_of = text_field(parsed, "retry_of");
-        record.duration_ms = number_field(parsed, "duration_ms");
-        record.wall_end_ms = number_field(parsed, "wall_end_ms");
-        record.seq = number_field(parsed, "seq");
-        record.queue_wait_ms = number_field(parsed, "queue_wait_ms");
-        record.dispatch_wait_ms = number_field(parsed, "dispatch_wait_ms");
-        record.exec_ms = number_field(parsed, "exec_ms");
-        record.serialize_ms = number_field(parsed, "serialize_ms");
-        record.has_ok = bool_field(parsed, "ok", record.ok);
-        out.push_back(std::move(record));
-      }
-    }
-    if (end == std::string::npos) break;
-    start = end + 1;
-  }
+  for_each_jsonl_object(file, [&out](const JsonValue& parsed) {
+    TraceRecord record;
+    record.kind = text_field(parsed, "kind");
+    record.tool = text_field(parsed, "tool");
+    record.name = text_field(parsed, "name");
+    record.error_code = text_field(parsed, "error_code");
+    record.retry_of = text_field(parsed, "retry_of");
+    record.duration_ms = number_field(parsed, "duration_ms");
+    record.wall_end_ms = number_field(parsed, "wall_end_ms");
+    record.seq = number_field(parsed, "seq");
+    record.queue_wait_ms = number_field(parsed, "queue_wait_ms");
+    record.dispatch_wait_ms = number_field(parsed, "dispatch_wait_ms");
+    record.exec_ms = number_field(parsed, "exec_ms");
+    record.serialize_ms = number_field(parsed, "serialize_ms");
+    record.has_ok = bool_field(parsed, "ok", record.ok);
+    out.push_back(std::move(record));
+  });
 }
 
 std::vector<TraceRecord> read_trace_records(const CommandContext& context) {

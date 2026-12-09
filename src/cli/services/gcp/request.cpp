@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "model/json_members.hpp"
 #include "model/json_parse.hpp"
 #include "model/json_text.hpp"
 #include "platform/platform.hpp"
@@ -17,6 +18,8 @@ namespace gcp {
 namespace {
 
 using gda::cli::model::JsonValue;
+using gda::cli::model::number_member;
+using gda::cli::model::string_member;
 
 std::string hex64(std::uint64_t value) {
   constexpr char kDigits[] = "0123456789abcdef";
@@ -41,18 +44,6 @@ std::string quote(std::string_view text) {
 const JsonValue* member(const JsonValue& value, std::string_view key) {
   if (!value.is_object()) return nullptr;
   return value.find(key);
-}
-
-std::string string_member(const JsonValue& value, std::string_view key) {
-  const JsonValue* field = member(value, key);
-  if (field == nullptr || !field->is_string()) return std::string();
-  return field->as_string();
-}
-
-double number_member(const JsonValue& value, std::string_view key) {
-  const JsonValue* field = member(value, key);
-  if (field == nullptr || !field->is_number()) return 0.0;
-  return field->as_number();
 }
 
 }  // namespace

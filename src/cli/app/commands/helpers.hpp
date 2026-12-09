@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,6 +25,8 @@ std::vector<std::string> split_tags(std::string_view text);
 std::string lower_text(std::string_view text);
 model::JsonValue empty_object();
 model::JsonValue null_value();
+void for_each_jsonl_object(const std::string& file,
+                           const std::function<void(const model::JsonValue&)>& visit);
 
 }  // namespace app
 }  // namespace cli

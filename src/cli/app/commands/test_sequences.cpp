@@ -14,6 +14,7 @@
 #include "app/output.hpp"
 #include "model/envelope.hpp"
 #include "model/exit_codes.hpp"
+#include "model/json_members.hpp"
 #include "model/json_parse.hpp"
 #include "model/json_value.hpp"
 #include "platform/platform.hpp"
@@ -25,26 +26,15 @@ namespace app {
 namespace {
 
 using gda::cli::model::JsonValue;
+using gda::cli::model::integer_text;
+using gda::cli::model::number_member;
+using gda::cli::model::string_member;
 
 constexpr int kTaskPollIntervalMillis = 250;
 constexpr int kDefaultRunTimeoutMillis = 300000;
 constexpr int kDefaultWatchTimeoutMillis = 60000;
 constexpr int kDefaultCallTimeoutMillis = 30000;
 constexpr double kMaxWatchIntervalMillis = 1000.0;
-
-std::string string_member(const JsonValue& value, std::string_view key) {
-  const JsonValue* field = value.find(key);
-  if (field == nullptr || !field->is_string()) return std::string();
-  return field->as_string();
-}
-
-double number_member(const JsonValue& value, std::string_view key) {
-  const JsonValue* field = value.find(key);
-  if (field == nullptr || !field->is_number()) return 0.0;
-  return field->as_number();
-}
-
-std::string integer_text(double value) { return std::to_string(static_cast<long long>(value)); }
 
 bool flag_text(const spec::OptionsView& options, std::string_view name, std::string& out) {
   std::string text;

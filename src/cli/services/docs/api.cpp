@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "model/json_members.hpp"
 #include "model/json_parse.hpp"
 #include "model/json_value.hpp"
 
@@ -16,28 +17,13 @@ namespace docs {
 namespace {
 
 using gda::cli::model::JsonValue;
+using gda::cli::model::bool_member;
+using gda::cli::model::number_member;
+using gda::cli::model::string_member;
 
 const JsonValue* member(const JsonValue& value, std::string_view key) {
   if (!value.is_object()) return nullptr;
   return value.find(key);
-}
-
-std::string string_member(const JsonValue& value, std::string_view key, const std::string& fallback) {
-  const JsonValue* field = member(value, key);
-  if (field == nullptr || !field->is_string()) return fallback;
-  return field->as_string();
-}
-
-bool bool_member(const JsonValue& value, std::string_view key, bool fallback) {
-  const JsonValue* field = member(value, key);
-  if (field == nullptr || !field->is_boolean()) return fallback;
-  return field->as_boolean();
-}
-
-double number_member(const JsonValue& value, std::string_view key, double fallback) {
-  const JsonValue* field = member(value, key);
-  if (field == nullptr || !field->is_number()) return fallback;
-  return field->as_number();
 }
 
 std::string format_args(const std::vector<Argument>& args) {

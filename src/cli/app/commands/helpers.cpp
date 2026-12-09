@@ -4,6 +4,9 @@
 #include <string>
 #include <vector>
 
+#include "model/json_parse.hpp"
+#include "platform/platform.hpp"
+
 namespace gda {
 namespace cli {
 namespace app {
@@ -112,6 +115,26 @@ std::string lower_text(std::string_view text) {
 model::JsonValue empty_object() { return model::JsonValue::object(); }
 
 model::JsonValue null_value() { return model::JsonValue::null_value(); }
+
+void for_each_jsonl_object(const std::string& file,
+                           const std::function<void(const model::JsonValue&)>& visit) {
+  std::string text;
+  std::string error;
+  if (!gda::cli::platform::fs_read_file(file, text, error)) return;
+  std::size_t start = 0;
+  while (start <= text.size()) {
+    const std::size_t end = text.find('\n', start);
+    std::string line = end == std::string::npos ? text.substr(start) : text.substr(start, end - start);
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (!line.empty()) {
+      model::JsonValue parsed;
+      std::string parse_error;
+      if (model::parse_json(line, parsed, parse_error) && parsed.is_object()) visit(parsed);
+    }
+    if (end == std::string::npos) break;
+    start = end + 1;
+  }
+}
 
 }  // namespace app
 }  // namespace cli

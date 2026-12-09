@@ -1,3 +1,4 @@
+#include "app/commands/helpers.hpp"
 #include "app/commands/trace.hpp"
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <vector>
 
 #include "app/output.hpp"
+#include "model/json_members.hpp"
 #include "model/json_parse.hpp"
 #include "model/json_value.hpp"
 #include "platform/platform.hpp"
@@ -19,6 +21,9 @@ namespace app {
 namespace {
 
 using gda::cli::model::JsonValue;
+using gda::cli::model::bool_member_found;
+using gda::cli::model::number_member;
+using gda::cli::model::string_member;
 
 struct TraceRecord {
   JsonValue raw;
@@ -45,33 +50,6 @@ struct TraceRecord {
   bool has_ok = false;
 };
 
-const JsonValue* member(const JsonValue& value, std::string_view key) {
-  if (!value.is_object()) return nullptr;
-  return value.find(key);
-}
-
-std::string string_member(const JsonValue& value, std::string_view key) {
-  const JsonValue* field = member(value, key);
-  if (field == nullptr || !field->is_string()) return std::string();
-  return field->as_string();
-}
-
-double number_member(const JsonValue& value, std::string_view key) {
-  const JsonValue* field = member(value, key);
-  if (field == nullptr || !field->is_number()) return 0.0;
-  return field->as_number();
-}
-
-bool bool_member(const JsonValue& value, std::string_view key, bool& found) {
-  const JsonValue* field = member(value, key);
-  if (field == nullptr || !field->is_boolean()) {
-    found = false;
-    return false;
-  }
-  found = true;
-  return field->as_boolean();
-}
-
 std::vector<std::string> list_files(const std::string& directory, const std::string& suffix) {
   std::vector<std::string> files;
   std::string error;
@@ -86,46 +64,31 @@ std::vector<std::string> list_files(const std::string& directory, const std::str
 }
 
 void read_json_lines(const std::string& file, std::vector<TraceRecord>& out) {
-  std::string text;
-  std::string error;
-  if (!gda::cli::platform::fs_read_file(file, text, error)) return;
-  std::size_t start = 0;
-  while (start <= text.size()) {
-    const std::size_t end = text.find('\n', start);
-    std::string line = end == std::string::npos ? text.substr(start) : text.substr(start, end - start);
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    if (!line.empty()) {
-      JsonValue parsed;
-      std::string parse_error;
-      if (gda::cli::model::parse_json(line, parsed, parse_error) && parsed.is_object()) {
-        TraceRecord record;
-        record.raw = parsed;
-        record.kind = string_member(parsed, "kind");
-        record.tool = string_member(parsed, "tool");
-        record.name = string_member(parsed, "name");
-        record.error_code = string_member(parsed, "error_code");
-        record.trace_id = string_member(parsed, "trace_id");
-        record.span_id = string_member(parsed, "span_id");
-        record.event_id = string_member(parsed, "event_id");
-        record.source = string_member(parsed, "source");
-        record.transport = string_member(parsed, "transport");
-        record.retry_of = string_member(parsed, "retry_of");
-        record.duration_ms = number_member(parsed, "duration_ms");
-        record.wall_start_ms = number_member(parsed, "wall_start_ms");
-        record.wall_end_ms = number_member(parsed, "wall_end_ms");
-        record.seq = number_member(parsed, "seq");
-        record.attempt = number_member(parsed, "attempt");
-        record.queue_wait_ms = number_member(parsed, "queue_wait_ms");
-        record.dispatch_wait_ms = number_member(parsed, "dispatch_wait_ms");
-        record.exec_ms = number_member(parsed, "exec_ms");
-        record.serialize_ms = number_member(parsed, "serialize_ms");
-        record.ok = bool_member(parsed, "ok", record.has_ok);
-        out.push_back(std::move(record));
-      }
-    }
-    if (end == std::string::npos) break;
-    start = end + 1;
-  }
+  for_each_jsonl_object(file, [&out](const JsonValue& parsed) {
+    TraceRecord record;
+    record.raw = parsed;
+    record.kind = string_member(parsed, "kind");
+    record.tool = string_member(parsed, "tool");
+    record.name = string_member(parsed, "name");
+    record.error_code = string_member(parsed, "error_code");
+    record.trace_id = string_member(parsed, "trace_id");
+    record.span_id = string_member(parsed, "span_id");
+    record.event_id = string_member(parsed, "event_id");
+    record.source = string_member(parsed, "source");
+    record.transport = string_member(parsed, "transport");
+    record.retry_of = string_member(parsed, "retry_of");
+    record.duration_ms = number_member(parsed, "duration_ms");
+    record.wall_start_ms = number_member(parsed, "wall_start_ms");
+    record.wall_end_ms = number_member(parsed, "wall_end_ms");
+    record.seq = number_member(parsed, "seq");
+    record.attempt = number_member(parsed, "attempt");
+    record.queue_wait_ms = number_member(parsed, "queue_wait_ms");
+    record.dispatch_wait_ms = number_member(parsed, "dispatch_wait_ms");
+    record.exec_ms = number_member(parsed, "exec_ms");
+    record.serialize_ms = number_member(parsed, "serialize_ms");
+    record.ok = bool_member_found(parsed, "ok", record.has_ok);
+    out.push_back(std::move(record));
+  });
 }
 
 std::vector<TraceRecord> read_records(const CommandContext& context) {
@@ -516,7 +479,7 @@ int trace_export(const CommandContext& context, const std::vector<std::string>& 
       record.duration_ms = number_member(event, "duration_ms");
       record.wall_start_ms = number_member(event, "wall_start_ms");
       record.wall_end_ms = number_member(event, "wall_end_ms");
-      record.ok = bool_member(event, "ok", record.has_ok);
+      record.ok = bool_member_found(event, "ok", record.has_ok);
       const double start = record.wall_start_ms != 0.0 ? record.wall_start_ms : record.wall_end_ms;
       JsonValue span = JsonValue::object();
       span.set("traceId", JsonValue::string(record.trace_id));
