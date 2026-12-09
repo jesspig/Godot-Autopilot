@@ -142,17 +142,6 @@ jobs:
         shell: bash
         run: cmake --build --preset debug --target godot-autopilot
 
-      - name: Build test targets (Linux)
-        if: matrix.os == 'ubuntu-latest'
-        shell: bash
-        run: |
-          cmake --build --preset debug --target \
-            gda_unit_tests \
-            gda_boundary_tests \
-            gda_integration_tests \
-            gda_gcp_contract_tests \
-            gda_contract_server
-
       # cli-cpp 矩阵不含 macOS，CLI 用例在 macOS 上由本作业执行。
       - name: Build CLI test targets (macOS)
         if: matrix.os == 'macos-latest'
@@ -185,14 +174,6 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: ctest --preset debug -L guard --output-on-failure
 
-      - name: Unit and boundary tests
-        if: matrix.os == 'ubuntu-latest'
-        run: ctest --preset debug -L "unit|boundary" --output-on-failure
-
-      - name: Integration tests
-        if: matrix.os == 'ubuntu-latest'
-        run: ctest --preset debug -L integration --output-on-failure
-
       - name: CLI tests (macOS)
         if: matrix.os == 'macos-latest'
         run: ctest --preset debug -L "cli_unit|cli_contract" --output-on-failure
@@ -215,6 +196,60 @@ jobs:
           echo "dynamic source count: $(printf '%s\n' "$tracked" | grep -c .)"
           bun tests/guard/source_manifest_guard.ts
           bun tests/guard/wiki_guard.ts --root "$GITHUB_WORKSPACE"
+
+  tests-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.x"
+
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.8
+
+      - name: Resolve submodule commits
+        id: submodules
+        shell: bash
+        run: echo "shas=$(git ls-files -s third_party | awk '{print $2}' | sort | tr '\n' '-')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache third_party submodules
+        uses: actions/cache@v4
+        with:
+          path: |
+            third_party/godot-cpp
+            third_party/googletest
+          key: submodules-debug-${{ runner.os }}-${{ steps.submodules.outputs.shas }}
+
+      - name: Configure (Debug)
+        run: cmake --preset debug
+
+      - name: Build test targets
+        run: |
+          cmake --build --preset debug --target \
+            gda_unit_tests \
+            gda_boundary_tests \
+            gda_integration_tests \
+            gda_gcp_contract_tests \
+            gda_contract_server
+
+      - name: Unit and boundary tests
+        run: ctest --preset debug -L "unit|boundary" --output-on-failure
+
+      - name: Integration tests
+        run: ctest --preset debug -L integration --output-on-failure
 
   gcp-contract:
     runs-on: ubuntu-latest
