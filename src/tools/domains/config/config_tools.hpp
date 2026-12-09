@@ -116,10 +116,7 @@ inline godot_autopilot::util::JsonValue config_args_with_action(const godot_auto
 }
 
 inline bool config_result_has_error(const godot_autopilot::util::JsonValue &result) {
-  return result.IsObject() &&
-         (result.Find("error") != nullptr ||
-          result.Find("structured_error") != nullptr ||
-          result.Find("runtime_error") != nullptr);
+  return godot_autopilot::util::has_error_marker(result);
 }
 
 inline ToolAlias config_alias(const char *name, const char *canonical,

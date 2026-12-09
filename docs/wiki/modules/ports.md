@@ -15,8 +15,7 @@ resource:
   - src/core/storage/project_store.cpp
   - src/core/transport/transport_lifecycle.hpp
   - src/core/storage/gda_home.cpp
-  - cli/src/target.ts
-  - cli/src/instances.ts
+  - src/cli/services/target/target.cpp
 ---
 
 # 端口与实例登记
@@ -96,7 +95,7 @@ resource:
 
 ## CLI 侧的发现链
 
-目标解析（`cli/src/target.ts`）按以下优先级，每一级记录 `source` 与 `chain`：
+目标解析（`src/cli/services/target/target.cpp`）按以下优先级，每一级记录 `source` 与 `chain`：
 
 | 优先级 | 来源 | `chain` | 行为 |
 |---|---|---|---|
@@ -115,10 +114,10 @@ resource:
 
 | 注册表 | 位置 | 记录者 | 用途 |
 |---|---|---|---|
-| CLI 本地注册表 | `<集中根>/cli/cli-instances.json`（state dir 可由 `GODOT_AUTOPILOT_CLI_HOME` 覆写） | `gda start` | CLI 自己拉起的编辑器实例；`CLI_REGISTRY_FILE` 定义于 `cli/src/registry.ts` |
+| CLI 本地注册表 | `<集中根>/cli/cli-instances.json`（state dir 可由 `GODOT_AUTOPILOT_CLI_HOME` 覆写） | `gda start` | CLI 自己拉起的编辑器实例；注册表文件名由 C++ CLI 的服务层常量定义 |
 | 插件 per-instance 文件 | `<gda_home>/projects/*/instances/*.json` | 插件 `InstanceRegistry::write` | 所有在跑的插件实例，含 IPC 端点与令牌 |
 
-CLI 读插件侧登记的实现是 `readPluginInstanceIndex`（`cli/src/instances.ts`），只遍历 `projects/*/instances/*.json`，不读全局汇总文件。CLI 本地注册表的读-改-写纳入 `withRegistryLock()`；`gda stop` 还先做端点存活二次确认，身份不符时回退按 pid 停止并告警。
+CLI 读插件侧登记的实现是 C++ CLI 服务层的实例索引读取器，只遍历 `projects/*/instances/*.json`，不读全局汇总文件。CLI 本地注册表的读-改-写纳入 `withRegistryLock()`；`gda stop` 还先做端点存活二次确认，身份不符时回退按 pid 停止并告警。
 
 ## 与 CLI 控制面的关系
 

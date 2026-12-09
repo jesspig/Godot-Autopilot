@@ -204,7 +204,7 @@ resource: src/core/
 
 - **覆写值取形状校验通过者，不通过则回退**。`HomeResolver::resolve_override()`（`src/core/storage/gda_home.cpp`）仅在 `GODOT_AUTOPILOT_HOME` 非空且 `validate_shape()` 通过时直接采用（不做存在性校验，集中根下的目录由后续落盘按需创建）；形状不合法时不再返回该值，而是按第 2/3 级派生候选经 `validate_exists()` 探针取首个可用者，全不通过才返回空串并记 Warning。
 - **存在性校验只用于派生候选**。第 2/3 级由插件自行推断家目录，推错会把配置、per-instance 登记与日志写到错误位置；「是否为已存在目录」是识别推错的最小手段（`resolve()` 经 `pick_valid_candidate()` 以 `validate_exists()` 为探针）。
-- **CLI 侧只有两级、不做存在性校验**。CLI 解析链为「`GODOT_AUTOPILOT_HOME` 覆写 → `os.homedir()`」（`cli/src/platform.ts` 的 `gdaHome()`）；`os.homedir()` 由运行时保证可用，不存在插件侧「自行推断、可能推错」的派生层，该存在性校验没有适用对象。两侧正常环境指向同一目录，差异见 [端口与实例登记](ports.md)「已知限制」。
+- **CLI 侧只有两级、不做存在性校验**。CLI 解析链为「`GODOT_AUTOPILOT_HOME` 覆写 → `os.homedir()`」（C++ CLI 的 `gdaHome()`）；`os.homedir()` 由运行时保证可用，不存在插件侧「自行推断、可能推错」的派生层，该存在性校验没有适用对象。两侧正常环境指向同一目录，差异见 [端口与实例登记](ports.md)「已知限制」。
 
 ### 目录布局
 

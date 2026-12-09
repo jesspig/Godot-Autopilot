@@ -80,6 +80,6 @@ gda monitor report  --file <path-to-jsonl> [--slow <ms>]
 | `src/core/observability/monitor_analysis.{hpp,cpp}` | 纯函数解析与统计，零引擎依赖 |
 | `src/runtime/game_bridge.cpp` | 游戏进程钩子：帧回调接入与退出收尾 |
 | `src/tools/domains/monitor/` | CLI 命令 `gda monitor` |
-| `cli/src/monitor.ts`、`cli/src/commands/monitor.ts` | CLI 离线分析与会话调取 |
+| `src/cli/app/commands/monitor.cpp` | CLI 离线分析与会话调取 |
 
 相关：[core.md](core.md)、[tests.md](../tests.md)、[安全契约](../security_contract.md)。

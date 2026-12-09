@@ -112,6 +112,13 @@ inline int to_cli_exit(ErrorCode code) {
   return entry == nullptr ? cli_exit::tool_failure : entry->cli_exit_code;
 }
 
+inline bool has_error_marker(const JsonValue &result) {
+  return result.IsObject() &&
+         (result.Find("error") != nullptr ||
+          result.Find("structured_error") != nullptr ||
+          result.Find("runtime_error") != nullptr);
+}
+
 inline bool is_error(const JsonValue &result) {
   if (!result.IsObject()) {
     return false;
