@@ -50,19 +50,6 @@ struct TraceRecord {
   bool has_ok = false;
 };
 
-std::vector<std::string> list_files(const std::string& directory, const std::string& suffix) {
-  std::vector<std::string> files;
-  std::string error;
-  std::vector<std::string> entries;
-  if (!gda::cli::platform::fs_list_directory(directory, entries, error)) return files;
-  for (const std::string& entry : entries) {
-    if (entry.size() < suffix.size()) continue;
-    if (entry.compare(entry.size() - suffix.size(), suffix.size(), suffix) != 0) continue;
-    files.push_back(gda::cli::platform::path_join(directory, entry));
-  }
-  return files;
-}
-
 void read_json_lines(const std::string& file, std::vector<TraceRecord>& out) {
   for_each_jsonl_object(file, [&out](const JsonValue& parsed) {
     TraceRecord record;
@@ -94,7 +81,7 @@ void read_json_lines(const std::string& file, std::vector<TraceRecord>& out) {
 std::vector<TraceRecord> read_records(const CommandContext& context) {
   std::vector<TraceRecord> records;
   for (const std::string& file :
-       list_files(gda::cli::platform::path_join(context.plugin_root, "cli/traces"), ".jsonl")) {
+       list_jsonl_files(gda::cli::platform::path_join(context.plugin_root, "cli/traces"))) {
     read_json_lines(file, records);
   }
   const std::string projects = gda::cli::platform::path_join(context.plugin_root, "projects");
@@ -104,7 +91,7 @@ std::vector<TraceRecord> read_records(const CommandContext& context) {
     for (const std::string& entry : entries) {
       const std::string directory =
           gda::cli::platform::path_join(gda::cli::platform::path_join(projects, entry), "traces");
-      for (const std::string& file : list_files(directory, ".jsonl")) read_json_lines(file, records);
+      for (const std::string& file : list_jsonl_files(directory)) read_json_lines(file, records);
     }
   }
   std::sort(records.begin(), records.end(), [](const TraceRecord& left, const TraceRecord& right) {
@@ -181,57 +168,6 @@ bool paginate(const CommandContext& context, const std::vector<JsonValue>& items
   page.limit = limit;
   page.count = static_cast<int>(end - start);
   return true;
-}
-
-double round_digits(double value, int digits) {
-  const double factor = std::pow(10.0, digits);
-  return std::round(value * factor) / factor;
-}
-
-double percentile(const std::vector<double>& sorted, double ratio) {
-  if (sorted.empty()) return 0.0;
-  double index = std::ceil(sorted.size() * ratio) - 1.0;
-  if (index < 0.0) index = 0.0;
-  if (index > static_cast<double>(sorted.size() - 1)) index = static_cast<double>(sorted.size() - 1);
-  return sorted[static_cast<std::size_t>(index)];
-}
-
-bool matches_verb(const std::string& name, const std::vector<std::string>& verbs) {
-  for (const std::string& verb : verbs) {
-    if (name.rfind(verb + "_", 0) == 0) return true;
-    const std::string marker = "_" + verb + "_";
-    if (name.find(marker) != std::string::npos) return true;
-  }
-  return false;
-}
-
-bool is_write_tool(const std::string& name) {
-  return matches_verb(name, {"set", "write", "create", "add", "save", "delete", "remove", "move", "rename",
-                             "attach", "connect", "apply", "load", "run", "execute", "start", "stop", "clear",
-                             "erase", "import", "export"});
-}
-
-bool is_read_tool(const std::string& name) {
-  return matches_verb(name, {"get", "list", "read", "search", "find", "describe", "inspect", "status", "tree",
-                             "query", "show", "count"});
-}
-
-JsonValue top_entries(const std::map<std::string, double>& counts) {
-  std::vector<std::pair<std::string, double>> entries(counts.begin(), counts.end());
-  std::sort(entries.begin(), entries.end(), [](const std::pair<std::string, double>& left,
-                                               const std::pair<std::string, double>& right) {
-    if (left.second != right.second) return left.second > right.second;
-    return left.first < right.first;
-  });
-  JsonValue array = JsonValue::array();
-  std::size_t limit = entries.size() < 10 ? entries.size() : 10;
-  for (std::size_t index = 0; index < limit; ++index) {
-    JsonValue entry = JsonValue::object();
-    entry.set("name", JsonValue::string(entries[index].first));
-    entry.set("count", JsonValue::number(entries[index].second));
-    array.push(std::move(entry));
-  }
-  return array;
 }
 
 bool slow_threshold(const CommandContext& context, double& threshold, std::string& error) {
@@ -399,9 +335,9 @@ int trace_summary(const CommandContext& context) {
     latency.set("p99", JsonValue::null_value());
     latency.set("max", JsonValue::null_value());
   } else {
-    latency.set("p50", JsonValue::number(percentile(durations, 0.5)));
-    latency.set("p95", JsonValue::number(percentile(durations, 0.95)));
-    latency.set("p99", JsonValue::number(percentile(durations, 0.99)));
+    latency.set("p50", JsonValue::number(percentile_value(durations, 0.5)));
+    latency.set("p95", JsonValue::number(percentile_value(durations, 0.95)));
+    latency.set("p99", JsonValue::number(percentile_value(durations, 0.99)));
     latency.set("max", JsonValue::number(durations.back()));
   }
   summary.set("latency_ms", std::move(latency));

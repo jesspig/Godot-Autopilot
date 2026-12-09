@@ -93,7 +93,7 @@ inline ErrorCode error_code_from_string(const std::string &text) {
 
 inline int error_code_numeric(ErrorCode code) {
   const ErrorCodeEntry *entry = error_code_entry(code);
-  return entry == nullptr ? error_code_numeric(ErrorCode::internal_error) : entry->numeric;
+  return entry == nullptr ? 1 : entry->numeric;
 }
 
 inline ErrorCode error_code_from_numeric(int numeric) {

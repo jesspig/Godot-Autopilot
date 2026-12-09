@@ -44,6 +44,11 @@ namespace game_bridge {
 
 namespace {
 
+constexpr const char *EVAL_BUSY_NOTE =
+    "the game process may still be occupied: the host stopped waiting on "
+    "the eval script, but a running GDScript call cannot be interrupted — "
+    "the game main thread resumes only after the script returns";
+
 using JV = godot_autopilot::util::JsonValue;
 
 class GameBridgeEvalAwaiter : public godot::Node {
@@ -158,10 +163,7 @@ public:
     details["code"] = JV("eval_timeout");
     details["timeout_ms"] = JV(timeout_ms_);
     details["game_may_be_busy"] = JV(true);
-    details["note"] = JV(
-        "the game process may still be occupied: the host stopped waiting on "
-        "the eval script, but a running GDScript call cannot be interrupted — "
-        "the game main thread resumes only after the script returns");
+    details["note"] = JV(EVAL_BUSY_NOTE);
     body["structured_error"] = std::move(details);
     append_eval_runtime_errors(body, errors_since_seq_);
     send_response(request_id_, std::move(body));
@@ -248,10 +250,7 @@ JV eval_timeout_result(int64_t timeout_ms, int64_t elapsed_ms,
   details["timeout_ms"] = JV(timeout_ms);
   details["execution_time_ms"] = JV(elapsed_ms);
   details["game_may_be_busy"] = JV(true);
-  details["note"] = JV(
-      "the game process may still be occupied: the host stopped waiting on "
-      "the eval script, but a running GDScript call cannot be interrupted — "
-      "the game main thread resumes only after the script returns");
+  details["note"] = JV(EVAL_BUSY_NOTE);
   body["structured_error"] = std::move(details);
   return body;
 }

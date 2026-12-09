@@ -1373,39 +1373,6 @@ bool is_binary_candidate_entry(const godot::String &entry) {
   return has_binary_reference_extension(util::to_std(entry));
 }
 
-void collect_matching_files(const std::string &dir,
-                            bool (*match)(const godot::String &),
-                            std::vector<std::string> &out) {
-  ResourceScanBudget tmp;
-  bool truncated = false;
-  godot::Ref<godot::DirAccess> da =
-      godot::DirAccess::open(godot::String(dir.c_str()));
-  if (da.is_null()) {
-    return;
-  }
-  da->list_dir_begin();
-  godot::String entry = da->get_next();
-  while (entry != godot::String()) {
-    if (truncated) break;
-    if (entry != "." && entry != "..") {
-      if (da->current_is_dir()) {
-        if (tmp.files_listed >= GDA_SCAN_MAX_FILES || tmp.hit_limit(0, 1)) {
-          truncated = true;
-          break;
-        }
-        collect_matching_files(join_path(dir, util::to_std(entry)), match, out);
-        if (out.size() >= GDA_SCAN_MAX_FILES) truncated = true;
-      } else if (match(entry)) {
-        if (tmp.files_listed >= GDA_SCAN_MAX_FILES) { truncated = true; break; }
-        ++tmp.files_listed;
-        out.push_back(join_path(dir, util::to_std(entry)));
-      }
-    }
-    entry = da->get_next();
-  }
-  da->list_dir_end();
-}
-
 void collect_matching_files_budget(const std::string &dir,
                                    bool (*match)(const godot::String &),
                                    std::vector<std::string> &out,
@@ -2699,29 +2666,6 @@ bool ends_with_import_sidecar(const std::string &p) {
   const std::string suffix = ".import";
   return p.size() > suffix.size() &&
          p.compare(p.size() - suffix.size(), suffix.size(), suffix) == 0;
-}
-
-void collect_all_file_paths(const std::string &dir,
-                            std::vector<std::string> &out) {
-  godot::Ref<godot::DirAccess> da =
-      godot::DirAccess::open(godot::String(dir.c_str()));
-  if (da.is_null()) {
-    return;
-  }
-  da->list_dir_begin();
-  godot::String entry = da->get_next();
-  while (entry != godot::String()) {
-    if (entry != "." && entry != "..") {
-      const std::string full = join_path(dir, util::to_std(entry));
-      if (da->current_is_dir()) {
-        collect_all_file_paths(full, out);
-      } else {
-        out.push_back(full);
-      }
-    }
-    entry = da->get_next();
-  }
-  da->list_dir_end();
 }
 
 void collect_all_file_paths_budget(const std::string &dir,
