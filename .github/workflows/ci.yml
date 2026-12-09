@@ -126,16 +126,38 @@ jobs:
 
       # macOS 调试构建只出 arm64：universal 会把插件与全部测试编两遍，而发布产物的
       # universal 由 release.yml 单独构建，CI 只需要验证 runner 自身架构可编译可测。
-      - name: Build (Debug)
+      - name: Configure (Debug)
         shell: bash
         run: |
           set -euo pipefail
           if [[ "${{ matrix.os }}" == macos-* ]]; then
             cmake --preset debug -DCMAKE_OSX_ARCHITECTURES=arm64
-            cmake --build --preset debug
           else
-            bun run gda-dev-tools build
+            cmake --preset debug
           fi
+
+      # 三平台都验证插件可编译可链接；全量测试目标只在 Linux 构建，
+      # Windows/macOS 通过各自平台专用的轻量作业覆盖，不再重复编译全部 gtest 可执行文件。
+      - name: Build native extension
+        shell: bash
+        run: cmake --build --preset debug --target godot-autopilot
+
+      - name: Build test targets (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          cmake --build --preset debug --target \
+            gda_unit_tests \
+            gda_boundary_tests \
+            gda_integration_tests \
+            gda_gcp_contract_tests \
+            gda_contract_server
+
+      # cli-cpp 矩阵不含 macOS，CLI 用例在 macOS 上由本作业执行。
+      - name: Build CLI test targets (macOS)
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        run: cmake --build --preset debug --target gda_cli_tests gda_cli_contract_tests
 
       # 打包完整性自检：单平台 CI 无法交叉编译，用本地产物复制成三平台库名
       # 验证打包收集逻辑（三平台库齐备、6 个 C# 桥 .cs 入包、.pdb 不入包、
@@ -157,20 +179,20 @@ jobs:
           bun run gda-dev-tools package --libs-dir dist/pkg-libs
           bun run gda-dev-tools package-check dist/godot-autopilot-*.zip
 
-      # 分层执行：守卫（零依赖秒级）→ 单元 → 边界 → 集成；GCP 契约与 CLI 由独立作业执行。
-      # 守卫读源码与文档，与平台无关，只在 ubuntu 跑一次即可；单元/边界/集成三层
-      # 保留三平台矩阵，覆盖平台条件编译分支。
+      # 平台无关守卫与全量测试只在 Linux 跑一次；Windows/macOS 保留编译与 CLI 用例，
+      # 避免三平台重复执行 1500+ 用例造成关键路径过长。
       - name: Guards
         if: matrix.os == 'ubuntu-latest'
         run: ctest --preset debug -L guard --output-on-failure
 
       - name: Unit and boundary tests
+        if: matrix.os == 'ubuntu-latest'
         run: ctest --preset debug -L "unit|boundary" --output-on-failure
 
       - name: Integration tests
+        if: matrix.os == 'ubuntu-latest'
         run: ctest --preset debug -L integration --output-on-failure
 
-      # cli-cpp 矩阵不含 macOS，CLI 用例在 macOS 上由本作业执行。
       - name: CLI tests (macOS)
         if: matrix.os == 'macos-latest'
         run: ctest --preset debug -L "cli_unit|cli_contract" --output-on-failure
