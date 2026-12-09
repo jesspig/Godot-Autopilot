@@ -38,14 +38,6 @@ public:
   virtual std::vector<CatalogEntry> catalog_entries() const = 0;
 };
 
-inline std::map<std::string, std::string> param_types_of(const ToolDescription &description) {
-  return description.param_types;
-}
-
-inline bool tool_invocation_failed(const godot_autopilot::util::JsonValue &result) {
-  return godot_autopilot::util::is_error(result);
-}
-
 class ToolInvoker {
 public:
   virtual ~ToolInvoker() = default;
