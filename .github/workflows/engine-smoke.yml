@@ -170,7 +170,7 @@ jobs:
             --project tests/engine/project \
             --lib "${{ steps.lib.outputs.path }}" \
             --mode headless \
-            --report evidence/T-15/engine-report.json
+            --report tests/engine/out/engine-report.json
 
       - name: Upload engine evidence
         if: always()
@@ -178,7 +178,7 @@ jobs:
         with:
           name: engine-smoke-logic-${{ github.run_id }}
           path: |
-            evidence/T-15/
+            tests/engine/out/
             .gda-home/
           if-no-files-found: warn
           retention-days: 14
@@ -323,7 +323,7 @@ jobs:
             --project tests/engine/project `
             --lib "${{ steps.lib.outputs.path }}" `
             --mode gui `
-            --report evidence/T-15/engine-report-gui.json
+            --report tests/engine/out/engine-report-gui.json
 
       - name: Upload engine evidence
         if: always()
@@ -331,7 +331,7 @@ jobs:
         with:
           name: engine-smoke-gui-${{ github.run_id }}
           path: |
-            evidence/T-15/
+            tests/engine/out/
             .gda-home/
           if-no-files-found: warn
           retention-days: 14

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "task": "T-15",
   "status": "pending",
-  "note": "模板：observed 留空、ok 为 null。由 smoke.ts 实跑回填，最终证据由主代理写入 evidence/T-15/engine-report.json。",
+  "note": "模板：observed 留空、ok 为 null。由 smoke.ts 实跑回填，最终证据由冒烟脚本写入 tests/engine/out/engine-report.json。",
   "steps": [
     { "step": "godot_version", "expected": "4.7.2.stable.mono.official.ed1daf0bf", "observed": "", "ok": null },
     { "step": "editor_start", "expected": "gda start --headless 后插件在 60s 内注册实例", "observed": "", "ok": null },
