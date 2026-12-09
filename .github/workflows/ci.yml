@@ -170,16 +170,9 @@ jobs:
 
       # 平台无关守卫与全量测试只在 Linux 跑一次；Windows/macOS 保留编译与 CLI 用例，
       # 避免三平台重复执行 1500+ 用例造成关键路径过长。
-      - name: Guards
-        if: matrix.os == 'ubuntu-latest'
-        run: ctest --preset debug -L guard --output-on-failure
-
       - name: CLI tests (macOS)
         if: matrix.os == 'macos-latest'
         run: ctest --preset debug -L "cli_unit|cli_contract" --output-on-failure
-
-      - name: Test inventory guard
-        run: bun tests/guard/test_inventory_guard.ts --preset debug
 
       - name: Reconcile numeric baseline
         if: matrix.os == 'ubuntu-latest'
@@ -250,6 +243,9 @@ jobs:
 
       - name: Integration tests
         run: ctest --preset debug -L integration --output-on-failure
+
+      - name: Test inventory guard
+        run: bun tests/guard/test_inventory_guard.ts --preset debug
 
   gcp-contract:
     runs-on: ubuntu-latest
