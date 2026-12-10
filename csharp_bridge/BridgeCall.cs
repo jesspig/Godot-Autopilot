@@ -8,6 +8,7 @@ public partial class GdaCSharpBridge : RefCounted
 
     public Godot.Collections.Dictionary call_method(Variant obj, StringName method, Godot.Collections.Array args)
     {
+        beginRequest();
         try
         {
             GodotObject target = RequireObject(obj);
@@ -45,7 +46,7 @@ public partial class GdaCSharpBridge : RefCounted
             }
             if (candidates.Count == 0)
             {
-                return Fail("no overload of '" + key + "' on " + t.FullName + " takes " + count + " argument(s)");
+                return withConversionError(Fail("no overload of '" + key + "' on " + t.FullName + " takes " + count + " argument(s)"));
             }
             System.Collections.Generic.List<MethodInfo> applicable = new System.Collections.Generic.List<MethodInfo>();
             System.Collections.Generic.List<object[]> applicableArgs = new System.Collections.Generic.List<object[]>();
@@ -140,7 +141,7 @@ public partial class GdaCSharpBridge : RefCounted
             }
             if (applicable.Count == 0)
             {
-                return Fail("no overload of '" + key + "' on " + t.FullName + " matches: " + lastError);
+                return withConversionError(Fail("no overload of '" + key + "' on " + t.FullName + " matches: " + lastError));
             }
             int best = 0;
             for (int i = 1; i < applicable.Count; i++)
@@ -160,23 +161,23 @@ public partial class GdaCSharpBridge : RefCounted
             }
             if (tied > 1)
             {
-                return Fail("ambiguous call to '" + key + "' on " + t.FullName + " with " + count + " argument(s): " + tied + " overload(s) match");
+                return withConversionError(Fail("ambiguous call to '" + key + "' on " + t.FullName + " with " + count + " argument(s): " + tied + " overload(s) match"));
             }
             try
             {
                 MethodInfo winner = applicable[best];
                 object result = winner.Invoke(winner.IsStatic ? null : (object)target, applicableArgs[best]);
-                return OkWithValue(WrapResult(result, 0));
+                return withConversionError(OkWithValue(WrapResult(result, 0)));
             }
             catch (TargetInvocationException tie)
             {
                 string inner = tie.InnerException != null ? tie.InnerException.Message : tie.Message;
-                return Fail(inner);
+                return withConversionError(Fail(inner));
             }
         }
         catch (Exception e)
         {
-            return Fail(e.Message);
+            return withConversionError(Fail(e.Message));
         }
     }
 }

@@ -43,6 +43,13 @@ function loadCliContract(root: string): CliContractData {
   if (contract === undefined) throw new Error("the CLI did not emit a contract block");
   return contract;
 }
+const CPP_BRIDGE_OPS = "src/tools/domains/csharp_bridge/csharp_bridge_ops.cpp";
+const CS_BRIDGE = "csharp_bridge/GdaCSharpBridge.cs";
+const CS_EVENTS = "csharp_bridge/BridgeEvents.cs";
+const CS_CONVERT = "csharp_bridge/BridgeConvert.cs";
+const CS_CALL = "csharp_bridge/BridgeCall.cs";
+const CS_GETSET = "csharp_bridge/BridgeGetSet.cs";
+const BRIDGE_METHODS = ["ping", "get_prop", "set_prop", "call_method", "subscribe", "unsubscribe"];
 const FIXTURE_ERRORS = "tests/contract/fixtures/error_codes.json";
 const FIXTURE_PROTOCOL = "tests/contract/fixtures/protocol.json";
 
@@ -303,6 +310,53 @@ function expectEqual(errors: Diagnostics, label: string, actual: unknown, expect
   if (actual !== expected) errors.push(label + ": " + String(actual) + " != " + String(expected));
 }
 
+function checkBridgeContract(root: string, errors: Diagnostics): void {
+  const ops = readText(root, CPP_BRIDGE_OPS);
+  const bridge = readText(root, CS_BRIDGE);
+  const events = readText(root, CS_EVENTS);
+  const convert = readText(root, CS_CONVERT);
+  const call = readText(root, CS_CALL);
+  const getset = readText(root, CS_GETSET);
+  const abiMatch = bridge.match(/public\s+const\s+int\s+AbiVersion\s*=\s*(\d+)\s*;/);
+  const minMatch = ops.match(/kBridgeAbiMin\s*=\s*(\d+)\s*;/);
+  const maxMatch = ops.match(/kBridgeAbiMax\s*=\s*(\d+)\s*;/);
+  if (!abiMatch || !minMatch || !maxMatch) {
+    errors.push("C#/C++ bridge ABI constants: missing declaration");
+  } else {
+    const abi = Number.parseInt(abiMatch[1] ?? "", 10);
+    const min = Number.parseInt(minMatch[1] ?? "", 10);
+    const max = Number.parseInt(maxMatch[1] ?? "", 10);
+    if (abi < min || abi > max) errors.push("C# bridge ABI " + abi + " outside C++ accepted range " + min + ".." + max);
+  }
+  if (!/abi\s*<\s*kBridgeAbiMin\s*\|\|\s*abi\s*>\s*kBridgeAbiMax/.test(ops)) {
+    errors.push(CPP_BRIDGE_OPS + ": ABI range is not enforced before calls");
+  }
+  if (/if\s*\([^)]*abi[^)]*\)\s*\{\s*return\s+invoke_bridge\(/.test(ops)) {
+    errors.push(CPP_BRIDGE_OPS + ": incompatible ABI still reaches invoke_bridge");
+  }
+  for (const method of BRIDGE_METHODS) {
+    if (!new RegExp("public\\s+Godot\\.Collections\\.Dictionary\\s+" + method + "\\s*\\(").test(bridge) &&
+        !new RegExp("public\\s+Godot\\.Collections\\.Dictionary\\s+" + method + "\\s*\\(").test(events + convert + call + getset)) {
+      errors.push("C# bridge method signature missing: " + method);
+    }
+  }
+  if (!/_nextGlobalToken\s*=\s*0\s*;/.test(events) || !/Increment\(ref\s+_nextGlobalToken\)\s*-\s*1/.test(events)) {
+    errors.push(CS_EVENTS + ": first subscription token must be 1");
+  }
+  if (/private\s+static\s+string\s+_lastConversionError/.test(convert)) {
+    errors.push(CS_CONVERT + ": conversion error state is static and leaks across requests");
+  }
+  if (!/beginRequest\s*\(/.test(convert) || !/consumeConversionError\s*\(/.test(convert) || !/withConversionError\s*\(/.test(convert)) {
+    errors.push(CS_CONVERT + ": request-level conversion error chain is incomplete");
+  }
+  if (!/beginRequest\s*\(\s*\)s*;/.test(call) || !/withConversionError\s*\(Fail\(/.test(call)) {
+    errors.push(CS_CALL + ": call_method does not attach conversion errors to results");
+  }
+  if (!/conversion_error/.test(ops)) {
+    errors.push(CPP_BRIDGE_OPS + ": conversion_error is not consumed into C++ results");
+  }
+}
+
 function check(root: string): Diagnostics {
   const errors: Diagnostics = [];
   const cppTable = parseCppTable(readText(root, CPP_ERROR_TABLE));
@@ -359,6 +413,7 @@ function check(root: string): Diagnostics {
     expectEqual(errors, "IPC version C++", cppIpcVersion, fixtureProtocol.ipc_version);
     expectEqual(errors, "IPC version CLI", contract.ipc_version, fixtureProtocol.ipc_version);
   }
+  checkBridgeContract(root, errors);
   return errors;
 }
 
@@ -388,6 +443,43 @@ function sampleRoot(dir: string): string {
     ipc_version: 1,
     cli_ipc_protocol: "gda-ipc-v1",
   }));
+  write(dir, CPP_BRIDGE_OPS, [
+    `namespace gda { namespace csharp_bridge_ops {`,
+    `constexpr int64_t kBridgeAbiMin = 2;`,
+    `constexpr int64_t kBridgeAbiMax = 2;`,
+    `if (abi < kBridgeAbiMin || abi > kBridgeAbiMax) { return; }`,
+    `if (dict.has("conversion_error")) {}`,
+    `} }`,
+  ].join(String.fromCharCode(10)));
+  write(dir, CS_BRIDGE, [
+    `public partial class GdaCSharpBridge {`,
+    `public const int AbiVersion = 2;`,
+    `public Godot.Collections.Dictionary ping() {}`,
+    `public Godot.Collections.Dictionary get_prop() {}`,
+    `public Godot.Collections.Dictionary set_prop() {}`,
+    `public Godot.Collections.Dictionary call_method() {}`,
+    `public Godot.Collections.Dictionary subscribe() {}`,
+    `public Godot.Collections.Dictionary unsubscribe() {}`,
+    `}`,
+  ].join(String.fromCharCode(10)));
+  write(dir, CS_EVENTS, [
+    `private static ulong _nextGlobalToken = 0;`,
+    `return Interlocked.Increment(ref _nextGlobalToken) - 1;`,
+  ].join(String.fromCharCode(10)));
+  write(dir, CS_CONVERT, [
+    `private string _lastConversionError = string.Empty;`,
+    `public void beginRequest() {}`,
+    `public string consumeConversionError() {}`,
+    `public Godot.Collections.Dictionary withConversionError(Godot.Collections.Dictionary reply) {}`,
+  ].join(String.fromCharCode(10)));
+  write(dir, CS_GETSET, [
+    `public Godot.Collections.Dictionary get_prop() {}`,
+    `public Godot.Collections.Dictionary set_prop() {}`,
+  ].join(String.fromCharCode(10)));
+  write(dir, CS_CALL, [
+    `beginRequest();`,
+    `return withConversionError(Fail("bad"));`,
+  ].join(String.fromCharCode(10)));
   write(dir, CONTRACT_SAMPLE, JSON.stringify({
     gcp_exit_codes: { "0": 0, "1": 1, "6": 2, "-32000": 1 },
     envelope_version: 1,
@@ -447,6 +539,24 @@ function selfTest(): number {
     });
     if (!withContract(badContract, () => check(badContract)).some((message) => message.includes("envelope version CLI"))) {
       console.error("self-test FAIL: CLI envelope version drift not detected");
+      return 1;
+    }
+    const badAbi = sampleRoot(path.join(temp, "bad-abi"));
+    write(badAbi, CS_BRIDGE, "public const int AbiVersion = 3;");
+    if (!withContract(badAbi, () => check(badAbi)).some((message) => message.includes("outside C++ accepted range"))) {
+      console.error("self-test FAIL: ABI drift not detected");
+      return 1;
+    }
+    const badToken = sampleRoot(path.join(temp, "bad-token"));
+    write(badToken, CS_EVENTS, "private static ulong _nextGlobalToken = 1;");
+    if (!withContract(badToken, () => check(badToken)).some((message) => message.includes("first subscription token must be 1"))) {
+      console.error("self-test FAIL: token start drift not detected");
+      return 1;
+    }
+    const badState = sampleRoot(path.join(temp, "bad-state"));
+    write(badState, CS_CONVERT, "private static string _lastConversionError = string.Empty;");
+    if (!withContract(badState, () => check(badState)).some((message) => message.includes("static and leaks"))) {
+      console.error("self-test FAIL: static conversion error state not detected");
       return 1;
     }
     console.log("cross-language-contract-guard self-test OK");
