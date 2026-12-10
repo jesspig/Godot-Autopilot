@@ -653,7 +653,14 @@ class Runner {
       const isPlaying = field(startedPayload, "result", "is_playing") ?? field(startedPayload, "is_playing");
       let status = await this.gcpCall("get_game_state", { action: "session" });
       const deadline = Date.now() + GAME_READY_TIMEOUT_MS;
-      while (Date.now() < deadline && !(status.code === 0 && envelopeOk(parseJson(status.stdout)))) {
+      const statusReady = (result: CmdResult): boolean => {
+        const json = parseJson(result.stdout);
+        if (result.code !== 0 || !envelopeOk(json)) return false;
+        const payload = toolPayload(json) ?? {};
+        return (numberFrom(deepScalar(payload, ["ready_sessions"])) ?? 0) > 0 &&
+          deepScalar(payload, ["extension_responded"]) === true;
+      };
+      while (Date.now() < deadline && !statusReady(status)) {
         await sleep(500);
         status = await this.gcpCall("get_game_state", { action: "session" });
       }
