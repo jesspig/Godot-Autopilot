@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 
+#include <cctype>
 #include <thread>
 #include <atomic>
 #include <chrono>
@@ -21,11 +22,13 @@
 #include "tools/base/runtime_ops.hpp"
 #include "tools/base/tool_catalog.hpp"
 #include "tools/base/tool_registry.hpp"
+#include "tools/base/tool_runtime_adapter.hpp"
 #include "support/tool_catalog_baseline.hpp"
 #include "util/json_value.hpp"
 #include "util/bm25_index.hpp"
 
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -153,6 +156,35 @@ TEST_F(NativeRegistrationFixture, SchemaStatisticsBaseline) {
   const auto registry = godot_autopilot::get_active_registry();
   ASSERT_NE(registry, nullptr);
   EXPECT_EQ(registry->alias_count(), baseline.expected_alias_count);
+  ASSERT_EQ(baseline.tools.size() + 4, baseline.expected_catalog_total);
+  for (const auto &record : baseline.tools) {
+    const auto info = catalog.get_tool(record.name);
+    ASSERT_TRUE(info.has_value()) << "baseline tool missing from catalog: " << record.name;
+    const bool schema_params = has_schema_params(info->input_schema);
+    EXPECT_TRUE(gda_test::matches_tool_record(record, info->name, info->category,
+                                              info->mutating, schema_params, record.param_count))
+        << "tool contract drift: " << record.name
+        << " side_effect=" << record.side_effect;
+  }
+}
+
+TEST_F(NativeRegistrationFixture, BaselineSchemaAndHighRiskFieldsAreValid) {
+  const gda_test::ToolCatalogBaseline &baseline =
+      gda_test::load_tool_catalog_baseline();
+  std::string error;
+  EXPECT_TRUE(gda_test::validate_tool_catalog_baseline(baseline, error)) << error;
+  EXPECT_EQ(baseline.schema_version, gda_test::kToolCatalogBaselineSchema);
+  int high_risk = 0;
+  for (const auto &record : baseline.tools) {
+    if (gda_test::is_high_risk_side_effect(record.side_effect)) ++high_risk;
+  }
+  EXPECT_GT(high_risk, 0);
+  gda_test::ToolCatalogBaseline drift = baseline;
+  drift.tools.front().side_effect = "None";
+  EXPECT_TRUE(gda_test::matches_tool_record(drift.tools.front(), drift.tools.front().name,
+                                            drift.tools.front().category, false, true, drift.tools.front().param_count));
+  drift.schema_version = gda_test::kToolCatalogBaselineSchema + 1;
+  EXPECT_FALSE(gda_test::validate_tool_catalog_baseline(drift, error));
 }
 
 TEST_F(NativeRegistrationFixture, ReloadScriptSchemaExposesKeepStateOptional) {
@@ -354,6 +386,59 @@ TEST_F(NativeRegistrationFixture, TwoIndependentRegistrationsAreIsolated) {
   godot_autopilot::dispatch::clear_handlers();
   godot_autopilot::clear_active_registry();
 }
+
+TEST(ToolRiskClassificationTest, OnlyConfirmedHighRiskSideEffectsAreFlagged) {
+  godot_autopilot::CommandQueue risk_queue;
+  godot_autopilot::install_tool_handlers(risk_queue, 9543);
+  godot_autopilot::RegisteredToolRuntime runtime;
+  bool found_write = false;
+  bool found_code = false;
+  for (const auto &entry : runtime.catalog_entries()) {
+    if (entry.name == "create_scene_node") {
+      found_write = true;
+      EXPECT_FALSE(entry.high_risk);
+    }
+    if (entry.name == "code_execute") {
+      found_code = true;
+      EXPECT_TRUE(entry.high_risk);
+    }
+  }
+  EXPECT_TRUE(found_write);
+  EXPECT_TRUE(found_code);
+  godot_autopilot::dispatch::clear_handlers();
+  godot_autopilot::clear_active_registry();
+}
+
+
+TEST(ToolNamingConventionTest, RegisteredNamesMatchDocumentedBaseline) {
+  godot_autopilot::CommandQueue naming_queue;
+  const auto registry = godot_autopilot::install_tool_handlers(naming_queue, 9542);
+  ASSERT_NE(registry, nullptr);
+  static const std::unordered_set<std::string> kAllowedLeads = {
+      "add", "analyze", "apply", "assign", "attach", "animation", "astar",
+      "audio", "bake", "build", "call", "capture", "click", "code", "create",
+      "csharp", "debugger", "delete", "detach", "display", "dotnet",
+      "edit", "editor", "erase", "execute", "find", "font", "free",
+      "game", "get", "image", "input", "insert", "mesh", "multimesh",
+      "nav", "node", "open", "os", "pack", "patch", "physics", "print",
+      "property", "render", "remove", "reload", "resource", "restart",
+      "review", "run", "save", "scene", "script", "search", "set", "shaped",
+      "show", "signal", "system", "text", "texture", "tween", "update"};
+  for (const auto &tool : registry->all_any()) {
+    const std::string name = tool->meta().name;
+    const size_t underscore = name.find('_');
+    const std::string lead =
+        underscore == std::string::npos ? name : name.substr(0, underscore);
+    EXPECT_TRUE(kAllowedLeads.count(lead) > 0) << name;
+    for (char ch : name) {
+      EXPECT_TRUE(std::islower(static_cast<unsigned char>(ch)) ||
+                  std::isdigit(static_cast<unsigned char>(ch)) || ch == '_') << name;
+    }
+  }
+  godot_autopilot::dispatch::clear_handlers();
+  godot_autopilot::clear_active_registry();
+}
+
 
 TEST(RegisterAllSurfaceTest, FullSurfaceRegistersAllTools) {
   godot_autopilot::CommandQueue full_queue;

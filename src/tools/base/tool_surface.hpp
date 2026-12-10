@@ -26,6 +26,7 @@ struct ToolSurface {
   std::shared_ptr<const std::vector<gda::control::CatalogEntry>> gcp_catalog;
   std::shared_ptr<const ParamTypeView> param_types;
   int port = 0;
+  std::string surface_mode = "meta";
 };
 
 using SurfacePtr = std::shared_ptr<const ToolSurface>;

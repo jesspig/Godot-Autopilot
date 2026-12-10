@@ -1,6 +1,7 @@
 #include "services/store/cache.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -72,11 +73,10 @@ void accumulate(const std::string& directory, int& removed, double& bytes) {
       accumulate(full, removed, bytes);
       continue;
     }
-    std::int64_t modified = 0;
-    (void)modified;
     ++removed;
-    std::string text;
-    if (gda::cli::platform::fs_read_file(full, text, error)) bytes += static_cast<double>(text.size());
+    std::error_code size_error;
+    const std::uintmax_t file_bytes = std::filesystem::file_size(full, size_error);
+    if (!size_error) bytes += static_cast<double>(file_bytes);
   }
 }
 
@@ -142,9 +142,17 @@ bool write_cache_manifest(const std::string& plugin_root, const CacheManifest& m
 CacheCleanResult clean_cache(const std::string& plugin_root) {
   CacheCleanResult result;
   const std::string root = cache_root(plugin_root);
+  const std::string lock_path = gda::cli::platform::path_join(cache_root(plugin_root), kLockName);
+  const gda::cli::platform::LockAttempt lock = gda::cli::platform::lock_acquire(
+      lock_path, kLockTimeoutMillis, kLockStaleMillis);
+  if (lock.outcome != gda::cli::platform::LockOutcome::Acquired) {
+    result.error = lock.outcome == gda::cli::platform::LockOutcome::Busy ? "cache lock busy" : lock.error;
+    return result;
+  }
   accumulate(root, result.removed, result.bytes);
   std::string error;
   gda::cli::platform::fs_remove_tree(root, error);
+  gda::cli::platform::lock_release(lock_path);
   return result;
 }
 

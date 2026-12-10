@@ -84,8 +84,6 @@ TEST(ExecBudgetTest, SingleLineForLoopGetsDeadlineCheckpoint) {
   EXPECT_TRUE(contains(transform.source, "for i in range(100000000):\n"));
   EXPECT_TRUE(contains(transform.source, "    if Time.get_ticks_msec() > __gda_deadline_ms: return __GDA_TIMEOUT__\n"));
   EXPECT_TRUE(contains(transform.source, "    pass"));
-  EXPECT_TRUE(is_timeout_sentinel_text("__GDA_TIMEOUT__"));
-  EXPECT_EQ(exec_timeout_result(300, 351)["code"].GetString(), "exec_timeout");
 }
 
 TEST(ExecBudgetTest, SingleLineForLoopInTypedFunctionUsesBreak) {

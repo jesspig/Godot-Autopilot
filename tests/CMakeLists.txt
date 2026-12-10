@@ -365,6 +365,15 @@ add_test(NAME cross_language_contract_guard
             --root "${CMAKE_SOURCE_DIR}" --exe "$<TARGET_FILE:gda_cli>")
 add_test(NAME cross_language_contract_guard_self_test
     COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/cross_language_contract_guard.ts" --self-test)
+add_test(NAME cli_reliability_guard
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/cli_reliability_guard.ts"
+            --root "${CMAKE_SOURCE_DIR}")
+add_test(NAME cli_reliability_guard_self_test
+    COMMAND "${GDA_BUN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guard/cli_reliability_guard.ts" --self-test)
+set_tests_properties(cli_reliability_guard cli_reliability_guard_self_test PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    TIMEOUT 60
+    LABELS "guard")
 set_tests_properties(cross_language_contract_guard cross_language_contract_guard_self_test PROPERTIES
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     TIMEOUT 60

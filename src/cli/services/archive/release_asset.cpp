@@ -18,6 +18,26 @@ constexpr char kSumsFile[] = "sha256sums.txt";
 constexpr int kConnectTimeoutSeconds = 3;
 constexpr int kMaxTimeSeconds = 15;
 
+bool is_allowed_github_base(const std::string& base) {
+  if (base.rfind("https://", 0) != 0) return false;
+  const std::size_t host_start = 8;
+  const std::size_t host_end = base.find_first_of("/?#", host_start);
+  const std::string host_and_port =
+      base.substr(host_start, host_end == std::string::npos ? std::string::npos
+                                                           : host_end - host_start);
+  const std::size_t colon = host_and_port.rfind(':');
+  const std::string host =
+      colon == std::string::npos ? host_and_port : host_and_port.substr(0, colon);
+  if (host != "github.com") return false;
+  if (colon != std::string::npos) {
+    const std::string port = host_and_port.substr(colon + 1);
+    if (port != "443") return false;
+  }
+  if (host_end == std::string::npos) return true;
+  const std::string path = base.substr(host_end);
+  return path.empty() || path[0] == '/';
+}
+
 std::string github_base() {
   std::string override_base;
   if (gda::cli::platform::env_get_non_empty("GDA_GITHUB_BASE", override_base)) return override_base;
@@ -56,6 +76,10 @@ bool download_release_asset(std::string_view asset, std::string_view version, co
   }
   if (!gda::cli::platform::fs_make_directories(dest_dir, error)) return false;
   const std::string base = github_base();
+  if (!is_allowed_github_base(base)) {
+    error = "GDA_GITHUB_BASE must use https and point to github.com";
+    return false;
+  }
   std::string failures;
   for (const std::string& tag : tags) {
     const std::string target =

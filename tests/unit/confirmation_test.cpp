@@ -66,6 +66,12 @@ TEST(ConfirmationTest, DescriptorDerivesSixFields) {
     ASSERT_NE(json.Find(key), nullptr) << key;
   }
   EXPECT_TRUE(json.Find("reversible")->IsBool());
+  EXPECT_EQ(json.Find("side_effect")->GetString(), "destructive");
+  EXPECT_EQ(json.Find("target_param")->GetString(), "res://project/scene.tscn");
+  const JsonValue* scope = json.Find("scope_param");
+  if (scope != nullptr && scope->IsString()) EXPECT_EQ(scope->GetString(), d.scope_param);
+  EXPECT_EQ(json.Find("reason")->GetString(), d.reason);
+  EXPECT_EQ(json.Find("recovery")->GetString(), d.recovery);
 }
 
 TEST(ConfirmationTest, ScopeEvaluatorsCoverFourDomains) {

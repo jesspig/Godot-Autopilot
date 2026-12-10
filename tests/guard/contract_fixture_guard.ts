@@ -127,6 +127,15 @@ function negativeSample(): boolean {
     const protocol = readDoc(protocolPath);
     protocol.envelope_version = 99;
     fs.writeFileSync(protocolPath, JSON.stringify(protocol), "utf8");
+    const okPath = path.join(fixtureDir, "result_ok.json");
+    const okDoc = readDoc(okPath);
+    okDoc.status = "error";
+    fs.writeFileSync(okPath, JSON.stringify(okDoc), "utf8");
+    const codesPath = path.join(fixtureDir, "error_codes.json");
+    const codesDoc = readDoc(codesPath);
+    for (const key of Object.keys(codesDoc)) delete codesDoc[key];
+    fs.writeFileSync(codesPath, JSON.stringify(codesDoc), "utf8");
+
     fs.mkdirSync(path.join(temp, "tests", "unit"), { recursive: true });
     fs.writeFileSync(path.join(temp, "tests", "unit", "cpp_consumer.cpp"), "const char *fixture = \"other.json\";\n", "utf8");
     fs.mkdirSync(path.join(temp, "cli", "tests"), { recursive: true });
@@ -137,6 +146,7 @@ function negativeSample(): boolean {
       "protocol.json: no C++ test consumes this fixture",
       "protocol.json: no CLI test consumes this fixture",
       "call_start.json: envelope version differs from protocol.json",
+      "result_ok.json: status or error is not ok",
     ];
     for (const item of expected) {
       if (!errors.some((error) => error.includes(item))) {

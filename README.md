@@ -54,6 +54,7 @@ The plugin listens only on loopback or a local Unix socket; each connection auth
 
 ## Documentation
 
+- Pinned CLI build: `bunx github:jesspig/Godot-Autopilot#0.3.8-dev --version`.
 - [INSTALL.md](INSTALL.md) — install, manual release, and source build.
 - [docs/wiki/](docs/wiki/index.md) — architecture, modules, tests, and conventions.
 - [CLI reference](docs/wiki/modules/cli.md) — commands, envelopes, and exit codes.

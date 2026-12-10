@@ -163,5 +163,5 @@ TEST(GcpFrames, ParsesResponsesAndExtractsResults) {
   gda::cli::services::gcp::Response failure;
   ASSERT_TRUE(gda::cli::services::gcp::parse_response(failed, failure));
   ASSERT_TRUE(gda::cli::services::gcp::response_failed(failure, message));
-  EXPECT_EQ(message, "native request catalog.list failed (code 7): nope.");
+  EXPECT_EQ(message, "native request catalog.list failed (status error, code 7): nope.");
 }

@@ -363,7 +363,7 @@ JobRecord persist(std::vector<StoreEntry>& entries, const std::string& command, 
 }
 
 int gcp_code_from_message(const std::string& message) {
-  const std::string marker = " failed (code ";
+  const std::string marker = "code ";
   const std::size_t position = message.find(marker);
   if (position == std::string::npos) return 0;
   const std::size_t begin = position + marker.size();

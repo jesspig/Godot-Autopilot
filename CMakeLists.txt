@@ -135,6 +135,7 @@ else()
         ${CMAKE_SOURCE_DIR}/src/cli/platform/process_posix.cpp)
 endif()
 list(APPEND GDA_CLI_PLATFORM_TARGET_SOURCES
+    ${CMAKE_SOURCE_DIR}/src/cli/platform/random.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/lock.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/process_common.cpp
     ${CMAKE_SOURCE_DIR}/src/cli/platform/time.cpp)
@@ -145,7 +146,7 @@ target_include_directories(gda_cli_core PUBLIC
     ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(gda_cli_core PUBLIC gda_protocol)
 if(WIN32)
-    target_link_libraries(gda_cli_core PUBLIC shell32 ws2_32)
+    target_link_libraries(gda_cli_core PUBLIC shell32 ws2_32 bcrypt)
 endif()
 set_target_properties(gda_cli_core PROPERTIES
     CXX_STANDARD 17
