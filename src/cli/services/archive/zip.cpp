@@ -40,6 +40,10 @@ std::string normalize_name(std::string_view name) {
   for (char& ch : out) {
     if (ch == '\\') ch = '/';
   }
+  while (!out.empty() && out[0] == '/') out.erase(out.begin());
+  std::size_t dot_slash = 0;
+  while (out.compare(dot_slash, 2, "./") == 0) dot_slash += 2;
+  if (dot_slash > 0) out.erase(0, dot_slash);
   return out;
 }
 
@@ -140,6 +144,10 @@ bool extract_zip(std::string_view bytes, const std::string& destination, std::st
       return false;
     }
     const std::string relative = normalize_name(entry.name);
+    if (!is_safe_archive_entry(relative)) {
+      error = "zip entry escapes the destination: " + entry.name;
+      return false;
+    }
     const std::string target = gda::cli::platform::path_join(destination, relative);
     if (entry.is_directory) {
       if (!gda::cli::platform::fs_make_directories(target, error)) return false;

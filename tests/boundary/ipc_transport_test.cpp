@@ -865,6 +865,15 @@ TEST(IpcTransportTest, AdmissionLimitsRejectOutOfRangeOverrides) {
             ipc::kMaxAuthFailuresPerConnection);
   EXPECT_EQ(ipc::auth_failure_backoff(), ipc::kAuthFailureBackoff);
 }
+TEST(IpcFramingTest, UnauthenticatedLimitHasAHandshakeCeiling) {
+  namespace ipc = godot_autopilot::ipc_framing;
+  std::string error;
+  EXPECT_FALSE(ipc::load_frame_limits(1024 * 1024, ipc::kMaxFrameBytes, error));
+  EXPECT_NE(error.find("below the authenticated frame limit"), std::string::npos);
+  EXPECT_TRUE(ipc::load_frame_limits(ipc::kMaxUnauthenticatedFrameBytes,
+                                     ipc::kMaxFrameBytes, error));
+}
+
 TEST(IpcFramingTest, EnvOverrideRejectsInvalidLimits) {
   namespace ipc = godot_autopilot::ipc_framing;
   std::string error;

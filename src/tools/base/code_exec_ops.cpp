@@ -165,24 +165,12 @@ bool check_source_safety(ExecContext &ctx, std::string &error_out) {
   ctx.has_func_def =
       gdscript_wrap::has_top_level_func_def(ctx.source_code);
 
-  {
-    std::istringstream stream(ctx.source_code);
-    std::string line;
-    while (std::getline(stream, line)) {
-      size_t pos = line.find_first_not_of(" \t");
-      if (pos == std::string::npos || line[pos] == '#')
-        continue;
-      if (pos + 1 < line.size() && line[pos] == '/' && line[pos + 1] == '/')
-        continue;
-      if (line.find("close_scene(") != std::string::npos ||
-          line.find("close_scene (") != std::string::npos) {
-        error_out =
-            "calling EditorInterface.close_scene() from code_execute is unsafe "
-            "(it destroys the executing node and crashes the editor) — use the "
-            "close_editor_scene tool instead";
-        return false;
-      }
-    }
+  if (gdscript_wrap::has_unsafe_close_scene_call(ctx.source_code)) {
+    error_out =
+        "calling EditorInterface.close_scene() from code_execute is unsafe "
+        "(it destroys the executing node and crashes the editor) — use the "
+        "close_editor_scene tool instead";
+    return false;
   }
   return true;
 }

@@ -205,6 +205,42 @@ TEST_F(ArchiveTest, RejectsZipSlipEntries) {
   EXPECT_FALSE(gda::cli::platform::fs_exists(gda::cli::platform::path_join(root_, "evil.txt")));
 }
 
+TEST_F(ArchiveTest, NormalizesLeadingSlashesAndDotSegments) {
+  std::vector<ZipFixtureEntry> entries;
+  ZipFixtureEntry first;
+  first.name = "//safe.txt";
+  first.content = "alpha";
+  entries.push_back(first);
+  ZipFixtureEntry second;
+  second.name = "./dir/./b.txt";
+  second.content = "beta";
+  entries.push_back(second);
+  const std::string zip = build_zip(entries);
+  const std::string destination = gda::cli::platform::path_join(root_, "unpacked");
+  std::string error;
+  ASSERT_TRUE(extract_zip(zip, destination, error)) << error;
+  std::string content;
+  ASSERT_TRUE(gda::cli::platform::fs_read_file(
+      gda::cli::platform::path_join(destination, "safe.txt"), content, error)) << error;
+  EXPECT_EQ(content, "alpha");
+  ASSERT_TRUE(gda::cli::platform::fs_read_file(
+      gda::cli::platform::path_join(gda::cli::platform::path_join(destination, "dir"), "b.txt"),
+      content, error)) << error;
+  EXPECT_EQ(content, "beta");
+}
+
+TEST_F(ArchiveTest, RejectsNormalizedTraversalEntries) {
+  std::vector<ZipFixtureEntry> entries;
+  ZipFixtureEntry malicious;
+  malicious.name = ".//../evil.txt";
+  malicious.content = "bad";
+  entries.push_back(malicious);
+  const std::string zip = build_zip(entries);
+  const std::string destination = gda::cli::platform::path_join(root_, "unpacked");
+  std::string error;
+  EXPECT_FALSE(extract_zip(zip, destination, error));
+}
+
 TEST_F(ArchiveTest, RejectsUnsupportedCompressionMethods) {
   std::vector<ZipFixtureEntry> entries;
   ZipFixtureEntry entry;

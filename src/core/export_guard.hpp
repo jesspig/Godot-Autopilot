@@ -24,7 +24,9 @@ public:
     ExportState &owner_;
   };
 
+  struct ControlledTag {};
   ExportState();
+  explicit ExportState(ControlledTag);
   ~ExportState();
   ExportState(const ExportState &) = delete;
   ExportState &operator=(const ExportState &) = delete;
@@ -34,10 +36,12 @@ public:
 
 private:
   friend class Scope;
+  friend class ExportGuard;
 
   void acquire();
   void release();
 
+  bool controlled_ = false;
   mutable std::mutex mutex_;
   size_t active_scopes_ = 0;
   int64_t began_ns_ = 0;
