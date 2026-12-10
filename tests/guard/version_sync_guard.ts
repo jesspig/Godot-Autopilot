@@ -16,7 +16,7 @@ const REF_PATTERN = /github:jesspig\/Godot-Autopilot#([^\s"')]+)/g;
 const VERSION_SHAPE = /^0\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const PLUGIN_HEADER_PATTERN = /#define\s+GDA_VERSION\s+"([^"]+)"/;
 const ALLOWED_NON_VERSION_REFS = new Set(["develop", "<VERSION>"]);
-const MIN_VERSION_PINS = 0;
+const MIN_VERSION_PINS = 1;
 const VERSION_SOURCES = 2;
 
 function splitLines(text: string): string[] {
@@ -141,6 +141,7 @@ function scan(root: string, buildDir: string | null = null): ScanOutput {
           checked.push([rel, index + 1, ref, `${rel} pin`]);
         } else if (ALLOWED_NON_VERSION_REFS.has(ref)) {
           nonVersionRefs += 1;
+          checked.push([rel, index + 1, version, `${rel} pin`]);
         } else {
           errors.push(`${rel}:${index + 1}: unknown ref kind: ${ref}`);
         }
@@ -211,21 +212,21 @@ function runSelfTests(): number {
     {
       name: "mismatched pin",
       version: "0.3.7-dev",
-      readme: "pin: github:jesspig/Godot-Autopilot#0.2.7\n",
+      readme: "pin: github:jesspig/Godot-Autopilot#0.2.7\nvalid: github:jesspig/Godot-Autopilot#0.3.7-dev\n",
       expectErrors: [],
       expectMismatch: true,
     },
     {
       name: "malformed pin",
       version: "0.3.7-dev",
-      readme: "pin: github:jesspig/Godot-Autopilot#not-a-version\n",
+      readme: "pin: github:jesspig/Godot-Autopilot#not-a-version\nvalid: github:jesspig/Godot-Autopilot#0.3.7-dev\n",
       expectErrors: ["README.md:1: unknown ref kind: not-a-version"],
       expectMismatch: false,
     },
     {
       name: "malformed version",
       version: "1.2.3",
-      readme: "pin: github:jesspig/Godot-Autopilot#1.2.3\n",
+      readme: "pin: github:jesspig/Godot-Autopilot#1.2.3\nvalid: github:jesspig/Godot-Autopilot#1.2.3\n",
       expectErrors: ["VERSION: malformed version value: 1.2.3"],
       expectMismatch: false,
     },
@@ -238,9 +239,16 @@ function runSelfTests(): number {
       expectMismatch: true,
     },
     {
+      name: "no version pins",
+      version: "0.3.7-dev",
+      readme: "no pins here\n",
+      expectErrors: ["version pins below minimum: 0 < 1"],
+      expectMismatch: false,
+    },
+    {
       name: "missing plugin header",
       version: "0.3.7-dev",
-      readme: "pin: github:jesspig/Godot-Autopilot#0.3.7-dev\n",
+      readme: "pin: github:jesspig/Godot-Autopilot#0.3.7-dev\nvalid: github:jesspig/Godot-Autopilot#0.3.7-dev\n",
       omitHeader: true,
       expectErrors: ["build/debug/generated/version.hpp: missing generated version header"],
       expectMismatch: false,

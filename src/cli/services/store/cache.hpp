@@ -28,6 +28,7 @@ struct CacheManifest {
 struct CacheCleanResult {
   int removed = 0;
   double bytes = 0.0;
+  std::string error;
 };
 
 std::string cache_root(const std::string& plugin_root);

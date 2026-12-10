@@ -156,6 +156,35 @@ TEST_F(NativeRegistrationFixture, SchemaStatisticsBaseline) {
   const auto registry = godot_autopilot::get_active_registry();
   ASSERT_NE(registry, nullptr);
   EXPECT_EQ(registry->alias_count(), baseline.expected_alias_count);
+  ASSERT_EQ(baseline.tools.size() + 4, baseline.expected_catalog_total);
+  for (const auto &record : baseline.tools) {
+    const auto info = catalog.get_tool(record.name);
+    ASSERT_TRUE(info.has_value()) << "baseline tool missing from catalog: " << record.name;
+    const bool schema_params = has_schema_params(info->input_schema);
+    EXPECT_TRUE(gda_test::matches_tool_record(record, info->name, info->category,
+                                              info->mutating, schema_params, record.param_count))
+        << "tool contract drift: " << record.name
+        << " side_effect=" << record.side_effect;
+  }
+}
+
+TEST_F(NativeRegistrationFixture, BaselineSchemaAndHighRiskFieldsAreValid) {
+  const gda_test::ToolCatalogBaseline &baseline =
+      gda_test::load_tool_catalog_baseline();
+  std::string error;
+  EXPECT_TRUE(gda_test::validate_tool_catalog_baseline(baseline, error)) << error;
+  EXPECT_EQ(baseline.schema_version, gda_test::kToolCatalogBaselineSchema);
+  int high_risk = 0;
+  for (const auto &record : baseline.tools) {
+    if (gda_test::is_high_risk_side_effect(record.side_effect)) ++high_risk;
+  }
+  EXPECT_GT(high_risk, 0);
+  gda_test::ToolCatalogBaseline drift = baseline;
+  drift.tools.front().side_effect = "None";
+  EXPECT_TRUE(gda_test::matches_tool_record(drift.tools.front(), drift.tools.front().name,
+                                            drift.tools.front().category, false, true, drift.tools.front().param_count));
+  drift.schema_version = gda_test::kToolCatalogBaselineSchema + 1;
+  EXPECT_FALSE(gda_test::validate_tool_catalog_baseline(drift, error));
 }
 
 TEST_F(NativeRegistrationFixture, ReloadScriptSchemaExposesKeepStateOptional) {

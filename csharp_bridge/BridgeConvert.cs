@@ -6,7 +6,29 @@ using Godot.Collections;
 public partial class GdaCSharpBridge : RefCounted
 {
 
-    private static string _lastConversionError = string.Empty;
+    private string _lastConversionError = string.Empty;
+
+    public void beginRequest()
+    {
+        _lastConversionError = string.Empty;
+    }
+
+    public string consumeConversionError()
+    {
+        string value = _lastConversionError;
+        _lastConversionError = string.Empty;
+        return value;
+    }
+
+    public Godot.Collections.Dictionary withConversionError(Godot.Collections.Dictionary reply)
+    {
+        string error = consumeConversionError();
+        if (error.Length > 0)
+        {
+            reply["conversion_error"] = error;
+        }
+        return reply;
+    }
 
     public Godot.Collections.Dictionary lastConversionError()
     {

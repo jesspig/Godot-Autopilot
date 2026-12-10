@@ -37,12 +37,9 @@ godot_autopilot::Bm25Index &index_handle() {
 }
 
 std::shared_ptr<const godot_autopilot::ToolRegistry> ensure_registry() {
-  static const auto registry = [] {
-    auto installed = godot_autopilot::install_tool_handlers(queue_handle(), 9527);
-    godot_autopilot::refresh_derived(installed, catalog_handle(), index_handle());
-    return installed;
-  }();
-  return registry != nullptr ? registry : godot_autopilot::get_active_registry();
+  auto installed = godot_autopilot::install_tool_handlers(queue_handle(), 9527);
+  godot_autopilot::refresh_derived(installed, catalog_handle(), index_handle());
+  return installed != nullptr ? installed : godot_autopilot::get_active_registry();
 }
 
 std::vector<side_effect_policy::ToolDeclaration> declarations() {

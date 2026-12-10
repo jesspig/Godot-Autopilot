@@ -6,7 +6,7 @@ using Godot.Collections;
 public partial class GdaCSharpBridge : RefCounted
 {
 
-    private static ulong _nextGlobalToken = 1;
+    private static ulong _nextGlobalToken = 0;
     private readonly System.Collections.Generic.Dictionary<ulong, Subscription> _subscriptions = new System.Collections.Generic.Dictionary<ulong, Subscription>();
 
     private static ulong AllocateToken()

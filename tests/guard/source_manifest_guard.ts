@@ -220,6 +220,11 @@ function scanRoot(root: string): ScanResult {
   for (const item of [...testEntries].filter((item) => !testActual.has(item)).sort()) {
     errors.push(`L1 manifests list non-existent test source: ${item}`);
   }
+  const globPatterns = ["tests/unit/*.cpp", "tests/boundary/*_test.cpp", "tests/integration/*_test.cpp", "tests/cli/process_helper.cpp", "tests/contract/control_shim.cpp", "tests/contract/server.cpp"];
+  for (const item of [...testActual].filter((item) => !testEntries.has(item) && !globPatterns.some((pattern) => globMatches(item, pattern))).sort()) {
+    errors.push(`test source missing from L1 manifests and test globs: ${item}`);
+  }
+
 
   return { productionEntries, srcActual, l1Entries, testEntries, testActual, globExemptOps, reverseExempt, errors };
 }

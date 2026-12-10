@@ -409,30 +409,53 @@ bool invoke_bridge(godot::Object *bridge, const std::string &method,
     err = util::error_json(message);
     return false;
   }
+  if (dict.has("conversion_error")) {
+    godot::Variant conv = dict["conversion_error"];
+    if (conv.get_type() == godot::Variant::STRING) {
+      err = util::error_json("csharp conversion failed: " +
+                             util::to_std(conv.operator godot::String()));
+      return false;
+    }
+  }
   out_result = dict;
   return true;
 }
 
-constexpr int64_t kBridgeAbiV1 = 1;
-constexpr int64_t kBridgeAbiV2 = 2;
+static std::string bridge_error_text(const JV &value) {
+  const JV *p = value.Find("error");
+  if (p != nullptr && p->IsString()) return p->GetString();
+  return "unknown bridge error";
+}
+constexpr int64_t kBridgeAbiMin = 2;
+constexpr int64_t kBridgeAbiMax = 2;
 
-int64_t resolve_bridge_abi(godot::Object *bridge) {
+int64_t resolve_bridge_abi(godot::Object *bridge, JV &err) {
   godot::Array empty;
   godot::Dictionary reply;
   JV probe_err;
   if (!invoke_bridge(bridge, "ping", empty, reply, probe_err)) {
-    return kBridgeAbiV1;
+    err = util::error_json("csharp bridge ABI probe failed: " +
+                           bridge_error_text(probe_err));
+    return -1;
   }
   if (!reply.has("abi")) {
-    return kBridgeAbiV1;
+    err = util::error_json(std::string("csharp bridge ABI probe returned no abi field; ") +
+                           "expected ABI version " + std::to_string(kBridgeAbiMin));
+    return -1;
   }
   godot::Variant abi_var = reply["abi"];
   if (abi_var.get_type() != godot::Variant::INT) {
-    return kBridgeAbiV1;
+    err = util::error_json(std::string("csharp bridge ABI probe returned a non-integer abi; ") +
+                           "expected ABI version " + std::to_string(kBridgeAbiMin));
+    return -1;
   }
   int64_t abi = abi_var.operator int64_t();
-  if (abi < kBridgeAbiV1) {
-    return kBridgeAbiV1;
+  if (abi < kBridgeAbiMin || abi > kBridgeAbiMax) {
+    err = util::error_json("csharp bridge ABI " + std::to_string(abi) +
+                           " is incompatible; expected " +
+                           std::to_string(kBridgeAbiMin) + ".." +
+                           std::to_string(kBridgeAbiMax));
+    return -1;
   }
   return abi;
 }
@@ -440,9 +463,11 @@ int64_t resolve_bridge_abi(godot::Object *bridge) {
 bool invoke_bridge_abi(godot::Object *bridge, const std::string &method,
                        const godot::Array &bridge_args,
                        godot::Dictionary &out_result, JV &err) {
-  int64_t abi = resolve_bridge_abi(bridge);
-  if (abi < kBridgeAbiV2) {
-    return invoke_bridge(bridge, method, bridge_args, out_result, err);
+  JV abi_err;
+  if (resolve_bridge_abi(bridge, abi_err) < 0) {
+    err = util::error_json("csharp_bridge method " + method +
+                           " rejected: " + bridge_error_text(abi_err));
+    return false;
   }
   return invoke_bridge(bridge, method, bridge_args, out_result, err);
 }

@@ -58,7 +58,10 @@ function scanText(text: string): Hit[] {
       if (next === "*") {
         out.push([lineno, snippet(lines, lineno)]);
         const end = text.indexOf("*/", index + 2);
-        if (end === -1) break;
+        if (end === -1) {
+          index += 2;
+          continue;
+        }
         lineno += countNewlines(text, index, end + 2);
         index = end + 2;
         continue;
@@ -69,7 +72,11 @@ function scanText(text: string): Hit[] {
       if (match !== null) {
         const closer = ")" + match[1] + '"';
         const end = text.indexOf(closer, match.index + match[0].length);
-        if (end === -1) break;
+        if (end === -1) {
+          const lineEnd = text.indexOf("\n", match.index);
+          index = lineEnd === -1 ? n : lineEnd;
+          continue;
+        }
         lineno += countNewlines(text, index, end + closer.length);
         index = end + closer.length;
         continue;
@@ -138,6 +145,7 @@ function runSelfTests(): number {
     ["int x = 1; // trailing", 1],
     ["/* block\nspan */", 1],
     ["// full line", 1],
+    ["R\"(unclosed\n// still a comment", 2],
     ["long long n = 1'000'000; // trailing", 1],
   ];
   for (const [text, wantLine] of negativeCases) {
