@@ -91,8 +91,14 @@ inline std::optional<bool> env_declared(const char *raw) {
   if (raw == nullptr || *raw == '\0') {
     return std::nullopt;
   }
-  const std::string value(raw);
-  return !(value == "0" || value == "false" || value == "off");
+  const std::string value = lowercase_trimmed(raw);
+  if (value == "1" || value == "true" || value == "yes" || value == "on") {
+    return true;
+  }
+  if (value == "0" || value == "false" || value == "no" || value == "off") {
+    return false;
+  }
+  return std::nullopt;
 }
 
 } // namespace detail

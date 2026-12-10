@@ -17,6 +17,16 @@ using namespace gda::control;
 using namespace gda::control::fixture;
 namespace gcp = gda::gcp;
 
+TEST(ControlInvocationTest, ResponseSanitizeCoversCaseAndValueShapes) {
+  EXPECT_EQ(sanitize_text("Token=abc&name=ok"), "Token=[redacted]&name=ok");
+  EXPECT_EQ(sanitize_text("API_KEY: sk-live-123"), "API_KEY: [redacted]");
+  EXPECT_EQ(sanitize_text("{\"PassWord\": \"pw123\", \"name\": \"ok\"}"),
+            "{\"PassWord\": \"[redacted]\", \"name\": \"ok\"}");
+  EXPECT_EQ(sanitize_text("url?access_token=abc123&x=1"),
+            "url?access_token=[redacted]&x=1");
+  EXPECT_EQ(sanitize_text("name=visible&count=2"), "name=visible&count=2");
+}
+
 TEST(ControlInvocationTest, NormalizeParamsAndAliasResolution) {
   FixedClock clock(1000);
   StaticExportProbe probe;
