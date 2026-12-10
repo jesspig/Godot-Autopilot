@@ -147,7 +147,7 @@ bun run gda-dev-tools jam index [--json]
 4. 按固定任务书做真实开发操作与组合测试，串起测试—分析—授权修复闭环；覆盖全部 251 个 canonical 工具为硬验收。
 5. 报告写到 `.handoff/report/<YYYY-MM-DD_HH-MM>/`（`report.md` / `evidence.md` / `img/` / `analysis.md`），不再放项目根目录；`harness coverage/digest --round` 指向该目录即可。不执行 `jam index`，`examples/INDEX.md` 只收比赛项目。
 6. 共享改进库为**运行时数据** `.handoff/library/HARNESS_LIBRARY.md`（被 git 忽略，与 `report.md` / `analysis.md` 同生命周期）；技能册中的 `HARNESS_LIBRARY.md` 只保留字段与合并规则模板，分析阶段按 id 增量合并、不重写整库。
-7. 覆盖统计默认从 CLI trace 记录读取 `tool_call`（`cli/src/trace` 的 `readTraceRecords` / `readCliCoverageRecords`），不再依赖 `gda trace export`；`harness digest --round` 会把 `evidence_rows` / `suspected_gaming` 回写 `coverage.json`。
+7. 覆盖统计默认经 `gda trace export --format jsonl` 读取 `tool_call` 轨迹；`harness digest --round` 会把 `evidence_rows` / `suspected_gaming` 回写 `coverage.json`。
 
 详细流程见 [gda-e2e-loop 技能](../../.agents/skills/gda-e2e-loop/SKILL.md)。
 
@@ -163,6 +163,6 @@ bun run gda-dev-tools jam index [--json]
 2. 确认 `id` 唯一、`source_url` 可访问、`keywords`/`concept_ideas` 各至少 5 条。
 3. 查找该赛事规则页，只把设计/内容层限制写入 `design_constraints`；时间、引擎、团队、提交平台、素材授权、AI 工具等规则不写入。没有明确限制时写 `[]`，不要编造。
 4. 若来源是历史归档，标 `source_kind: "archive"`。
-5. 运行 `bun test cli/tests` 与 `bun run gda-dev-tools jam --list` 验证。
+5. 运行 `bun run typecheck` 与 `bun run gda-dev-tools jam --list` 验证。
 
-单测见 `cli/tests/jam.test.ts` 与 `cli/tests/jam_projects.test.ts`；数值口径见 [tests.md](./tests.md)。
+数值口径见 [tests.md](./tests.md)。

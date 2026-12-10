@@ -47,7 +47,7 @@ resource:
 
 ### 技能书内容（\`skills/\`）
 
-技能书结构为 **1 张入口卡 + 23 篇 references**（\`skills/\` 下共 24 个 \`.md\`，其中 8 篇为 recipe），构建期由 [\`tools/embed_skills.ts\`](../../../tools/embed_skills.ts) 嵌入生成头；CLI 侧通过 \`cli/assets/skills.json\` 内置同一份内容，\`gda install skills [--prune]\` 安装/清理，\`gda skills list|show\` 读取。权威页见 [skills.md](skills.md)；测试计数见 [测试体系](../tests.md)。
+技能书结构为 **1 张入口卡 + 23 篇 references**（\`skills/\` 下共 24 个 \`.md\`，其中 8 篇为 recipe），构建期由 [\`tools/embed_skills.ts\`](../../../tools/embed_skills.ts) 嵌入生成头；CLI 侧通过构建期嵌入头内置同一份内容，\`gda install skills [--prune]\` 安装/清理，\`gda skills list|show\` 读取。权威页见 [skills.md](skills.md)；测试计数见 [测试体系](../tests.md)。
 ## Util
 
 ### VariantJson（`variant_json.cpp/hpp`）

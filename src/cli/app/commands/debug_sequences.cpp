@@ -14,6 +14,7 @@
 #include "app/native.hpp"
 #include "app/output.hpp"
 #include "model/envelope.hpp"
+#include "model/json_members.hpp"
 #include "model/json_parse.hpp"
 #include "model/json_value.hpp"
 #include "platform/platform.hpp"
@@ -27,6 +28,9 @@ namespace app {
 namespace {
 
 using gda::cli::model::JsonValue;
+using gda::cli::model::bool_field;
+using gda::cli::model::number_field;
+using gda::cli::model::text_field;
 
 constexpr int kDefaultLimit = 50;
 constexpr int kReportLimit = 100;
@@ -71,28 +75,6 @@ struct Runner {
   std::string failure_message;
   std::string failure_suggestion;
 };
-
-std::string text_field(const JsonValue& record, std::string_view key) {
-  if (!record.is_object()) return std::string();
-  const JsonValue* field = record.find(key);
-  if (field == nullptr || !field->is_string()) return std::string();
-  return field->as_string();
-}
-
-double number_field(const JsonValue& record, std::string_view key) {
-  if (!record.is_object()) return 0.0;
-  const JsonValue* field = record.find(key);
-  if (field == nullptr || !field->is_number()) return 0.0;
-  return field->as_number();
-}
-
-bool bool_field(const JsonValue& record, std::string_view key, bool& out) {
-  if (!record.is_object()) return false;
-  const JsonValue* field = record.find(key);
-  if (field == nullptr || !field->is_boolean()) return false;
-  out = field->as_boolean();
-  return true;
-}
 
 JsonValue as_record(const JsonValue& value) {
   if (value.is_object()) return value;
@@ -166,59 +148,30 @@ std::string png_path(const std::string& pathname) {
   return trimmed + ".png";
 }
 
-std::vector<std::string> list_trace_files(const std::string& directory) {
-  std::vector<std::string> files;
-  std::string error;
-  std::vector<std::string> entries;
-  if (!gda::cli::platform::fs_list_directory(directory, entries, error)) return files;
-  const std::string suffix = ".jsonl";
-  for (const std::string& entry : entries) {
-    if (entry.size() < suffix.size()) continue;
-    if (entry.compare(entry.size() - suffix.size(), suffix.size(), suffix) != 0) continue;
-    files.push_back(gda::cli::platform::path_join(directory, entry));
-  }
-  return files;
-}
-
 void read_trace_lines(const std::string& file, std::vector<TraceRecord>& out) {
-  std::string text;
-  std::string read_error;
-  if (!gda::cli::platform::fs_read_file(file, text, read_error)) return;
-  std::size_t start = 0;
-  while (start <= text.size()) {
-    const std::size_t end = text.find('\n', start);
-    std::string line = end == std::string::npos ? text.substr(start) : text.substr(start, end - start);
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    if (!line.empty()) {
-      JsonValue parsed;
-      std::string parse_error;
-      if (gda::cli::model::parse_json(line, parsed, parse_error) && parsed.is_object()) {
-        TraceRecord record;
-        record.kind = text_field(parsed, "kind");
-        record.tool = text_field(parsed, "tool");
-        record.name = text_field(parsed, "name");
-        record.error_code = text_field(parsed, "error_code");
-        record.retry_of = text_field(parsed, "retry_of");
-        record.duration_ms = number_field(parsed, "duration_ms");
-        record.wall_end_ms = number_field(parsed, "wall_end_ms");
-        record.seq = number_field(parsed, "seq");
-        record.queue_wait_ms = number_field(parsed, "queue_wait_ms");
-        record.dispatch_wait_ms = number_field(parsed, "dispatch_wait_ms");
-        record.exec_ms = number_field(parsed, "exec_ms");
-        record.serialize_ms = number_field(parsed, "serialize_ms");
-        record.has_ok = bool_field(parsed, "ok", record.ok);
-        out.push_back(std::move(record));
-      }
-    }
-    if (end == std::string::npos) break;
-    start = end + 1;
-  }
+  for_each_jsonl_object(file, [&out](const JsonValue& parsed) {
+    TraceRecord record;
+    record.kind = text_field(parsed, "kind");
+    record.tool = text_field(parsed, "tool");
+    record.name = text_field(parsed, "name");
+    record.error_code = text_field(parsed, "error_code");
+    record.retry_of = text_field(parsed, "retry_of");
+    record.duration_ms = number_field(parsed, "duration_ms");
+    record.wall_end_ms = number_field(parsed, "wall_end_ms");
+    record.seq = number_field(parsed, "seq");
+    record.queue_wait_ms = number_field(parsed, "queue_wait_ms");
+    record.dispatch_wait_ms = number_field(parsed, "dispatch_wait_ms");
+    record.exec_ms = number_field(parsed, "exec_ms");
+    record.serialize_ms = number_field(parsed, "serialize_ms");
+    record.has_ok = bool_field(parsed, "ok", record.ok);
+    out.push_back(std::move(record));
+  });
 }
 
 std::vector<TraceRecord> read_trace_records(const CommandContext& context) {
   std::vector<TraceRecord> records;
   for (const std::string& file :
-       list_trace_files(gda::cli::platform::path_join(context.plugin_root, "cli/traces"))) {
+       list_jsonl_files(gda::cli::platform::path_join(context.plugin_root, "cli/traces"))) {
     read_trace_lines(file, records);
   }
   const std::string projects = gda::cli::platform::path_join(context.plugin_root, "projects");
@@ -228,7 +181,7 @@ std::vector<TraceRecord> read_trace_records(const CommandContext& context) {
     for (const std::string& entry : entries) {
       const std::string directory =
           gda::cli::platform::path_join(gda::cli::platform::path_join(projects, entry), "traces");
-      for (const std::string& file : list_trace_files(directory)) read_trace_lines(file, records);
+      for (const std::string& file : list_jsonl_files(directory)) read_trace_lines(file, records);
     }
   }
   std::sort(records.begin(), records.end(), [](const TraceRecord& left, const TraceRecord& right) {
@@ -236,58 +189,6 @@ std::vector<TraceRecord> read_trace_records(const CommandContext& context) {
     return left.seq < right.seq;
   });
   return records;
-}
-
-double round_digits(double value, int digits) {
-  const double factor = std::pow(10.0, digits);
-  return std::round(value * factor) / factor;
-}
-
-double percentile_value(const std::vector<double>& sorted, double ratio) {
-  if (sorted.empty()) return 0.0;
-  double index = std::ceil(static_cast<double>(sorted.size()) * ratio) - 1.0;
-  if (index < 0.0) index = 0.0;
-  const double maximum = static_cast<double>(sorted.size() - 1);
-  if (index > maximum) index = maximum;
-  return sorted[static_cast<std::size_t>(index)];
-}
-
-bool matches_verb(const std::string& name, const std::vector<std::string>& verbs) {
-  for (const std::string& verb : verbs) {
-    if (name.rfind(verb + "_", 0) == 0) return true;
-    const std::string marker = "_" + verb + "_";
-    if (name.find(marker) != std::string::npos) return true;
-  }
-  return false;
-}
-
-bool is_write_tool(const std::string& name) {
-  return matches_verb(name, {"set", "write", "create", "add", "save", "delete", "remove", "move", "rename",
-                             "attach", "connect", "apply", "load", "run", "execute", "start", "stop", "clear",
-                             "erase", "import", "export"});
-}
-
-bool is_read_tool(const std::string& name) {
-  return matches_verb(name, {"get", "list", "read", "search", "find", "describe", "inspect", "status", "tree",
-                             "query", "show", "count"});
-}
-
-JsonValue top_entries(const std::map<std::string, double>& counts) {
-  std::vector<std::pair<std::string, double>> entries(counts.begin(), counts.end());
-  std::sort(entries.begin(), entries.end(),
-            [](const std::pair<std::string, double>& left, const std::pair<std::string, double>& right) {
-              if (left.second != right.second) return left.second > right.second;
-              return left.first < right.first;
-            });
-  JsonValue array = JsonValue::array();
-  const std::size_t limit = entries.size() < 10 ? entries.size() : 10;
-  for (std::size_t index = 0; index < limit; ++index) {
-    JsonValue entry = JsonValue::object();
-    entry.set("name", JsonValue::string(entries[index].first));
-    entry.set("count", JsonValue::number(entries[index].second));
-    array.push(std::move(entry));
-  }
-  return array;
 }
 
 JsonValue local_trace_summary(const CommandContext& context, const spec::OptionsView& options) {

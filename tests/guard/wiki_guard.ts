@@ -59,7 +59,6 @@ const HISTORICAL_REFERENCES: Array<{ path: string; reason: string }> = [
   { path: "assets/HARNESS_LIBRARY.md", reason: "历史交接资产引用" },
   { path: "assets/fixed-task-brief.md", reason: "历史交接资产引用" },
   { path: "cli/src/commands/serve.ts", reason: "已删除的 serve 命令" },
-  { path: "evidence/T-03/search-baseline.json", reason: "历史证据页引用" },
   { path: "examples/INDEX.md", reason: "历史示例索引引用" },
   { path: "examples/e2e/jam.json", reason: "按需生成的示例产物" },
   { path: "scripts/cmake_ops.py", reason: "已删除的 Python 构建脚本" },

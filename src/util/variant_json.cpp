@@ -59,23 +59,6 @@ godot::Node *edited_scene_root() {
   return editor != nullptr ? editor->get_edited_scene_root() : nullptr;
 }
 
-godot::Variant resolve_whitelisted_object_id(const std::string &oid_str) {
-  godot::Node *scene_root = edited_scene_root();
-  if (scene_root == nullptr) {
-    return godot::Variant();
-  }
-  int64_t id = 0;
-  if (!util::parse_decimal_int64(oid_str, id)) {
-    return godot::Variant();
-  }
-  auto *object = godot::ObjectDB::get_instance(static_cast<uint64_t>(id));
-  auto *node = godot::Object::cast_to<godot::Node>(object);
-  if (!node_is_within_scene_root(node, scene_root)) {
-    return godot::Variant();
-  }
-  return godot::Variant(static_cast<godot::Object *>(node));
-}
-
 godot::Variant resolve_whitelisted_object_id(int64_t id) {
   godot::Node *scene_root = edited_scene_root();
   if (scene_root == nullptr) {
@@ -87,6 +70,14 @@ godot::Variant resolve_whitelisted_object_id(int64_t id) {
     return godot::Variant();
   }
   return godot::Variant(static_cast<godot::Object *>(node));
+}
+
+godot::Variant resolve_whitelisted_object_id(const std::string &oid_str) {
+  int64_t id = 0;
+  if (!util::parse_decimal_int64(oid_str, id)) {
+    return godot::Variant();
+  }
+  return resolve_whitelisted_object_id(id);
 }
 
 std::string str_from_variant(const godot::Variant &v) {

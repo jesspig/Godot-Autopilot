@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "godot-autopilot-cli",
+      "name": "godot-autopilot-dev",
       "devDependencies": {
         "@clack/prompts": "^1.9.0",
         "@types/bun": "latest",

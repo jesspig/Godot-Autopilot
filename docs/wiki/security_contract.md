@@ -112,7 +112,7 @@ resource:
 
 技能书是客户端失效时的说明书，也是**唯一**的脚本化调用载体；脚本化通道只有 GDA CLI 一条（`bunx`、全局安装、独立二进制是同一载体的三种分发方式）。CLI 不是第二服务端，只经 GCP 原生 IPC 与编辑器进程内的插件对话：
 
-- 目标由 `--id` / `--socket` / `--project` 或当前工作目录解析，来源为插件 per-instance 登记（`endpoints.ipc`）与 CLI 自有 `cli-instances.json`；`--port` 与 `GODOT_AUTOPILOT_PORT` / `GODOT_AUTOPILOT_HOST` 均不被接受（见 [cli/src/target.ts](../../cli/src/target.ts)）。
+- 目标由 `--id` / `--socket` / `--project` 或当前工作目录解析，来源为插件 per-instance 登记（`endpoints.ipc`）与 CLI 自有 `cli-instances.json`；`--port` 与 `GODOT_AUTOPILOT_PORT` / `GODOT_AUTOPILOT_HOST` 均不被接受（由 C++ CLI 的目标解析链实现）。
 - 帧为 4 字节大端长度前缀的 JSON（单帧上限 4 MiB）；连接后先发 `auth` 帧携带 `endpoints.ipc.token`，插件回 `auth_response`，随后才发 `request` 帧。响应只做 JSON 解析，永不求值或执行。
 - 写盘只有两处：`--save-images DIR` 内的解码图片（自生成文件名）与 CLI 自身的 state dir（实例登记表与日志，见 §3.4）；`--args-file` 只读 JSON，不写盘。
 - 技能文档禁手写协议请求：技能文档的全部 .md 不得出现 `curl -` 与 `Invoke-WebRequest`（单元测试逐文件断言），调用统一走 GDA CLI；无 CLI 可用则停止自动化、按 `manual-fallback.md` 出手动指南，不得编造请求。
@@ -126,14 +126,14 @@ gda CLI（C++17 单二进制，详见 [CLI 载体](modules/cli.md)）是技能�
 - **目标由 `--id` / `--socket` / `--project` 或当前工作目录解析**（`src/cli/services/target/target.cpp` 的解析链），来源为插件 per-instance 登记与 CLI 自有 `cli-instances.json`；无 URL 选项、无代理配置，`--port` 报用法错误。
 - **退出码六态**（与 `gda --help`、`src/cli/model/exit_codes.hpp` 的 `ExitCode` 及 `gda commands --json` 运行时输出的 `exit_codes` 一致）：0 = 成功；1 = 工具/业务失败（业务载荷含 `error`，读载荷不读传输层）；2 = 传输或环境失败（连接拒绝、超时、帧/认证失败、引擎缺失、导出文档失败）；3 = 用法错误（未知命令、缺参、非法选项，含 `--port` 与 `GODOT_AUTOPILOT_PORT`/`GODOT_AUTOPILOT_HOST`）；4 = 需要确认且**尚未发出任何请求**（缺 `--confirm`）；130 = 被中断（SIGINT）。1 属业务层，2 属通道自身不可用，3 属调用方式错误，4 属交互决策分叉，130 属外部中断。客户端据此决定重试还是改用法/补确认：0 不重试；1 仅当载荷带 `retryable=true` 时重试，否则需先读取状态确认副作用；2 可重试（但 IPC 帧已写出时结果未知，**不得重发**）；3 不可重试，须修正用法；4 不可重试，须显式确认后重新调用；130 不可盲目重试，须由调用方确认中断前是否已产生副作用。不得把 2 读成「工具无返回」。
 - **无 shell 拼接**：进程启动全部经 `platform::process_launch` 的 argv 数组，不经过 shell 解释；唯一的系统工具调用是下载用的 `curl`（固定参数、无 shell），参数均为字面量或数字 pid，无可注入面。
-- **启动即脱父，pid 即本次拉起的编辑器（10-20 修正）**：Windows 上**直连 `spawn(编辑器, args, { detached: true })`**（`cli/src/process.ts:68-102`），`detached` 使编辑器脱离父进程与控制台，随后 `child.unref()`；`spawn` 返回值即**本次拉起的编辑器自身 pid**。现路径无任何端口反查，登记表 pid 精确等于被拉起的编辑器。
-- **存活判定与系统语言无关（10-20 修正）**：`isAlive` 在 Windows 上解析 `tasklist /FO CSV` 的 pid 字段（`cli/src/process.ts:26-39`，正则 `^"[^"]*","(\d+)"`），**不依赖输出文本**。此前按「输出是否以 `INFO`/`消息` 开头」判断「无匹配任务」，在中文 Windows 上恒判存活（实际输出是「信息:」）；现按 CSV 的 pid 列比对，行为与系统语言无关。进程表查不到时**保守返回存活**，不得因查不到就跳过终止而留下孤儿进程。
-- **启动失败不留孤儿进程（10-20 修正）**：`gda start` 的失败回滚是**三态**——`the editor process (pid N) had already exited`（已自行退出）/ `the editor process (pid N) was terminated`（已终止）/ `the editor process (pid N) could not be terminated, stop it manually: taskkill /F /T /PID N`（Windows；POSIX 为 `kill -9 N`）。引擎不可执行时报 `failed to launch the editor executable: ENOENT: …` 并提示检查 `--godot` 路径。CLI 退出后编辑器仍存活（脱父语义），由 `cli/tests/detach.test.ts` 覆盖；三态与补救指令由 `cli/tests/process.test.ts` 覆盖。
-- **状态文件仅落 state dir**：CLI 自有登记文件 `cli-instances.json`（`cli/src/registry.ts` 的 `CLI_REGISTRY_FILE`）与 `logs/` 限定在 `GODOT_AUTOPILOT_CLI_HOME` 覆写值或 `<集中根>/cli/`（集中根 = `GODOT_AUTOPILOT_HOME` 覆写 > `os.homedir()`，其下固定目录名 `.godot-autopilot`）解析出的目录内，不写工程目录、不写仓库；插件侧的 per-instance 文件由 `InstanceRegistry::write` 写到 `<gda_home>/projects/<项目>/instances/*.json`，字段含 `instance_id` / `port` / `pid` / `project_path` / `endpoints.ipc` / `gda_home` / `started_at` / `version`。
+- **启动即脱父，pid 即本次拉起的编辑器（10-20 修正）**：Windows 上 CLI 使用 detached 方式拉起编辑器并脱父，`spawn` 返回值即**本次拉起的编辑器自身 pid**（实现见 `src/cli/platform/process_win32.cpp`）。现路径无任何端口反查，登记表 pid 精确等于被拉起的编辑器。
+- **存活判定与系统语言无关（10-20 修正）**：`isAlive` 在 Windows 上解析 `tasklist /FO CSV` 的 pid 字段（`src/cli/platform/process_win32.cpp`），**不依赖输出文本**。此前按「输出是否以 `INFO`/`消息` 开头」判断「无匹配任务」，在中文 Windows 上恒判存活（实际输出是「信息:」）；现按 CSV 的 pid 列比对，行为与系统语言无关。进程表查不到时**保守返回存活**，不得因查不到就跳过终止而留下孤儿进程。
+- **启动失败不留孤儿进程（10-20 修正）**：`gda start` 的失败回滚是**三态**——`the editor process (pid N) had already exited`（已自行退出）/ `the editor process (pid N) was terminated`（已终止）/ `the editor process (pid N) could not be terminated, stop it manually: taskkill /F /T /PID N`（Windows；POSIX 为 `kill -9 N`）。引擎不可执行时报 `failed to launch the editor executable: ENOENT: …` 并提示检查 `--godot` 路径。CLI 退出后编辑器仍存活（脱父语义），由 `tests/cli/` 的进程相关 C++ 用例覆盖。
+- **状态文件仅落 state dir**：CLI 自有登记文件 `cli-instances.json` 与 `logs/` 限定在 `GODOT_AUTOPILOT_CLI_HOME` 覆写值或 `<集中根>/cli/`（集中根 = `GODOT_AUTOPILOT_HOME` 覆写 > `os.homedir()`，其下固定目录名 `.godot-autopilot`）解析出的目录内，不写工程目录、不写仓库；插件侧的 per-instance 文件由 `InstanceRegistry::write` 写到 `<gda_home>/projects/<项目>/instances/*.json`，字段含 `instance_id` / `port` / `pid` / `project_path` / `endpoints.ipc` / `gda_home` / `started_at` / `version`。
 - **生命周期动作约束**：`start` 只启动 Godot 可执行文件链（`--godot` > PATH）指向的编辑器进程；**引擎定位只此一条链**——**不读 `GODOT_PATH`**（避免把测试引擎路径带入生产），**也不读 `<project>/.env`**；`stop` 默认优雅（`taskkill /PID` / `SIGTERM`），失败只报告并提示 `--force-stop`，**强杀必须显式 `--force-stop`**（`taskkill /F /T /PID` / `SIGKILL`），不静默升级。
 - **不收集个人信息**：CLI 不读取工程内容、不上报任何遥测；唯一本地状态是 `cli-instances.json` 登记表（id/project/port/pid/startedAt/headless/godot/log），且只存本机路径与 pid。
 - **IPC 认证失败不降级**：`call` 用 `endpoints.ipc.token` 组装 `auth` 帧，插件回 `auth_response`，失败即明确抛错，不改用无令牌通道；显式 `--socket` 的令牌来自 `GODOT_AUTOPILOT_IPC_TOKEN`。
-- **请求已发出后不回退重发**：`auth` / `request` 帧写入 socket 后超时或断连，结果未知且不重试；仅帧尚未写出时保留连接不可达的既有处理（`cli/src/ipc/client.ts`、`cli/src/commands/call.ts`）。
+- **请求已发出后不回退重发**：`auth` / `request` 帧写入 socket 后超时或断连，结果未知且不重试；仅帧尚未写出时保留连接不可达的既有处理（见 `src/cli/services/gcp/`）。
 - 不改变默认安全姿态：监听仍仅环回（§2）、高风险工具仍要求 `confirm=true`（§3）、脱敏仍默认开启（§3.2）；CLI 自身不绕过 `ExportGuard` 与确认要求。
 
 ## 4. Godot API 与线程

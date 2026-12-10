@@ -1,3 +1,4 @@
+#include "app/commands/helpers.hpp"
 #include "app/commands/trace.hpp"
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <vector>
 
 #include "app/output.hpp"
+#include "model/json_members.hpp"
 #include "model/json_parse.hpp"
 #include "model/json_value.hpp"
 #include "platform/platform.hpp"
@@ -19,6 +21,9 @@ namespace app {
 namespace {
 
 using gda::cli::model::JsonValue;
+using gda::cli::model::bool_member_found;
+using gda::cli::model::number_member;
+using gda::cli::model::string_member;
 
 struct TraceRecord {
   JsonValue raw;
@@ -45,93 +50,38 @@ struct TraceRecord {
   bool has_ok = false;
 };
 
-const JsonValue* member(const JsonValue& value, std::string_view key) {
-  if (!value.is_object()) return nullptr;
-  return value.find(key);
-}
-
-std::string string_member(const JsonValue& value, std::string_view key) {
-  const JsonValue* field = member(value, key);
-  if (field == nullptr || !field->is_string()) return std::string();
-  return field->as_string();
-}
-
-double number_member(const JsonValue& value, std::string_view key) {
-  const JsonValue* field = member(value, key);
-  if (field == nullptr || !field->is_number()) return 0.0;
-  return field->as_number();
-}
-
-bool bool_member(const JsonValue& value, std::string_view key, bool& found) {
-  const JsonValue* field = member(value, key);
-  if (field == nullptr || !field->is_boolean()) {
-    found = false;
-    return false;
-  }
-  found = true;
-  return field->as_boolean();
-}
-
-std::vector<std::string> list_files(const std::string& directory, const std::string& suffix) {
-  std::vector<std::string> files;
-  std::string error;
-  std::vector<std::string> entries;
-  if (!gda::cli::platform::fs_list_directory(directory, entries, error)) return files;
-  for (const std::string& entry : entries) {
-    if (entry.size() < suffix.size()) continue;
-    if (entry.compare(entry.size() - suffix.size(), suffix.size(), suffix) != 0) continue;
-    files.push_back(gda::cli::platform::path_join(directory, entry));
-  }
-  return files;
-}
-
 void read_json_lines(const std::string& file, std::vector<TraceRecord>& out) {
-  std::string text;
-  std::string error;
-  if (!gda::cli::platform::fs_read_file(file, text, error)) return;
-  std::size_t start = 0;
-  while (start <= text.size()) {
-    const std::size_t end = text.find('\n', start);
-    std::string line = end == std::string::npos ? text.substr(start) : text.substr(start, end - start);
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    if (!line.empty()) {
-      JsonValue parsed;
-      std::string parse_error;
-      if (gda::cli::model::parse_json(line, parsed, parse_error) && parsed.is_object()) {
-        TraceRecord record;
-        record.raw = parsed;
-        record.kind = string_member(parsed, "kind");
-        record.tool = string_member(parsed, "tool");
-        record.name = string_member(parsed, "name");
-        record.error_code = string_member(parsed, "error_code");
-        record.trace_id = string_member(parsed, "trace_id");
-        record.span_id = string_member(parsed, "span_id");
-        record.event_id = string_member(parsed, "event_id");
-        record.source = string_member(parsed, "source");
-        record.transport = string_member(parsed, "transport");
-        record.retry_of = string_member(parsed, "retry_of");
-        record.duration_ms = number_member(parsed, "duration_ms");
-        record.wall_start_ms = number_member(parsed, "wall_start_ms");
-        record.wall_end_ms = number_member(parsed, "wall_end_ms");
-        record.seq = number_member(parsed, "seq");
-        record.attempt = number_member(parsed, "attempt");
-        record.queue_wait_ms = number_member(parsed, "queue_wait_ms");
-        record.dispatch_wait_ms = number_member(parsed, "dispatch_wait_ms");
-        record.exec_ms = number_member(parsed, "exec_ms");
-        record.serialize_ms = number_member(parsed, "serialize_ms");
-        record.ok = bool_member(parsed, "ok", record.has_ok);
-        out.push_back(std::move(record));
-      }
-    }
-    if (end == std::string::npos) break;
-    start = end + 1;
-  }
+  for_each_jsonl_object(file, [&out](const JsonValue& parsed) {
+    TraceRecord record;
+    record.raw = parsed;
+    record.kind = string_member(parsed, "kind");
+    record.tool = string_member(parsed, "tool");
+    record.name = string_member(parsed, "name");
+    record.error_code = string_member(parsed, "error_code");
+    record.trace_id = string_member(parsed, "trace_id");
+    record.span_id = string_member(parsed, "span_id");
+    record.event_id = string_member(parsed, "event_id");
+    record.source = string_member(parsed, "source");
+    record.transport = string_member(parsed, "transport");
+    record.retry_of = string_member(parsed, "retry_of");
+    record.duration_ms = number_member(parsed, "duration_ms");
+    record.wall_start_ms = number_member(parsed, "wall_start_ms");
+    record.wall_end_ms = number_member(parsed, "wall_end_ms");
+    record.seq = number_member(parsed, "seq");
+    record.attempt = number_member(parsed, "attempt");
+    record.queue_wait_ms = number_member(parsed, "queue_wait_ms");
+    record.dispatch_wait_ms = number_member(parsed, "dispatch_wait_ms");
+    record.exec_ms = number_member(parsed, "exec_ms");
+    record.serialize_ms = number_member(parsed, "serialize_ms");
+    record.ok = bool_member_found(parsed, "ok", record.has_ok);
+    out.push_back(std::move(record));
+  });
 }
 
 std::vector<TraceRecord> read_records(const CommandContext& context) {
   std::vector<TraceRecord> records;
   for (const std::string& file :
-       list_files(gda::cli::platform::path_join(context.plugin_root, "cli/traces"), ".jsonl")) {
+       list_jsonl_files(gda::cli::platform::path_join(context.plugin_root, "cli/traces"))) {
     read_json_lines(file, records);
   }
   const std::string projects = gda::cli::platform::path_join(context.plugin_root, "projects");
@@ -141,7 +91,7 @@ std::vector<TraceRecord> read_records(const CommandContext& context) {
     for (const std::string& entry : entries) {
       const std::string directory =
           gda::cli::platform::path_join(gda::cli::platform::path_join(projects, entry), "traces");
-      for (const std::string& file : list_files(directory, ".jsonl")) read_json_lines(file, records);
+      for (const std::string& file : list_jsonl_files(directory)) read_json_lines(file, records);
     }
   }
   std::sort(records.begin(), records.end(), [](const TraceRecord& left, const TraceRecord& right) {
@@ -218,57 +168,6 @@ bool paginate(const CommandContext& context, const std::vector<JsonValue>& items
   page.limit = limit;
   page.count = static_cast<int>(end - start);
   return true;
-}
-
-double round_digits(double value, int digits) {
-  const double factor = std::pow(10.0, digits);
-  return std::round(value * factor) / factor;
-}
-
-double percentile(const std::vector<double>& sorted, double ratio) {
-  if (sorted.empty()) return 0.0;
-  double index = std::ceil(sorted.size() * ratio) - 1.0;
-  if (index < 0.0) index = 0.0;
-  if (index > static_cast<double>(sorted.size() - 1)) index = static_cast<double>(sorted.size() - 1);
-  return sorted[static_cast<std::size_t>(index)];
-}
-
-bool matches_verb(const std::string& name, const std::vector<std::string>& verbs) {
-  for (const std::string& verb : verbs) {
-    if (name.rfind(verb + "_", 0) == 0) return true;
-    const std::string marker = "_" + verb + "_";
-    if (name.find(marker) != std::string::npos) return true;
-  }
-  return false;
-}
-
-bool is_write_tool(const std::string& name) {
-  return matches_verb(name, {"set", "write", "create", "add", "save", "delete", "remove", "move", "rename",
-                             "attach", "connect", "apply", "load", "run", "execute", "start", "stop", "clear",
-                             "erase", "import", "export"});
-}
-
-bool is_read_tool(const std::string& name) {
-  return matches_verb(name, {"get", "list", "read", "search", "find", "describe", "inspect", "status", "tree",
-                             "query", "show", "count"});
-}
-
-JsonValue top_entries(const std::map<std::string, double>& counts) {
-  std::vector<std::pair<std::string, double>> entries(counts.begin(), counts.end());
-  std::sort(entries.begin(), entries.end(), [](const std::pair<std::string, double>& left,
-                                               const std::pair<std::string, double>& right) {
-    if (left.second != right.second) return left.second > right.second;
-    return left.first < right.first;
-  });
-  JsonValue array = JsonValue::array();
-  std::size_t limit = entries.size() < 10 ? entries.size() : 10;
-  for (std::size_t index = 0; index < limit; ++index) {
-    JsonValue entry = JsonValue::object();
-    entry.set("name", JsonValue::string(entries[index].first));
-    entry.set("count", JsonValue::number(entries[index].second));
-    array.push(std::move(entry));
-  }
-  return array;
 }
 
 bool slow_threshold(const CommandContext& context, double& threshold, std::string& error) {
@@ -436,9 +335,9 @@ int trace_summary(const CommandContext& context) {
     latency.set("p99", JsonValue::null_value());
     latency.set("max", JsonValue::null_value());
   } else {
-    latency.set("p50", JsonValue::number(percentile(durations, 0.5)));
-    latency.set("p95", JsonValue::number(percentile(durations, 0.95)));
-    latency.set("p99", JsonValue::number(percentile(durations, 0.99)));
+    latency.set("p50", JsonValue::number(percentile_value(durations, 0.5)));
+    latency.set("p95", JsonValue::number(percentile_value(durations, 0.95)));
+    latency.set("p99", JsonValue::number(percentile_value(durations, 0.99)));
     latency.set("max", JsonValue::number(durations.back()));
   }
   summary.set("latency_ms", std::move(latency));
@@ -516,7 +415,7 @@ int trace_export(const CommandContext& context, const std::vector<std::string>& 
       record.duration_ms = number_member(event, "duration_ms");
       record.wall_start_ms = number_member(event, "wall_start_ms");
       record.wall_end_ms = number_member(event, "wall_end_ms");
-      record.ok = bool_member(event, "ok", record.has_ok);
+      record.ok = bool_member_found(event, "ok", record.has_ok);
       const double start = record.wall_start_ms != 0.0 ? record.wall_start_ms : record.wall_end_ms;
       JsonValue span = JsonValue::object();
       span.set("traceId", JsonValue::string(record.trace_id));

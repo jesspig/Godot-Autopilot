@@ -4,6 +4,7 @@
 #include <string>
 #include <utility>
 
+#include "model/json_members.hpp"
 #include "model/json_parse.hpp"
 #include "model/json_text.hpp"
 #include "model/json_value.hpp"
@@ -14,6 +15,8 @@ namespace cli {
 namespace services {
 namespace session {
 namespace {
+
+using gda::cli::model::number_field;
 
 constexpr char kSuggestion[] =
     "Retry with --id or --project, or check that the editor is running with the plugin enabled.";
@@ -34,12 +37,6 @@ std::string string_field(const gda::cli::model::JsonValue& value, std::string_vi
   const gda::cli::model::JsonValue* field = value.find(key);
   if (field == nullptr || !field->is_string()) return std::string();
   return field->as_string();
-}
-
-double number_field(const gda::cli::model::JsonValue& value, std::string_view key) {
-  const gda::cli::model::JsonValue* field = value.find(key);
-  if (field == nullptr || !field->is_number()) return 0.0;
-  return field->as_number();
 }
 
 }  // namespace

@@ -159,16 +159,11 @@ godot_autopilot::util::JsonValue handle_set_transform(const godot_autopilot::uti
                             "position, rotation, scale");
   }
   std::string path_str = it_path->GetString();
-  std::string hint;
-  godot::Node *node =
-      util::resolve_scene_node(path_str, find_edited_scene_root(), &hint);
+  const PropertyPathResolution resolved = resolve_property_path_detail(path_str);
+  godot::Node *node = resolved.node;
   if (!node) {
-    std::string err = "node not found: " + path_str + " — " + hint;
-    const std::string memory_prefix = "memory://";
-    if (path_str.compare(0, memory_prefix.size(), memory_prefix) == 0) {
-      err += " memory:// is a resource namespace, not a node path; to reference a memory resource pass it as the value (e.g. {\"resource\": \"memory://name\"}) or create the resource inline with code_execute";
-    }
-    return util::error_json(err);
+    return util::error_json(
+        property_node_not_found_message(path_str, resolved.hint));
   }
   godot::Node3D *node_3d = godot::Object::cast_to<godot::Node3D>(node);
   godot::CanvasItem *item = godot::Object::cast_to<godot::CanvasItem>(node);

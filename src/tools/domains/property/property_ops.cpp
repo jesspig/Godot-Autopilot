@@ -1260,6 +1260,22 @@ godot::Node *find_edited_scene_root() {
   return nullptr;
 }
 
+PropertyPathResolution resolve_property_path_detail(const std::string &path_str) {
+  PropertyPathResolution result;
+  result.node = util::resolve_scene_node(path_str, find_edited_scene_root(), &result.hint);
+  return result;
+}
+
+std::string property_node_not_found_message(const std::string &path_str,
+                                             const std::string &hint) {
+  std::string err = "node not found: " + path_str + " — " + hint;
+  constexpr const char *memory_prefix = "memory://";
+  if (path_str.compare(0, sizeof(memory_prefix) - 1, memory_prefix) == 0) {
+    err += " memory:// is a resource namespace, not a node path; to reference a memory resource pass it as the value (e.g. {\"resource\": \"memory://name\"}) or create the resource inline with code_execute";
+  }
+  return err;
+}
+
 
 bool apply_inline_resource_property(godot::Resource *res,
                                     const std::string &sub_prop,
@@ -1901,17 +1917,12 @@ godot_autopilot::util::JsonValue handle_set(const godot_autopilot::util::JsonVal
     }
   }
 
-  std::string hint;
-  godot::Node *node =
-      util::resolve_scene_node(path_str, find_edited_scene_root(), &hint);
+  const PropertyPathResolution resolved = resolve_property_path_detail(path_str);
+  godot::Node *node = resolved.node;
   if (!node) {
-    std::string err = "node not found: " + path_str + " — " + hint;
-    const std::string memory_prefix = "memory://";
-    if (path_str.compare(0, memory_prefix.size(), memory_prefix) == 0) {
-      err += " memory:// is a resource namespace, not a node path; to reference a memory resource pass it as the value (e.g. {\"resource\": \"memory://name\"}) or create the resource inline with code_execute";
-    }
     godot_autopilot::util::JsonValue e(godot_autopilot::util::JsonValue::object_tag);
-    e["error"] = godot_autopilot::util::JsonValue(err);
+    e["error"] = godot_autopilot::util::JsonValue(
+        property_node_not_found_message(path_str, resolved.hint));
     return e;
   }
   if (has_batch) {
@@ -2256,16 +2267,11 @@ godot_autopilot::util::JsonValue handle_set_batch(const godot_autopilot::util::J
     atomic = it_atomic->GetBool();
   }
   std::string path_str = it_path->GetString();
-  std::string hint;
-  godot::Node *node =
-      util::resolve_scene_node(path_str, find_edited_scene_root(), &hint);
+  const PropertyPathResolution resolved = resolve_property_path_detail(path_str);
+  godot::Node *node = resolved.node;
   if (!node) {
-    std::string err = "node not found: " + path_str + " — " + hint;
-    const std::string memory_prefix = "memory://";
-    if (path_str.compare(0, memory_prefix.size(), memory_prefix) == 0) {
-      err += " memory:// is a resource namespace, not a node path; to reference a memory resource pass it as the value (e.g. {\"resource\": \"memory://name\"}) or create the resource inline with code_execute";
-    }
-    return util::error_json(err);
+    return util::error_json(
+        property_node_not_found_message(path_str, resolved.hint));
   }
   for (const auto &entry : it_batch->GetObject()) {
     if (entry.first.empty()) {

@@ -64,4 +64,5 @@ node_modules/
 .workbuddy/
 # test temp dirs
 gda_test_tmp/
-cli/tests/.tmp-contract-*/
+# Evidence is one-shot task output; never commit (CI writes to tests/engine/out/).
+evidence/

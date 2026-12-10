@@ -206,10 +206,7 @@ inline godot_autopilot::util::JsonValue validate_input_map_erase_event(
 }
 
 inline bool input_map_result_has_error(const godot_autopilot::util::JsonValue &result) {
-  return result.IsObject() &&
-         (result.Find("error") != nullptr ||
-          result.Find("structured_error") != nullptr ||
-          result.Find("runtime_error") != nullptr);
+  return godot_autopilot::util::has_error_marker(result);
 }
 
 inline godot_autopilot::util::JsonValue project_input_map_ok(const godot_autopilot::util::JsonValue &result) {

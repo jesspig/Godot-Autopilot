@@ -116,17 +116,6 @@ bool parse_operations(const JsonValue& document, std::vector<BatchOperation>& ou
   return true;
 }
 
-std::vector<services::gcp::RequestParam> encode_params(const JsonValue& args) {
-  std::vector<services::gcp::RequestParam> params;
-  for (const JsonValue::Member& member : args.members()) {
-    services::gcp::RequestParam param;
-    param.key = member.first;
-    param.value = member.second.is_string() ? member.second.as_string() : member.second.dump_compact();
-    params.push_back(param);
-  }
-  return params;
-}
-
 JsonValue result_json(const BatchResult& result) {
   JsonValue value = JsonValue::object();
   value.set("index", JsonValue::number(result.index));
@@ -216,7 +205,7 @@ int batch_run(const CommandContext& context, const std::vector<std::string>& pos
     }
     if (operation.confirm) operation.args.set("confirm", JsonValue::boolean(true));
     const NativeCall call = native_tool_call(resolution.target.endpoint, operation.tool,
-                                             encode_params(operation.args), identity, timeout, factory);
+                                             encode_json_object_params(operation.args), identity, timeout, factory);
     BatchResult result;
     result.index = static_cast<int>(index);
     result.tool = operation.tool;

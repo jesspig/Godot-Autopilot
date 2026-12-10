@@ -13,6 +13,7 @@
 #include "app/native.hpp"
 #include "app/output.hpp"
 #include "model/envelope.hpp"
+#include "model/json_members.hpp"
 #include "model/json_parse.hpp"
 #include "model/json_value.hpp"
 #include "platform/platform.hpp"
@@ -25,6 +26,8 @@ namespace app {
 namespace {
 
 using gda::cli::model::JsonValue;
+using gda::cli::model::integer_text;
+using gda::cli::model::number_member;
 
 constexpr char kJobUsage[] = "job requires list, status, wait, cancel, or logs";
 constexpr char kUnknownJob[] = "unknown job subcommand: use list, status, wait, cancel, or logs";
@@ -112,13 +115,6 @@ std::string text_member(const JsonValue& value, std::string_view key) {
   return field->as_string();
 }
 
-double number_member(const JsonValue& value, std::string_view key) {
-  if (!value.is_object()) return 0.0;
-  const JsonValue* field = value.find(key);
-  if (field == nullptr || !field->is_number()) return 0.0;
-  return field->as_number();
-}
-
 bool is_terminal_state(const std::string& state) {
   return state == "succeeded" || state == "failed" || state == "cancelled" || state == "interrupted" ||
          state == "expired" || state == "not_found";
@@ -131,8 +127,6 @@ bool is_cancel_stage(const std::string& stage) {
 bool non_negative_integer(double value) {
   return std::isfinite(value) && value >= 0.0 && std::floor(value) == value;
 }
-
-std::string integer_text(double value) { return std::to_string(static_cast<long long>(value)); }
 
 std::string now_iso() {
   return gda::cli::platform::clock_format_iso_millis(gda::cli::platform::clock_now_millis());

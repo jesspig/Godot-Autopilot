@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "model/json_members.hpp"
 #include "model/json_parse.hpp"
 #include "model/json_value.hpp"
 #include "platform/platform.hpp"
@@ -16,6 +17,7 @@ namespace target {
 namespace {
 
 using gda::cli::model::JsonValue;
+using gda::cli::model::string_member;
 
 const std::string kDefaultProtocol(kNativeIpcProtocol);
 constexpr char kDefaultFraming[] = "length-prefixed-json";
@@ -26,13 +28,7 @@ const JsonValue* member(const JsonValue& value, std::string_view key) {
   return value.find(key);
 }
 
-std::string string_member(const JsonValue& value, std::string_view key, const std::string& fallback) {
-  const JsonValue* field = member(value, key);
-  if (field == nullptr || !field->is_string()) return fallback;
-  return field->as_string();
-}
-
-std::int64_t number_member(const JsonValue& value, std::string_view key, std::int64_t fallback) {
+std::int64_t integer_field(const JsonValue& value, std::string_view key, std::int64_t fallback) {
   const JsonValue* field = member(value, key);
   if (field == nullptr) return fallback;
   if (field->is_number()) return static_cast<std::int64_t>(field->as_number());
@@ -70,11 +66,11 @@ bool parse_plugin_instance_document(std::string_view text, PluginInstanceRecord&
 
   out = PluginInstanceRecord();
   out.instance_id = string_member(document, "instance_id", string_member(document, "id", std::string()));
-  const std::int64_t port = number_member(document, "port", -1);
+  const std::int64_t port = integer_field(document, "port", -1);
   if (valid_port(port)) out.port = static_cast<int>(port);
-  out.pid = number_member(document, "pid", -1);
+  out.pid = integer_field(document, "pid", -1);
   out.project_path = string_member(document, "project_path", string_member(document, "project", std::string()));
-  out.started_at = number_member(document, "started_at", 0);
+  out.started_at = integer_field(document, "started_at", 0);
   out.version = string_member(document, "version", std::string());
 
   const JsonValue* endpoints = member(document, "endpoints");
@@ -86,7 +82,7 @@ bool parse_plugin_instance_document(std::string_view text, PluginInstanceRecord&
   const std::string path = string_member(*ipc, "path", std::string());
   const std::string host = string_member(*ipc, "host", std::string());
   const std::string name = string_member(*ipc, "name", std::string());
-  const std::int64_t endpoint_port = number_member(*ipc, "port", -1);
+  const std::int64_t endpoint_port = integer_field(*ipc, "port", -1);
 
   session::EndpointKind kind = session::EndpointKind::kUnix;
   if (kind_text == "tcp") {
@@ -116,7 +112,7 @@ bool parse_plugin_instance_document(std::string_view text, PluginInstanceRecord&
   record.protocol = string_member(*ipc, "protocol", kDefaultProtocol);
   record.framing = string_member(*ipc, "framing", kDefaultFraming);
   record.auth = string_member(*ipc, "auth", kDefaultAuth);
-  record.version = static_cast<int>(number_member(*ipc, "version", 1));
+  record.version = static_cast<int>(integer_field(*ipc, "version", 1));
   return true;
 }
 

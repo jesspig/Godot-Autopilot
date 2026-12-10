@@ -12,7 +12,6 @@
 #include "app/output.hpp"
 #include "model/json_parse.hpp"
 #include "model/json_text.hpp"
-#include "model/json_parse.hpp"
 #include "model/json_value.hpp"
 #include "platform/platform.hpp"
 #include "services/gcp/request.hpp"
@@ -80,21 +79,6 @@ bool load_arguments(const CommandContext& context, JsonValue& out, std::string& 
   }
   out = std::move(parsed);
   return true;
-}
-
-std::vector<services::gcp::RequestParam> encode_params(const JsonValue& args) {
-  std::vector<services::gcp::RequestParam> params;
-  for (const JsonValue::Member& member : args.members()) {
-    services::gcp::RequestParam param;
-    param.key = member.first;
-    if (member.second.is_string()) {
-      param.value = member.second.as_string();
-    } else {
-      param.value = member.second.dump_compact();
-    }
-    params.push_back(param);
-  }
-  return params;
 }
 
 std::string args_json(const JsonValue& args) { return args.dump_compact(); }
@@ -169,7 +153,7 @@ int tool_call(const CommandContext& context, const std::vector<std::string>& pos
   const bool progress = options.boolean("--progress");
   if (progress && !wait_for_terminal) error_line("progress is not available without --call-wait");
 
-  NativeCall call = native_tool_call(resolution.target.endpoint, tool, encode_params(args), identity,
+  NativeCall call = native_tool_call(resolution.target.endpoint, tool, encode_json_object_params(args), identity,
                                       request_timeout_millis(options), factory);
   if (!call.ok) {
     return report_failure(context, "tool.call", call.message, call.suggestion, call.exit_code,

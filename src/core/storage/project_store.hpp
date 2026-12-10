@@ -7,14 +7,6 @@
 
 namespace godot_autopilot {
 
-struct EndpointEntry {
-  std::string host;
-  int port{0};
-  std::string path;
-  std::string protocol;
-  std::string auth;
-};
-
 struct IpcEndpointEntry {
   std::string kind{"unix"};
   std::string path;

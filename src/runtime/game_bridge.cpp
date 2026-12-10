@@ -73,13 +73,14 @@ struct ResponseBinding {
 
 std::mutex g_response_binding_mtx;
 std::unordered_map<int64_t, ResponseBinding> g_response_bindings;
+constexpr size_t kMaxResponseBindings = 512;
 
 void record_response_binding(int64_t request_id, const std::string &op,
                              bool is_cancel) {
   if (request_id == 0)
     return;
   std::lock_guard<std::mutex> lock(g_response_binding_mtx);
-  if (g_response_bindings.size() > 512)
+  if (g_response_bindings.size() > kMaxResponseBindings)
     g_response_bindings.clear();
   g_response_bindings[request_id] = ResponseBinding{op, is_cancel};
 }

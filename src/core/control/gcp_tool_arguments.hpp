@@ -40,7 +40,7 @@ gcp_declared_param_types(const gda::control::ToolDirectory *directory,
   }
   for (const gda::control::ToolDescription &description : directory->descriptions()) {
     if (description.name == tool) {
-      return gda::control::param_types_of(description);
+      return description.param_types;
     }
   }
   return types;

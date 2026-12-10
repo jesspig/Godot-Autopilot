@@ -416,6 +416,18 @@ class Runner {
     return this.cli(argv);
   }
 
+  private waitCliTask(result: CmdResult): CmdResult {
+    const json = parseJson(result.stdout);
+    const taskId = String(field(json, "data", "task_id") ?? field(json, "meta", "task_id") ?? "");
+    const state = String(field(json, "data", "state") ?? field(json, "meta", "state") ?? "");
+    if (taskId === "" || terminalState(state)) return result;
+    const waited = this.cli(["job", "wait", taskId, "--timeout", String(this.opts.timeoutSec)]);
+    const waitedJson = parseJson(waited.stdout);
+    const waitedState = String(field(waitedJson, "data", "state") ?? "");
+    if (waited.code === 0 || terminalState(waitedState)) return waited;
+    return { ...result, stderr: `${result.stderr}\njob.wait failed: ${failText(waited)}` };
+  }
+
   private async gcpCall(tool: string, args: Record<string, unknown> = {}, confirm = false): Promise<CmdResult> {
     const result = await this.callTool(tool, args, confirm);
     const json = parseJson(result.stdout);
@@ -425,7 +437,9 @@ class Runner {
     const waited = this.cli(["job", "wait", taskId, "--timeout", String(this.opts.timeoutSec)]);
     const waitedJson = parseJson(waited.stdout);
     const waitedState = String(field(waitedJson, "data", "state") ?? "");
-    if (waited.code !== 0 && !terminalState(waitedState)) return result;
+    if (waited.code !== 0 && !terminalState(waitedState)) {
+      return { ...result, stderr: `${result.stderr}\njob.wait failed: ${failText(waited)}` };
+    }
     return waited;
   }
 
@@ -631,18 +645,32 @@ class Runner {
       return { observed: payload ?? { raw: shorten(result.stdout) }, ok, error: ok ? undefined : "version=" + String(version) + " singleton=" + String(singleton) + " | " + failText(result), stdout: result.stdout, stderr: result.stderr };
     });
 
-    await this.step("game_bridge", "启动游戏并验证 bridge", "game start 与 game status 均返回 ok=true", async () => {
+    await this.step("game_bridge", "启动游戏并验证 bridge", "game start 完成、is_playing=true 且 runtime bridge ready", async () => {
       if (this.editorDied) return this.deadOutcome();
-      const started = this.cli(["game", "start", "--confirm"]);
+      const started = this.waitCliTask(this.cli(["game", "start", "--confirm"]));
+      const startedJson = parseJson(started.stdout);
+      const startedPayload = toolPayload(startedJson) ?? {};
+      const isPlaying = field(startedPayload, "result", "is_playing") ?? field(startedPayload, "is_playing");
+      let status = await this.gcpCall("get_game_state", { action: "session" });
       const deadline = Date.now() + GAME_READY_TIMEOUT_MS;
-      let status = this.cli(["game", "status"]);
-      while (Date.now() < deadline && !(status.code === 0 && envelopeOk(parseJson(status.stdout)))) {
+      const statusReady = (result: CmdResult): boolean => {
+        const json = parseJson(result.stdout);
+        if (result.code !== 0 || !envelopeOk(json)) return false;
+        const payload = toolPayload(json) ?? {};
+        return (numberFrom(deepScalar(payload, ["ready_sessions"])) ?? 0) > 0 &&
+          deepScalar(payload, ["extension_responded"]) === true;
+      };
+      while (Date.now() < deadline && !statusReady(status)) {
         await sleep(500);
-        status = this.cli(["game", "status"]);
+        status = await this.gcpCall("get_game_state", { action: "session" });
       }
       const playJson = parseJson(started.stdout);
       const statusJson = parseJson(status.stdout);
-      const ok = started.code === 0 && envelopeOk(playJson) && status.code === 0 && envelopeOk(statusJson);
+      const statusPayload = toolPayload(statusJson) ?? {};
+      const readySessions = numberFrom(deepScalar(statusPayload, ["ready_sessions"])) ?? 0;
+      const extensionResponded = deepScalar(statusPayload, ["extension_responded"]) === true;
+      const ok = started.code === 0 && envelopeOk(playJson) && isPlaying === true &&
+        status.code === 0 && envelopeOk(statusJson) && readySessions > 0 && extensionResponded;
       if (!ok && o.mode === "headless") {
         this.gameBridgeAvailable = false;
         return {

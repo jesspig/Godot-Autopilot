@@ -93,7 +93,7 @@ inline ErrorCode error_code_from_string(const std::string &text) {
 
 inline int error_code_numeric(ErrorCode code) {
   const ErrorCodeEntry *entry = error_code_entry(code);
-  return entry == nullptr ? error_code_numeric(ErrorCode::internal_error) : entry->numeric;
+  return entry == nullptr ? 1 : entry->numeric;
 }
 
 inline ErrorCode error_code_from_numeric(int numeric) {
@@ -110,6 +110,13 @@ inline int to_gcp(ErrorCode code) { return error_code_numeric(code); }
 inline int to_cli_exit(ErrorCode code) {
   const ErrorCodeEntry *entry = error_code_entry(code);
   return entry == nullptr ? cli_exit::tool_failure : entry->cli_exit_code;
+}
+
+inline bool has_error_marker(const JsonValue &result) {
+  return result.IsObject() &&
+         (result.Find("error") != nullptr ||
+          result.Find("structured_error") != nullptr ||
+          result.Find("runtime_error") != nullptr);
 }
 
 inline bool is_error(const JsonValue &result) {

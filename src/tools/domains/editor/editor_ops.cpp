@@ -18,6 +18,9 @@
 #include "tools/base/dispatch.hpp"
 #include "util/csharp_project_setup.hpp"
 #include "tools/base/runtime_ops.hpp"
+#include "tools/domains/debugger/debugger_ops.hpp"
+#include <godot_cpp/classes/scene_tree.hpp>
+#include <godot_cpp/classes/scene_tree_timer.hpp>
 #include "util/dotnet_env.hpp"
 #include "util/error_util.hpp"
 #include "util/input_guards.hpp"
@@ -1218,6 +1221,22 @@ godot_autopilot::util::JsonValue handle_play_current_scene(const godot_autopilot
     r["hint"] = godot_autopilot::util::JsonValue(
         "Godot saved dirty scenes before running; remove temporary nodes and "
         "call save_editor_scene to restore the disk state");
+  }
+  if (auto *plugin = godot_autopilot::debugger_ops::DebugCapturePlugin::get_instance()) {
+    auto *main_loop = godot::Engine::get_singleton()
+                          ? godot::Engine::get_singleton()->get_main_loop()
+                          : nullptr;
+    auto *tree = godot::Object::cast_to<godot::SceneTree>(main_loop);
+    if (tree != nullptr) {
+      godot::Ref<godot::SceneTreeTimer> timer =
+          tree->create_timer(3.0, true, false, true);
+      if (timer.is_valid()) {
+        timer->connect(
+            "timeout",
+            godot::Callable(plugin, godot::StringName("_on_hello_timer"))
+                .bind(0));
+      }
+    }
   }
   LogSystem::instance().log(LogLevel::Info, LogCategory::Tools,
                             "play_editor_current_scene completed");

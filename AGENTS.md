@@ -21,7 +21,7 @@ Godot Autopilot（GDA）是运行在 Godot 编辑器内的 GDExtension 插件 + 
 ## 提交规范
 
 - 版本固定 `0.y.x`，默认只递增 `x`，`y` 仅在用户明确要求时递增；`-dev` 未经许可不得移除、打 tag 或发布。
-- 升版只改根 `VERSION`，再跑 `bun run build:skills-asset` 重新生成派生版本文件并重新 configure。
+- 升版只改根 `VERSION`，再重新 configure / 构建（CLI 版本与技能嵌入资产由 C++ 构建管线派生）。
 - 提交信息 `<type>(<scope>): <中文描述>`，按功能域拆分；核查变更用 `git diff HEAD`。
 - 文档与汇报禁止记录 git 工作树/远端状态。
 

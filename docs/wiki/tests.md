@@ -310,7 +310,7 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 - `source_manifest_guard`（`source_manifest_guard.ts`）：**源清单守卫**——断言测试源清单引用的 `src/` 源 ⊆ 插件源并集，防「漏登根 `CMakeLists.txt` / 清单文件导致编译单元不进产物」的静默缺失（解析规则见该脚本模块 docstring）。
 - `install_docs_guard`（`install_docs_guard.ts`）：**安装文档守卫**——断言 `INSTALL.md` 含中文速览、Agent 流程、三条安装路径、CLI 连接、校验与排错入口，引用两个安装脚本、`--project` / `--skills` / `--skills-project`、全局与项目技能目录、`project.godot`、`connection record`、`sha256sums.txt`；并断言两个安装脚本具备最新版解析、工程识别与技能作用域参数，不含 AtomGit 残留。
 - `zip_layout_guard`（`zip_layout_guard.ts`）：**ZIP 布局守卫**——用大于 64 KiB 的随机载荷调用 `writeZip`，断言 `validateZipLayout` 接受合法 EOCD/中央目录偏移且 `readZip` 读回原文；再篡改 EOCD 中央目录偏移，断言校验器拒绝。防 `writeZip` 写坏偏移导致标准解压器（Windows `Expand-Archive` / bsdtar）拒绝发布包。
-- `skills_guard`（`guard/skills_guard.ts`；Bun 缺失即 configure 失败，无 SKIP 降级）：扫描 `skills/` 全部文本，失败逐条输出 `文件:行号: [规则] 说明`。规则包括旧版本钉、`bunx`、`9527`、`gda serve`、`gda api`、`Allow write`、REST、配置面板与 allow-list；提取 `gda` 命令与参数并对照 `cli/src/command-spec.ts`、`cli/src/args.ts`；校验 `gda status --json` 示例字段来自 `cli/src/commands/status.ts`；校验 frontmatter 与文件数量一致。
+- `skills_guard`（`guard/skills_guard.ts`；Bun 缺失即 configure 失败，无 SKIP 降级）：扫描 `skills/` 全部文本，失败逐条输出 `文件:行号: [规则] 说明`。规则包括旧版本钉、`bunx`、`9527`、`gda serve`、`gda api`、`Allow write`、REST、配置面板与 allow-list；提取 `gda` 命令与参数并对照 C++ CLI 的 `gda commands --json` 契约块；校验 frontmatter 与文件数量一致。
 - `skills_guard_self_test`（同一脚本 `--self-test`）：注入未知册、旧关键词、未知命令、未知 status 字段、多文件与缺册反例，验证护栏本身能报错；与 `skills_guard` 一起注册。
 - `layering_guard`（`layering_guard.ts`）：层间依赖方向——`core` 不得依赖 `tools`（规则 `core-not-tools`）、`base` 不得依赖域实现（规则 `base-not-domains`），逐行输出 `规则:文件:行号:片段`。
 - `no_mcp_guard`（`no_mcp_guard.ts`，`--strict`）：已删除的 MCP 传输/服务文件零残留，扫描树缺目录即报错而非跳过。

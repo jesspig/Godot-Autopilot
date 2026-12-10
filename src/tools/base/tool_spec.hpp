@@ -604,7 +604,7 @@ inline godot_autopilot::util::JsonValue SpecTool::execute(const godot_autopilot:
   const SanitizeResult sanitized =
       TraceRecorder::sanitize_args(args.Dump(), sanitize_policy::enabled());
   if (confirmation::required(spec_.name, spec_.side_effect, args)) {
-    return confirmation::risk_ack(spec_.name, spec_.side_effect, args);
+    return risk::ack_required(spec_.name, spec_.side_effect, args);
   }
   godot_autopilot::util::JsonValue call_args = args;
   bool declares_confirm = false;
