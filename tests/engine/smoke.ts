@@ -425,7 +425,9 @@ class Runner {
     const waited = this.cli(["job", "wait", taskId, "--timeout", String(this.opts.timeoutSec)]);
     const waitedJson = parseJson(waited.stdout);
     const waitedState = String(field(waitedJson, "data", "state") ?? "");
-    if (waited.code !== 0 && !terminalState(waitedState)) return result;
+    if (waited.code !== 0 && !terminalState(waitedState)) {
+      return { ...result, stderr: `${result.stderr}\njob.wait failed: ${failText(waited)}` };
+    }
     return waited;
   }
 
@@ -689,16 +691,6 @@ class Runner {
           ok: null,
           status: "skip",
           error: "game_script returned an empty payload over the runtime channel; engine-side gap tracked separately from the CLI contract",
-          stdout: probe.result.stdout,
-          stderr: probe.result.stderr,
-        };
-      }
-      if (!ok && probe.result.code === 0 && envelopeOk(probe.json) && String(field(probe.json, "data", "state") ?? "") === "running") {
-        return {
-          observed: { payload: null, state: "running", task_id: String(field(probe.json, "data", "task_id") ?? "") },
-          ok: null,
-          status: "skip",
-          error: "game_script stayed running over the runtime channel without returning the probe snapshot; engine-side gap tracked separately from the CLI contract",
           stdout: probe.result.stdout,
           stderr: probe.result.stderr,
         };
