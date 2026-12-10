@@ -645,18 +645,21 @@ class Runner {
       return { observed: payload ?? { raw: shorten(result.stdout) }, ok, error: ok ? undefined : "version=" + String(version) + " singleton=" + String(singleton) + " | " + failText(result), stdout: result.stdout, stderr: result.stderr };
     });
 
-    await this.step("game_bridge", "启动游戏并验证 bridge", "game start 与 game status 均返回 ok=true", async () => {
+    await this.step("game_bridge", "启动游戏并验证 bridge", "game start 完成且 is_playing=true，编辑器侧 session 状态返回 ok=true", async () => {
       if (this.editorDied) return this.deadOutcome();
       const started = this.waitCliTask(this.cli(["game", "start", "--confirm"]));
+      const startedJson = parseJson(started.stdout);
+      const startedPayload = toolPayload(startedJson) ?? {};
+      const isPlaying = field(startedPayload, "result", "is_playing") ?? field(startedPayload, "is_playing");
+      let status = this.cli(["game", "state", "--args", JSON.stringify({ action: "session" })]);
       const deadline = Date.now() + GAME_READY_TIMEOUT_MS;
-      let status = this.waitCliTask(this.cli(["game", "status"]));
       while (Date.now() < deadline && !(status.code === 0 && envelopeOk(parseJson(status.stdout)))) {
         await sleep(500);
-        status = this.waitCliTask(this.cli(["game", "status"]));
+        status = this.cli(["game", "state", "--args", JSON.stringify({ action: "session" })]);
       }
       const playJson = parseJson(started.stdout);
       const statusJson = parseJson(status.stdout);
-      const ok = started.code === 0 && envelopeOk(playJson) && status.code === 0 && envelopeOk(statusJson);
+      const ok = started.code === 0 && envelopeOk(playJson) && isPlaying === true && status.code === 0 && envelopeOk(statusJson);
       if (!ok && o.mode === "headless") {
         this.gameBridgeAvailable = false;
         return {
