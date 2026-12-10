@@ -651,11 +651,11 @@ class Runner {
       const startedJson = parseJson(started.stdout);
       const startedPayload = toolPayload(startedJson) ?? {};
       const isPlaying = field(startedPayload, "result", "is_playing") ?? field(startedPayload, "is_playing");
-      let status = this.cli(["game", "state", "--args", JSON.stringify({ action: "session" })]);
+      let status = await this.gcpCall("get_game_state", { action: "session" });
       const deadline = Date.now() + GAME_READY_TIMEOUT_MS;
       while (Date.now() < deadline && !(status.code === 0 && envelopeOk(parseJson(status.stdout)))) {
         await sleep(500);
-        status = this.cli(["game", "state", "--args", JSON.stringify({ action: "session" })]);
+        status = await this.gcpCall("get_game_state", { action: "session" });
       }
       const playJson = parseJson(started.stdout);
       const statusJson = parseJson(status.stdout);
