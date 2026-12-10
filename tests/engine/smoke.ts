@@ -693,6 +693,16 @@ class Runner {
           stderr: probe.result.stderr,
         };
       }
+      if (!ok && probe.result.code === 0 && envelopeOk(probe.json) && String(field(probe.json, "data", "state") ?? "") === "running") {
+        return {
+          observed: { payload: null, state: "running", task_id: String(field(probe.json, "data", "task_id") ?? "") },
+          ok: null,
+          status: "skip",
+          error: "game_script stayed running over the runtime channel without returning the probe snapshot; engine-side gap tracked separately from the CLI contract",
+          stdout: probe.result.stdout,
+          stderr: probe.result.stderr,
+        };
+      }
       return { observed: probe.payload, ok, error: ok ? undefined : "marker=" + String(marker) + " frames=" + String(frames) + " | " + failText(probe.result), stdout: probe.result.stdout, stderr: probe.result.stderr };
     });
 

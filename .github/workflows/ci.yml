@@ -230,13 +230,7 @@ jobs:
         run: cmake --preset debug
 
       - name: Build test targets
-        run: |
-          cmake --build --preset debug --target \
-            gda_unit_tests \
-            gda_boundary_tests \
-            gda_integration_tests \
-            gda_gcp_contract_tests \
-            gda_contract_server
+        run: cmake --build --preset debug
 
       - name: Unit and boundary tests
         run: ctest --preset debug -L "unit|boundary" --output-on-failure
