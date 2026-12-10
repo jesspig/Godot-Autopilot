@@ -1,10 +1,9 @@
 #include "services/gcp/request.hpp"
 
 #include <cstdint>
-#include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
-
 #include "model/json_members.hpp"
 #include "model/json_parse.hpp"
 #include "model/json_text.hpp"
@@ -31,8 +30,11 @@ std::string hex64(std::uint64_t value) {
 }
 
 std::uint64_t random_u64() {
-  static std::mt19937_64 engine(std::random_device{}());
-  return engine();
+  std::uint64_t value = 0;
+  if (!gda::cli::platform::crypto_random_bytes(&value, sizeof(value))) {
+    throw std::runtime_error("cannot obtain cryptographically secure random bytes for traceparent");
+  }
+  return value;
 }
 
 std::string quote(std::string_view text) {
@@ -119,8 +121,8 @@ bool extract_result(const Response& response, JsonValue& out) {
 
 bool response_failed(const Response& response, std::string& message) {
   if (response.status == "ok" || response.status == "pending") return false;
-  if (response.error == 0 && response.error_message.empty()) return false;
-  message = "native request " + (response.method.empty() ? std::string("call") : response.method) + " failed (code " +
+  message = "native request " + (response.method.empty() ? std::string("call") : response.method) + " failed (status " +
+            (response.status.empty() ? std::string("unknown") : response.status) + ", code " +
             std::to_string(response.error) + ")" +
             (response.error_message.empty() ? "" : ": " + response.error_message) + ".";
   return true;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -18,6 +19,8 @@ std::string path_key(std::string_view path);
 std::string path_parent(std::string_view path);
 std::string path_filename(std::string_view path);
 std::string path_extension(std::string_view path);
+
+bool crypto_random_bytes(void* buffer, std::size_t size);
 
 bool fs_exists(std::string_view path);
 bool fs_is_directory(std::string_view path);

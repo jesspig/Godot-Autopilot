@@ -25,6 +25,46 @@ namespace store = gda::cli::services::store;
 
 constexpr char kTargetsMessage[] = "update requires cli, skills, plugin, or all";
 
+std::string platform_key();
+
+bool is_zip_name(const std::string& name) {
+  return name.size() > 4 && name.compare(name.size() - 4, 4, ".zip") == 0;
+}
+
+bool cli_manifest_valid(const store::CacheManifest& manifest) {
+  return manifest.artifact == "cli" && manifest.source == "github" &&
+         is_zip_name(manifest.asset) && manifest.sha256.size() == 64 &&
+         (manifest.platform.empty() || manifest.platform == platform_key());
+}
+
+bool version_newer(const std::string& left, const std::string& right) {
+  if (right.empty()) return true;
+  std::vector<int> a = {0, 0, 0};
+  std::vector<int> b = {0, 0, 0};
+  std::size_t ai = 0;
+  std::size_t bi = 0;
+  for (char ch : left) {
+    if (ch >= '0' && ch <= '9' && ai < 3) a[ai] = a[ai] * 10 + (ch - '0');
+    else if (ch == '.') ++ai;
+  }
+  for (char ch : right) {
+    if (ch >= '0' && ch <= '9' && bi < 3) b[bi] = b[bi] * 10 + (ch - '0');
+    else if (ch == '.') ++bi;
+  }
+  for (int index = 0; index < 3; ++index) {
+    if (a[index] != b[index]) return a[index] > b[index];
+  }
+  return false;
+}
+
+const store::CacheManifest* select_cached_cli(const std::vector<store::CacheManifest>& manifests) {
+  const store::CacheManifest* best = nullptr;
+  for (const store::CacheManifest& manifest : manifests) {
+    if (!cli_manifest_valid(manifest)) continue;
+    if (best == nullptr || version_newer(manifest.version, best->version)) best = &manifest;
+  }
+  return best;
+}
 std::string platform_key() {
   if (gda::cli::platform::path_separator() == '\\') return "windows-x64";
   return "linux-x64";
@@ -34,10 +74,10 @@ JsonValue update_check_payload(const CommandContext& context) {
   const std::vector<store::CacheManifest> manifests = store::list_cache_manifests(context.plugin_root);
   std::string cached_cli_version;
   std::string cached_cli_source;
-  for (const store::CacheManifest& manifest : manifests) {
-    if (manifest.artifact != "cli") continue;
-    cached_cli_version = manifest.version;
-    cached_cli_source = manifest.source;
+  const store::CacheManifest* selected = select_cached_cli(manifests);
+  if (selected != nullptr) {
+    cached_cli_version = selected->version;
+    cached_cli_source = selected->source;
   }
   const std::string root = skills::resolve_skills_root(context.cwd);
   skills::SkillAsset asset;
@@ -99,11 +139,7 @@ bool update_cli(const CommandContext& context, std::string& error) {
     return false;
   }
   const std::vector<store::CacheManifest> manifests = store::list_cache_manifests(context.plugin_root);
-  const store::CacheManifest* latest = nullptr;
-  for (const store::CacheManifest& manifest : manifests) {
-    if (manifest.artifact != "cli") continue;
-    latest = &manifest;
-  }
+  const store::CacheManifest* latest = select_cached_cli(manifests);
   if (latest == nullptr) {
     error = "no cached CLI binary is available for update.";
     return false;

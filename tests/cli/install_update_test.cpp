@@ -1,7 +1,9 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "app/commands/context.hpp"
@@ -27,8 +29,29 @@ std::string temp_root() {
   std::string current;
   std::string error;
   if (!gda::cli::platform::fs_current_directory(current, error)) return std::string(".");
-  return gda::cli::platform::path_join(current, "gda_test_tmp");
+  return gda::cli::platform::path_join(current, ".t");
 }
+
+class ScopedEnvironment {
+ public:
+  explicit ScopedEnvironment(std::string_view name) : name_(name) {
+    was_set_ = gda::cli::platform::env_get(name_, value_);
+  }
+
+  ~ScopedEnvironment() {
+    std::string error;
+    if (was_set_) {
+      gda::cli::platform::env_set(name_, value_);
+    } else {
+      gda::cli::platform::env_set(name_, std::string_view());
+    }
+  }
+
+ private:
+  std::string name_;
+  std::string value_;
+  bool was_set_ = false;
+};
 
 void put_u16(std::string& out, std::uint16_t value) {
   out.push_back(static_cast<char>(value & 0xFFu));

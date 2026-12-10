@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <chrono>
 #include <string>
 #include <string_view>
 
@@ -71,6 +72,7 @@ NetStatus connect_socket(int handle, const sockaddr* address, socklen_t length, 
     ::close(handle);
     return failure;
   }
+  const auto connect_start = std::chrono::steady_clock::now();
   const int result = ::connect(handle, address, length);
   if (result != 0) {
     const int code = errno;
@@ -78,8 +80,12 @@ NetStatus connect_socket(int handle, const sockaddr* address, socklen_t length, 
       ::close(handle);
       return classify(code, "connect");
     }
+    const auto spent = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - connect_start)
+                           .count();
+    const int remaining = timeout_millis - static_cast<int>(spent);
     bool writable = false;
-    const NetStatus waited = wait_for(handle, POLLOUT, timeout_millis, writable);
+    const NetStatus waited = wait_for(handle, POLLOUT, remaining > 0 ? remaining : 0, writable);
     if (!net_ok(waited)) {
       ::close(handle);
       return waited;
@@ -235,8 +241,12 @@ NetStatus net_recv(SocketHandle handle, char* buffer, std::size_t capacity, std:
     const ssize_t count = ::recv(static_cast<int>(handle.value), buffer, capacity, 0);
     if (count == 0) return make_status(NetError::kPeerClosed, "peer closed the connection");
     if (count < 0) {
-      if (errno == EINTR) continue;
-      return classify(errno, "recv");
+      const int code = errno;
+      if (code == EINTR) continue;
+      if (code == EAGAIN || code == EWOULDBLOCK) {
+        return make_status(NetError::kTimeout, "recv would block");
+      }
+      return classify(code, "recv");
     }
     received = static_cast<std::size_t>(count);
     return make_status(NetError::kNone, std::string());
