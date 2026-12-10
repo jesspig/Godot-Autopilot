@@ -416,6 +416,18 @@ class Runner {
     return this.cli(argv);
   }
 
+  private waitCliTask(result: CmdResult): CmdResult {
+    const json = parseJson(result.stdout);
+    const taskId = String(field(json, "data", "task_id") ?? field(json, "meta", "task_id") ?? "");
+    const state = String(field(json, "data", "state") ?? field(json, "meta", "state") ?? "");
+    if (taskId === "" || terminalState(state)) return result;
+    const waited = this.cli(["job", "wait", taskId, "--timeout", String(this.opts.timeoutSec)]);
+    const waitedJson = parseJson(waited.stdout);
+    const waitedState = String(field(waitedJson, "data", "state") ?? "");
+    if (waited.code === 0 || terminalState(waitedState)) return waited;
+    return { ...result, stderr: `${result.stderr}\njob.wait failed: ${failText(waited)}` };
+  }
+
   private async gcpCall(tool: string, args: Record<string, unknown> = {}, confirm = false): Promise<CmdResult> {
     const result = await this.callTool(tool, args, confirm);
     const json = parseJson(result.stdout);
@@ -635,12 +647,12 @@ class Runner {
 
     await this.step("game_bridge", "启动游戏并验证 bridge", "game start 与 game status 均返回 ok=true", async () => {
       if (this.editorDied) return this.deadOutcome();
-      const started = this.cli(["game", "start", "--confirm"]);
+      const started = this.waitCliTask(this.cli(["game", "start", "--confirm"]));
       const deadline = Date.now() + GAME_READY_TIMEOUT_MS;
-      let status = this.cli(["game", "status"]);
+      let status = this.waitCliTask(this.cli(["game", "status"]));
       while (Date.now() < deadline && !(status.code === 0 && envelopeOk(parseJson(status.stdout)))) {
         await sleep(500);
-        status = this.cli(["game", "status"]);
+        status = this.waitCliTask(this.cli(["game", "status"]));
       }
       const playJson = parseJson(started.stdout);
       const statusJson = parseJson(status.stdout);
