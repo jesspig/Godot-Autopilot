@@ -30,14 +30,29 @@ std::string platform_key() {
   return "linux-x64";
 }
 
+bool is_usable_cli_manifest(const store::CacheManifest& manifest) {
+  if (manifest.artifact != "cli") return false;
+  if (manifest.version.empty()) return false;
+  if (manifest.source != "github") return false;
+  if (manifest.asset.size() < 4 ||
+      manifest.asset.compare(manifest.asset.size() - 4, 4, ".zip") != 0) {
+    return false;
+  }
+  if (manifest.sha256.size() != 64) return false;
+  if (!manifest.platform.empty() && manifest.platform != platform_key()) return false;
+  return true;
+}
+
 JsonValue update_check_payload(const CommandContext& context) {
   const std::vector<store::CacheManifest> manifests = store::list_cache_manifests(context.plugin_root);
   std::string cached_cli_version;
   std::string cached_cli_source;
   for (const store::CacheManifest& manifest : manifests) {
-    if (manifest.artifact != "cli") continue;
-    cached_cli_version = manifest.version;
-    cached_cli_source = manifest.source;
+    if (!is_usable_cli_manifest(manifest)) continue;
+    if (cached_cli_version.empty() || manifest.version > cached_cli_version) {
+      cached_cli_version = manifest.version;
+      cached_cli_source = manifest.source;
+    }
   }
   const std::string root = skills::resolve_skills_root(context.cwd);
   skills::SkillAsset asset;
@@ -101,8 +116,8 @@ bool update_cli(const CommandContext& context, std::string& error) {
   const std::vector<store::CacheManifest> manifests = store::list_cache_manifests(context.plugin_root);
   const store::CacheManifest* latest = nullptr;
   for (const store::CacheManifest& manifest : manifests) {
-    if (manifest.artifact != "cli") continue;
-    latest = &manifest;
+    if (!is_usable_cli_manifest(manifest)) continue;
+    if (latest == nullptr || manifest.version > latest->version) latest = &manifest;
   }
   if (latest == nullptr) {
     error = "no cached CLI binary is available for update.";

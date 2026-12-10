@@ -20,7 +20,7 @@ usage() {
   printf '                  [--skills | --skills-project] [--no-path] [--no-plugin]\n'
   printf '                  [--skip-checksum] [--dry-run]\n'
   printf '\n'
-  printf '  --skip-checksum     allow an asset missing from sha256sums.txt; the manifest itself is required\n'
+  printf '  --skip-checksum     deprecated; checksum verification is mandatory and unverified assets are never installed\n'
   printf '  --project DIR       Godot project root (contains project.godot); auto-detected from cwd\n'
   printf '  --skills            install skill books globally to ~/.agents/skills\n'
   printf '  --skills-project    install skill books into <project>/.agents/skills\n'
@@ -182,8 +182,7 @@ verify_checksum() {
   expected="$(grep "  ${ASSET}$" "$sums" | awk '{print $1}' || true)"
   if [ -z "$expected" ]; then
     if [ "$NO_VERIFY" -eq 1 ]; then
-      printf 'warning: %s is not listed in checksums; skipping\n' "$ASSET" >&2
-      return 0
+      fail "$ASSET is not listed in $sums; --skip-checksum cannot install an unverified archive"
     fi
     fail "$ASSET is not listed in $sums"
   fi
@@ -251,9 +250,7 @@ if [ -n "$ARCHIVE" ]; then
   run cp "$SRC" "$CACHE_DIR/$ASSET"
   if [ "$DRY_RUN" -eq 0 ]; then
     verify_checksum "$CACHE_DIR/$ASSET" "$SUMS"
-    if [ "$NO_VERIFY" -eq 0 ]; then
-      write_update_manifest "$CACHE_DIR/$ASSET"
-    fi
+    write_update_manifest "$CACHE_DIR/$ASSET"
   fi
 else
   ASSET_TAG=""
@@ -270,9 +267,7 @@ else
   if fetch "$SUMS_URL" "$CACHE_DIR/sha256sums.txt"; then
     if [ "$DRY_RUN" -eq 0 ]; then
       verify_checksum "$CACHE_DIR/$ASSET" "$CACHE_DIR/sha256sums.txt"
-      if [ "$NO_VERIFY" -eq 0 ]; then
-        write_update_manifest "$CACHE_DIR/$ASSET"
-      fi
+      write_update_manifest "$CACHE_DIR/$ASSET"
     fi
   else
     fail "cannot download $SUMS_URL; checksum manifest is required"
