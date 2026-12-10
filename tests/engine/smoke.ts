@@ -645,7 +645,7 @@ class Runner {
       return { observed: payload ?? { raw: shorten(result.stdout) }, ok, error: ok ? undefined : "version=" + String(version) + " singleton=" + String(singleton) + " | " + failText(result), stdout: result.stdout, stderr: result.stderr };
     });
 
-    await this.step("game_bridge", "启动游戏并验证 bridge", "game start 完成且 is_playing=true，编辑器侧 session 状态返回 ok=true", async () => {
+    await this.step("game_bridge", "启动游戏并验证 bridge", "game start 完成、is_playing=true 且 runtime bridge ready", async () => {
       if (this.editorDied) return this.deadOutcome();
       const started = this.waitCliTask(this.cli(["game", "start", "--confirm"]));
       const startedJson = parseJson(started.stdout);
@@ -659,7 +659,11 @@ class Runner {
       }
       const playJson = parseJson(started.stdout);
       const statusJson = parseJson(status.stdout);
-      const ok = started.code === 0 && envelopeOk(playJson) && isPlaying === true && status.code === 0 && envelopeOk(statusJson);
+      const statusPayload = toolPayload(statusJson) ?? {};
+      const readySessions = numberFrom(deepScalar(statusPayload, ["ready_sessions"])) ?? 0;
+      const extensionResponded = deepScalar(statusPayload, ["extension_responded"]) === true;
+      const ok = started.code === 0 && envelopeOk(playJson) && isPlaying === true &&
+        status.code === 0 && envelopeOk(statusJson) && readySessions > 0 && extensionResponded;
       if (!ok && o.mode === "headless") {
         this.gameBridgeAvailable = false;
         return {
