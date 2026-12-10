@@ -209,6 +209,13 @@ godot_autopilot::util::JsonValue handle_execute_gdscript(const godot_autopilot::
     return util::error_json(
         "invalid parameter: expression or source_code must not be empty");
 
+  if (gdscript_wrap::has_unsafe_close_scene_call(expression)) {
+    return util::error_json(
+        "calling EditorInterface.close_scene() from execute_script is unsafe "
+        "(it destroys the executing node and crashes the editor) — use the "
+        "close_editor_scene tool instead");
+  }
+
   std::string cleaned = gdscript_wrap::strip_extends_lines(expression);
 
   std::string wrapped;

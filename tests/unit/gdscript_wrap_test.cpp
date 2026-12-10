@@ -12,6 +12,9 @@ using godot_autopilot::gdscript_wrap::WRAP_MODE_BARE;
 using godot_autopilot::gdscript_wrap::WRAP_MODE_EXPRESSION;
 using godot_autopilot::gdscript_wrap::WRAP_MODE_WHOLE_SCRIPT;
 using godot_autopilot::gdscript_wrap::defines_function_named;
+using godot_autopilot::gdscript_wrap::has_unsafe_close_scene_call;
+using godot_autopilot::gdscript_wrap::inject_deadline_checks;
+using godot_autopilot::gdscript_wrap::deadline_check_line;
 using godot_autopilot::gdscript_wrap::has_func_definition_statement;
 using godot_autopilot::gdscript_wrap::has_top_level_func_def;
 using godot_autopilot::gdscript_wrap::is_single_expression;
@@ -293,6 +296,37 @@ TEST(GdscriptWrapTest, CompleteScriptWithRunIsNotWrapEligible) {
   WrapResult bare = wrap_bare_body(source, "_run", "", false);
   EXPECT_FALSE(bare.ok);
   EXPECT_EQ(bare.error, kFuncDefError);
+}
+
+TEST(GdscriptWrapTest, DeadlineChecksAreInjectedIntoInlineLoopBodies) {
+  const auto result = inject_deadline_checks("for i in range(10): print(i)");
+  ASSERT_TRUE(result.ok);
+  EXPECT_NE(result.source.find(deadline_check_line()), std::string::npos);
+  EXPECT_NE(result.source.find("print(i)"), std::string::npos);
+}
+
+
+TEST(GdscriptWrapTest, CloseSceneGuardRejectsDirectAndSpacedCalls) {
+  EXPECT_TRUE(has_unsafe_close_scene_call("EditorInterface.close_scene()"));
+  EXPECT_TRUE(has_unsafe_close_scene_call("EditorInterface.close_scene ()"));
+  EXPECT_TRUE(has_unsafe_close_scene_call("    close_scene()"));
+}
+
+TEST(GdscriptWrapTest, CloseSceneGuardRejectsDynamicAndAliasCalls) {
+  EXPECT_TRUE(has_unsafe_close_scene_call(
+      "var ei = EditorInterface\nei.call(\"close_scene\")"));
+  EXPECT_TRUE(has_unsafe_close_scene_call(
+      "get_editor_interface().call_deferred(\"close_scene\")"));
+  EXPECT_TRUE(has_unsafe_close_scene_call(
+      "EditorInterface.call('close_scene')"));
+}
+
+TEST(GdscriptWrapTest, CloseSceneGuardAllowsCommentsAndNormalScripts) {
+  EXPECT_FALSE(has_unsafe_close_scene_call("# EditorInterface.close_scene()"));
+  EXPECT_FALSE(has_unsafe_close_scene_call("print(\"close_scene\")"));
+  EXPECT_FALSE(has_unsafe_close_scene_call(
+      "var x = EditorInterface.get_edited_scene_root()\nprint(x)"));
+  EXPECT_FALSE(has_unsafe_close_scene_call("close_editor_scene()"));
 }
 
 TEST(GdscriptWrapTest, ClassBodyWithoutRunStaysWrapEligible) {
