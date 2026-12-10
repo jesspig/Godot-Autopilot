@@ -588,7 +588,7 @@ void DebugCapturePlugin::_on_hello_timer(int32_t session_id) {
     stop_hello_retry(session_id);
     return;
   }
-  if (state.hello_attempts >= 32) {
+  if (state.hello_attempts >= kMaxHelloAttempts) {
     stop_hello_retry(session_id);
     return;
   }
