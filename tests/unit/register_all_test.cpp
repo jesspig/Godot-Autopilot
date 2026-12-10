@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 
+#include <cctype>
 #include <thread>
 #include <atomic>
 #include <chrono>
@@ -21,11 +22,13 @@
 #include "tools/base/runtime_ops.hpp"
 #include "tools/base/tool_catalog.hpp"
 #include "tools/base/tool_registry.hpp"
+#include "tools/base/tool_runtime_adapter.hpp"
 #include "support/tool_catalog_baseline.hpp"
 #include "util/json_value.hpp"
 #include "util/bm25_index.hpp"
 
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -354,6 +357,59 @@ TEST_F(NativeRegistrationFixture, TwoIndependentRegistrationsAreIsolated) {
   godot_autopilot::dispatch::clear_handlers();
   godot_autopilot::clear_active_registry();
 }
+
+TEST(ToolRiskClassificationTest, OnlyConfirmedHighRiskSideEffectsAreFlagged) {
+  godot_autopilot::CommandQueue risk_queue;
+  godot_autopilot::install_tool_handlers(risk_queue, 9543);
+  godot_autopilot::RegisteredToolRuntime runtime;
+  bool found_write = false;
+  bool found_code = false;
+  for (const auto &entry : runtime.catalog_entries()) {
+    if (entry.name == "create_scene_node") {
+      found_write = true;
+      EXPECT_FALSE(entry.high_risk);
+    }
+    if (entry.name == "code_execute") {
+      found_code = true;
+      EXPECT_TRUE(entry.high_risk);
+    }
+  }
+  EXPECT_TRUE(found_write);
+  EXPECT_TRUE(found_code);
+  godot_autopilot::dispatch::clear_handlers();
+  godot_autopilot::clear_active_registry();
+}
+
+
+TEST(ToolNamingConventionTest, RegisteredNamesMatchDocumentedBaseline) {
+  godot_autopilot::CommandQueue naming_queue;
+  const auto registry = godot_autopilot::install_tool_handlers(naming_queue, 9542);
+  ASSERT_NE(registry, nullptr);
+  static const std::unordered_set<std::string> kAllowedLeads = {
+      "add", "analyze", "apply", "assign", "attach", "animation", "astar",
+      "audio", "bake", "build", "call", "capture", "click", "code", "create",
+      "csharp", "debugger", "delete", "detach", "display", "dotnet",
+      "edit", "editor", "erase", "execute", "find", "font", "free",
+      "game", "get", "image", "input", "insert", "mesh", "multimesh",
+      "nav", "node", "open", "os", "pack", "patch", "physics", "print",
+      "property", "render", "remove", "reload", "resource", "restart",
+      "review", "run", "save", "scene", "script", "search", "set", "shaped",
+      "show", "signal", "system", "text", "texture", "tween", "update"};
+  for (const auto &tool : registry->all_any()) {
+    const std::string name = tool->meta().name;
+    const size_t underscore = name.find('_');
+    const std::string lead =
+        underscore == std::string::npos ? name : name.substr(0, underscore);
+    EXPECT_TRUE(kAllowedLeads.count(lead) > 0) << name;
+    for (char ch : name) {
+      EXPECT_TRUE(std::islower(static_cast<unsigned char>(ch)) ||
+                  std::isdigit(static_cast<unsigned char>(ch)) || ch == '_') << name;
+    }
+  }
+  godot_autopilot::dispatch::clear_handlers();
+  godot_autopilot::clear_active_registry();
+}
+
 
 TEST(RegisterAllSurfaceTest, FullSurfaceRegistersAllTools) {
   godot_autopilot::CommandQueue full_queue;

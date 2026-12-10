@@ -913,7 +913,6 @@ void refresh_dynamic_tools() {
 std::shared_ptr<ToolRegistry> install_tool_handlers(CommandQueue &queue, int port,
                                          ToolSurfaceMode surface) {
     (void)queue;
-    (void)surface;
     install_domain_hooks();
     auto registry = build_registry(port);
     publish_surface(registry, port, build_derived_snapshot(registry));
@@ -923,6 +922,12 @@ std::shared_ptr<ToolRegistry> install_tool_handlers(CommandQueue &queue, int por
     monitor::lifecycle(
         "tools_registered",
         monitor::build_attrs({{"count", std::to_string(count)}}));
+    SurfacePtr current = acquire_tool_surface();
+    if (current) {
+      auto mode_surface = std::make_shared<ToolSurface>(*current);
+      mode_surface->surface_mode = surface == ToolSurfaceMode::Full ? "full" : "meta";
+      publish_tool_surface(std::move(mode_surface));
+    }
     return registry;
 }
 

@@ -59,8 +59,10 @@ public:
       entry.tags = description.tags;
       entry.aliases = description.aliases;
       entry.mutating = (description.flags & tool_flags::kMutating) != 0;
-      entry.high_risk = !description.risk.empty() &&
-                        description.risk != side_effect_name(SideEffect::None);
+      SideEffect effect = SideEffect::None;
+      if (parse_side_effect(description.risk, effect)) {
+        entry.high_risk = confirmation::required_for(effect);
+      }
       entries.push_back(std::move(entry));
     }
     return entries;
@@ -87,7 +89,8 @@ public:
   }
 
   const char *surface_label() const override {
-    return resolve_tool_surface() == ToolSurfaceMode::Full ? "full" : "meta";
+    const SurfacePtr surface = acquire_tool_surface();
+    return surface && surface->surface_mode == "full" ? "full" : "meta";
   }
 };
 

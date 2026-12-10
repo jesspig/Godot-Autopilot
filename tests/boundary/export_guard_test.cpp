@@ -142,6 +142,20 @@ TEST(ExportGuardScanTest, ScanReportsEveryActiveInstanceWithoutMutation) {
   EXPECT_TRUE(second.exporting());
 }
 
+TEST(ExportStateRegistryTest, ControlledStateCannotBeOverriddenByDynamicRegistrations) {
+  ExportState controlled(ExportState::ControlledTag{});
+  ExportState dynamic_state;
+  auto dynamic_scope = std::make_unique<ExportState::Scope>(dynamic_state);
+  EXPECT_FALSE(ExportGuard::is_exporting());
+  auto controlled_scope = std::make_unique<ExportState::Scope>(controlled);
+  EXPECT_TRUE(ExportGuard::is_exporting());
+  dynamic_scope.reset();
+  EXPECT_TRUE(ExportGuard::is_exporting());
+  controlled_scope.reset();
+  EXPECT_FALSE(ExportGuard::is_exporting());
+}
+
+
 TEST(ExportStateRegistryTest, NestedScopesRemainActiveUntilEveryEnd) {
   ExportState state;
   EXPECT_FALSE(ExportGuard::is_exporting());

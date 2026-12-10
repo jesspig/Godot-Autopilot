@@ -497,6 +497,15 @@ SubmitOutcome submit_with_budget(CommandQueue &queue, const SubmitRequest &reque
                                     .count());
   };
   if (queue.is_main_thread()) {
+    if (queue.is_closed()) {
+    out.error = "the command queue is closed";
+      const CommandQueue::Stats stats_before = queue.stats();
+      out.result = queue_unavailable_result(request.label, out.error, stats_before,
+                                            queue.oldest_pending_age_ms(),
+                                            queue.last_drain_age_ms(), 0);
+      out.waited_ms = elapsed_ms();
+      return out;
+    }
     try {
       out.result = fn();
     } catch (const std::exception &ex) {

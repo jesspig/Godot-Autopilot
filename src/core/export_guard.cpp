@@ -31,6 +31,8 @@ ExportState::ExportState() { register_state(this); }
 
 ExportState::~ExportState() { unregister_state(this); }
 
+ExportState::ExportState(ControlledTag) : controlled_(true) { register_state(this); }
+
 ExportState::Scope::Scope(ExportState &owner) : owner_(owner) {
   owner_.acquire();
 }
@@ -66,7 +68,7 @@ int64_t ExportState::held_ms(int64_t now_ns) const {
   return held_ns > 0 ? held_ns / 1000000 : 0;
 }
 
-ExportGuard::ExportGuard() = default;
+ExportGuard::ExportGuard() : state_(ExportState::ControlledTag{}) {}
 
 ExportGuard::~ExportGuard() { export_scopes_.clear(); }
 
@@ -90,7 +92,15 @@ ExportGuard::scan_states(const std::vector<ExportState *> &states,
 
 bool ExportGuard::is_exporting() {
   std::lock_guard<std::mutex> lock(g_registry_mutex);
-  return scan_states(g_registry, TraceRecorder::monotonic_now_ns()).exporting;
+  std::vector<ExportState *> controlled;
+  for (ExportState *state : g_registry) {
+    if (state != nullptr && state->controlled_) {
+      controlled.push_back(state);
+    }
+  }
+  const std::vector<ExportState *> &states =
+      controlled.empty() ? g_registry : controlled;
+  return scan_states(states, TraceRecorder::monotonic_now_ns()).exporting;
 }
 
 void ExportGuard::_export_begin(const godot::PackedStringArray &, bool,
