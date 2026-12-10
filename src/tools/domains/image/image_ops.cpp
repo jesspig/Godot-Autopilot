@@ -513,7 +513,10 @@ bool resolve_image_locator(const godot_autopilot::util::JsonValue &value,
       return false;
     }
     error = "image not found: " + descriptor +
-            " — create it with image_edit action='create' or load it with "
+            " — pass the handle exactly as returned by image_edit/image_pixel/"
+            "texture_gen (memory://name, bare name, decimal object_id, res:// path) "
+            "or an object such as {\"name\": \"player_icon\"} for a registered "
+            "image; create it with image_edit action='create' or load it with "
             "image_edit action='load'";
     return false;
   }
