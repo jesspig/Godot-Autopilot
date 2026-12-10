@@ -1,6 +1,7 @@
 #include "game_bridge.hpp"
 
 #include "core/config.hpp"
+#include "runtime/game_bridge_input_validation.hpp"
 #include "core/editor_coords.hpp"
 #include "gda_protocol.hpp"
 #include "runtime/runtime_budget.hpp"
@@ -562,6 +563,9 @@ std::string inject_step(const JV &step) {
       return "input mouse_button requires button_index (integer)";
     }
     button_index = bi->GetInt();
+    if (!game_bridge_input_detail::mouse_button_index_is_valid(button_index))
+      return "input mouse_button button_index must be 1-3 (1=left, 2=right, "
+             "3=middle)";
     if (extract_position(step, pos)) {
       has_pos = true;
       if (viewport_space)
@@ -737,6 +741,8 @@ class GameBridgeFrameSequence : public godot::Node {
   int64_t request_id_ = 0;
   std::vector<FrameInputItem> pending_;
   int64_t executed_ = 0;
+  std::size_t total_ = 0;
+  bool failed_ = false;
   uint64_t start_physics_frame_ = 0;
   uint64_t start_ticks_ = 0;
   int64_t timeout_ms_ = 0;
@@ -749,6 +755,7 @@ public:
   void setup(int64_t request_id, std::vector<FrameInputItem> items,
              int64_t timeout_ms) {
     request_id_ = request_id;
+    total_ = items.size();
     pending_ = std::move(items);
     timeout_ms_ = timeout_ms;
     godot::SceneTree *tree = get_scene_tree();
@@ -789,20 +796,23 @@ public:
       if (item.at_frame <= relative_frame) {
         std::string err = inject_step(item.payload);
         if (!err.empty()) {
+          failed_ = true;
           push_game_error("game_bridge_input.cpp", "op_input_sequence", 0,
                           "input_sequence item at_frame " +
                               std::to_string(item.at_frame) +
                               " failed: " + err,
                           "", false, {});
+        } else {
+          executed_++;
         }
-        executed_++;
       } else {
         remaining.push_back(std::move(item));
       }
     }
     pending_.swap(remaining);
     if (pending_.empty()) {
-      finish(true);
+      finish(game_bridge_input_detail::sequence_should_complete(
+          failed_, static_cast<std::size_t>(executed_), total_));
       return;
     }
     auto *time = godot::Time::get_singleton();

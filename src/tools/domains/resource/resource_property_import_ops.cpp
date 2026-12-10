@@ -1,5 +1,6 @@
 #include "tools/domains/resource/resource_ops.hpp"
 #include "tools/domains/resource/reimport_validation.hpp"
+#include "tools/domains/resource/reimport_flow.hpp"
 #include "tools/domains/editor/editor_ops.hpp"
 #include "core/config.hpp"
 #include "core/editor_readiness.hpp"
@@ -96,72 +97,67 @@ godot_autopilot::util::JsonValue handle_reimport(const godot_autopilot::util::Js
         "import requires a non-empty 'files' string array (max 256) or a string 'path'");
   }
 
-  int count = 0;
-  auto *it_files = args.Find("files");
-  if (it_files && it_files->IsArray()) {
-    const auto &arr = it_files->GetArray();
-    godot::PackedStringArray files;
-    for (const auto &f : arr) {
-      if (f.IsString()) {
-        std::string normalized_file;
-        std::string path_error;
-        if (!normalize_resource_path(f.GetString(), normalized_file,
-                                     path_error))
-          return util::error_detail("path rejected", "files", path_error,
-                                    "reimport only res:// project files");
-        files.append(godot::String(normalized_file.c_str()));
-        count++;
-      }
-    }
-    if (is_import_in_progress()) {
-      if (count > 0)
-        return busy_error();
-    } else {
-      efs->reimport_files(files);
-    }
-  }
-
-  if (!args.Contains("files")) {
-    auto *it_path = args.Find("path");
-    if (it_path && it_path->IsString()) {
-      if (is_import_in_progress())
-        return busy_error();
-      std::string normalized_path;
+  std::vector<std::string> normalized_paths;
+  if (it_files_raw != nullptr && it_files_raw->IsArray()) {
+    for (const auto &f : it_files_raw->GetArray()) {
+      if (!f.IsString()) continue;
+      std::string normalized;
       std::string path_error;
-      if (!normalize_resource_path(it_path->GetString(), normalized_path,
-                                   path_error))
-        return util::error_detail("path rejected", "path", path_error,
+      if (!normalize_resource_path(f.GetString(), normalized, path_error))
+        return util::error_detail("path rejected", "files", path_error,
                                   "reimport only res:// project files");
-      godot::PackedStringArray files;
-      files.append(godot::String(normalized_path.c_str()));
-      efs->reimport_files(files);
-      count++;
+      normalized_paths.push_back(normalized);
     }
+  } else if (it_path_raw != nullptr && it_path_raw->IsString()) {
+    std::string normalized;
+    std::string path_error;
+    if (!normalize_resource_path(it_path_raw->GetString(), normalized, path_error))
+      return util::error_detail("path rejected", "path", path_error,
+                                "reimport only res:// project files");
+    normalized_paths.push_back(normalized);
+  }
+  if (normalized_paths.empty())
+    return util::error_json(
+        "import requires a non-empty 'files' string array (max 256) or a string 'path'");
+
+  const auto sidecar_probe = [](const std::string &sidecar) {
+    return godot::FileAccess::file_exists(godot::String(sidecar.c_str()));
+  };
+  const resource_ops_detail::ReimportScanPlan scan_plan =
+      resource_ops_detail::plan_reimport_scan(normalized_paths, sidecar_probe);
+  if (is_import_in_progress()) return busy_error();
+
+  if (scan_plan.needs_scan) {
+    return util::error_detail(
+        "new file not imported", "files",
+        std::to_string(scan_plan.without_sidecar) + " file(s) have no .import sidecar",
+        "run get_editor_files action=scan first, then repeat resource_import "
+        "action=reimport; automatic scan is deliberately avoided to keep the "
+        "editor main thread responsive");
   }
 
+  godot::PackedStringArray files;
+  for (const std::string &path : normalized_paths)
+    files.append(godot::String(path.c_str()));
+  efs->reimport_files(files);
+
+  const int count = static_cast<int>(normalized_paths.size());
   godot_autopilot::util::JsonValue r(godot_autopilot::util::JsonValue::object_tag);
   r["result"] = godot_autopilot::util::JsonValue("reimport queued for " + std::to_string(count) +
                                " file(s)");
   r["queued"] = godot_autopilot::util::JsonValue(count);
   r["import_state"] = godot_autopilot::util::JsonValue("pending");
+  r["scanned_before_reimport"] = godot_autopilot::util::JsonValue(false);
+  r["files_without_sidecar"] =
+      godot_autopilot::util::JsonValue(static_cast<int64_t>(scan_plan.without_sidecar));
   r["status_tool"] = godot_autopilot::util::JsonValue("resource_import action=import_status");
   r["poll"] = godot_autopilot::util::JsonValue(
       "call resource_import action=import_status with path until import_state is imported");
   return r;
 }
 
-godot_autopilot::util::JsonValue handle_import_status(const godot_autopilot::util::JsonValue &args) {
-  auto *path_arg = args.Find("path");
-  if (path_arg == nullptr || !path_arg->IsString() || path_arg->GetString().empty()) {
-    return util::error_json("missing required parameter: path");
-  }
-  std::string path;
-  std::string path_error;
-  if (!normalize_resource_path(path_arg->GetString(), path, path_error)) {
-    return util::error_detail("path rejected", "path", path_error,
-                              "import_status only accepts res:// project files");
-  }
-  const std::string sidecar = path + ".import";
+godot_autopilot::util::JsonValue import_status_once(const std::string &path) {
+  const std::string sidecar = resource_ops_detail::reimport_sidecar_path(path);
   const bool sidecar_exists = godot::FileAccess::file_exists(godot::String(sidecar.c_str()));
   const bool source_exists = godot::FileAccess::file_exists(godot::String(path.c_str()));
   bool loadable = false;
@@ -189,12 +185,55 @@ godot_autopilot::util::JsonValue handle_import_status(const godot_autopilot::uti
   r["result"] = godot_autopilot::util::JsonValue("ok");
   r["path"] = godot_autopilot::util::JsonValue(path);
   r["import_state"] = godot_autopilot::util::JsonValue(state);
+  r["import_state_terminal"] =
+      godot_autopilot::util::JsonValue(resource_ops_detail::import_state_is_terminal(state));
   r["import_sidecar_exists"] = godot_autopilot::util::JsonValue(sidecar_exists);
   r["source_exists"] = godot_autopilot::util::JsonValue(source_exists);
   r["loadable"] = godot_autopilot::util::JsonValue(loadable);
   r["class"] = godot_autopilot::util::JsonValue(load_class);
   r["scanning"] = godot_autopilot::util::JsonValue(scanning);
   return r;
+}
+
+godot_autopilot::util::JsonValue handle_import_status(const godot_autopilot::util::JsonValue &args) {
+  auto *path_arg = args.Find("path");
+  if (path_arg == nullptr || !path_arg->IsString() || path_arg->GetString().empty()) {
+    return util::error_json("missing required parameter: path");
+  }
+  std::string path;
+  std::string path_error;
+  if (!normalize_resource_path(path_arg->GetString(), path, path_error)) {
+    return util::error_detail("path rejected", "path", path_error,
+                              "import_status only accepts res:// project files");
+  }
+  bool wait = false;
+  if (const auto *wait_arg = args.Find("wait")) {
+    if (!wait_arg->IsBool())
+      return util::error_detail("invalid parameter", "wait", "expected a boolean",
+                                "wait=true requests the terminal import state");
+    wait = wait_arg->GetBool();
+  }
+  int64_t timeout_ms = resource_ops_detail::kDefaultImportWaitMs;
+  if (const auto *timeout_arg = args.Find("timeout_ms")) {
+    if (!timeout_arg->IsInt())
+      return util::error_detail("invalid parameter", "timeout_ms", "expected an integer",
+                                "timeout_ms bounds a terminal wait; max 10000");
+    timeout_ms = resource_ops_detail::clamp_import_wait_ms(timeout_arg->GetInt());
+  }
+
+  godot_autopilot::util::JsonValue result = import_status_once(path);
+  result["terminal"] = result["import_state_terminal"];
+  result["timeout_ms"] = godot_autopilot::util::JsonValue(timeout_ms);
+  if (!result["import_state_terminal"].GetBool()) {
+    result["next_action"] = godot_autopilot::util::JsonValue(
+        "run get_editor_files action=scan then reimport, or recheck import_status");
+  }
+  if (wait && !result["import_state_terminal"].GetBool()) {
+    result["wait_state"] = godot_autopilot::util::JsonValue("awaiting_terminal");
+    result["poll"] = godot_autopilot::util::JsonValue(
+        "recheck this tool until import_state_terminal is true");
+  }
+  return result;
 }
 
 godot_autopilot::util::JsonValue handle_set_import_options(const godot_autopilot::util::JsonValue &args) {

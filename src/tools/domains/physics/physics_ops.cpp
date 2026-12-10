@@ -220,7 +220,7 @@ JV handle_2d_space_get_direct_state(const JV &args) {
   godot::RID space = util::resolve_rid<PhysicsRidDomain>(args, "space_rid");
   if (!space.is_valid()) {
     JV r(JV::object_tag);
-    r["error"] = JV("missing or invalid required parameter: space_rid");
+    r["error"] = util::rid_required_error("space_rid");
     return r;
   }
   auto *ps = godot::PhysicsServer2D::get_singleton();
@@ -305,7 +305,8 @@ JV handle_2d_ray_cast(const JV &args) {
   if (!state) {
     JV r(JV::object_tag);
     r["error"] = JV("space_get_direct_state returned null");
-    r["space_rid"] = JV(static_cast<int64_t>(space.get_id()));
+    r["space_rid"] = JV(util::rid_store<PhysicsRidDomain>().store(space));
+    r["engine_raw_rid"] = JV(static_cast<int64_t>(space.get_id()));
     r["auto_detected"] = JV(auto_detected);
     return r;
   }
@@ -326,7 +327,8 @@ JV handle_2d_ray_cast(const JV &args) {
   if (result.is_empty()) {
     JV r(JV::object_tag);
     r["result"] = JV(nullptr);
-    r["space_rid"] = JV(static_cast<int64_t>(space.get_id()));
+    r["space_rid"] = JV(util::rid_store<PhysicsRidDomain>().store(space));
+    r["engine_raw_rid"] = JV(static_cast<int64_t>(space.get_id()));
     r["auto_detected"] = JV(auto_detected);
     return r;
   }
@@ -334,7 +336,8 @@ JV handle_2d_ray_cast(const JV &args) {
                             "intersect_physics_2d_ray completed");
   JV r(JV::object_tag);
   r["result"] = hit_2d(result);
-  r["space_rid"] = JV(static_cast<int64_t>(space.get_id()));
+  r["space_rid"] = JV(util::rid_store<PhysicsRidDomain>().store(space));
+  r["engine_raw_rid"] = JV(static_cast<int64_t>(space.get_id()));
   r["auto_detected"] = JV(auto_detected);
   return r;
 }
@@ -346,7 +349,7 @@ JV handle_2d_intersect_shape(const JV &args) {
   godot::RID shape = util::resolve_rid<PhysicsRidDomain>(args, "shape_rid");
   if (!space.is_valid()) {
     JV r(JV::object_tag);
-    r["error"] = JV("missing or invalid required parameter: space_rid");
+    r["error"] = util::rid_required_error("space_rid");
     return r;
   }
   if (!shape.is_valid()) {
@@ -401,7 +404,7 @@ JV handle_2d_intersect_point(const JV &args) {
   auto *it_pos = args.Find("position");
   if (!space.is_valid()) {
     JV r(JV::object_tag);
-    r["error"] = JV("missing or invalid required parameter: space_rid");
+    r["error"] = util::rid_required_error("space_rid");
     return r;
   }
   if (!it_pos || !it_pos->IsObject()) {
@@ -734,7 +737,7 @@ JV handle_3d_space_get_direct_state(const JV &args) {
   godot::RID space = util::resolve_rid<PhysicsRidDomain>(args, "space_rid");
   if (!space.is_valid()) {
     JV r(JV::object_tag);
-    r["error"] = JV("missing or invalid required parameter: space_rid");
+    r["error"] = util::rid_required_error("space_rid");
     return r;
   }
   auto *ps = godot::PhysicsServer3D::get_singleton();
@@ -775,7 +778,7 @@ JV handle_3d_ray_cast(const JV &args) {
   auto *it_to = args.Find("to");
   if (!space.is_valid()) {
     JV r(JV::object_tag);
-    r["error"] = JV("missing or invalid required parameter: space_rid");
+    r["error"] = util::rid_required_error("space_rid");
     return r;
   }
   if (!it_from || !it_from->IsObject()) {
@@ -835,7 +838,7 @@ JV handle_3d_intersect_shape(const JV &args) {
   godot::RID shape = util::resolve_rid<PhysicsRidDomain>(args, "shape_rid");
   if (!space.is_valid()) {
     JV r(JV::object_tag);
-    r["error"] = JV("missing or invalid required parameter: space_rid");
+    r["error"] = util::rid_required_error("space_rid");
     return r;
   }
   if (!shape.is_valid()) {
@@ -890,7 +893,7 @@ JV handle_3d_intersect_point(const JV &args) {
   auto *it_pos = args.Find("position");
   if (!space.is_valid()) {
     JV r(JV::object_tag);
-    r["error"] = JV("missing or invalid required parameter: space_rid");
+    r["error"] = util::rid_required_error("space_rid");
     return r;
   }
   if (!it_pos || !it_pos->IsObject()) {
@@ -1424,7 +1427,7 @@ JV handle_3d_area_set_space_override(const JV &args) {
   }
   if (!space.is_valid()) {
     JV r(JV::object_tag);
-    r["error"] = JV("missing or invalid required parameter: space_rid");
+    r["error"] = util::rid_required_error("space_rid");
     return r;
   }
   godot::PhysicsServer3D::get_singleton()->area_set_space(area, space);
@@ -1666,7 +1669,7 @@ JV handle_3d_space_set_param(const JV &args) {
   godot::RID space = util::resolve_rid<PhysicsRidDomain>(args, "space_rid");
   if (!space.is_valid()) {
     JV r(JV::object_tag);
-    r["error"] = JV("missing or invalid required parameter: space_rid");
+    r["error"] = util::rid_required_error("space_rid");
     return r;
   }
   auto *pp = args.Find("param");

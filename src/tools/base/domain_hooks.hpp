@@ -181,10 +181,19 @@ inline SessionReadinessView session_readiness(int32_t id) {
   return hook ? hook(id) : SessionReadinessView{};
 }
 
+constexpr int kMaxHelloAttempts = 32;
+
+inline bool hello_handshake_in_progress(const SessionReadinessView &state) {
+  return !state.extension_responded && state.hello_attempts < kMaxHelloAttempts;
+}
+
 inline const char *ready_diagnosis(const SessionReadinessView &state) {
   if (state.ready && state.scene_ready) return "ready";
   if (state.ready && !state.scene_ready) return "scene_not_ready";
-  if (!state.extension_responded) return "extension_not_loaded";
+  if (!state.extension_responded) {
+    return hello_handshake_in_progress(state) ? "pending/negotiating"
+                                              : "extension_not_loaded";
+  }
   return "ready_lost";
 }
 

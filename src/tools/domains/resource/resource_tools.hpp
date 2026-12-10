@@ -99,6 +99,8 @@ const std::vector<ParamSpec> kResourceImportParams = {
     {"path", "string", "Resource file path to reimport (action='reimport') or to change import options (action='import_options'); for reimport this is an alternative to files", false},
     {"files", "array", "Only with action='reimport': array of resource file paths to reimport; alternative to a single path", false},
     {"options", "object", "Only with action='import_options': non-empty object mapping whitelisted importer option keys to new values (audio loop/compression and texture filter/mipmap families, e.g. loop, loop_begin, loop_end, compression, compress/mode, mipmaps/generate, filter); any other key is rejected", false},
+    {"wait", "boolean", "Only with action='import_status': request terminal wait semantics; when the import state is still pending the response reports wait_state='awaiting_terminal' with a next_action instead of blocking the editor", false},
+    {"timeout_ms", "integer", "Only with action='import_status': upper bound for a terminal wait (0-10000, default 3000)", false},
 };
 
 const std::vector<ParamSpec> kAssignMeshToInstanceParams = {
@@ -486,7 +488,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       .build()));
   v.push_back(make_spec_tool(ToolSpec::builder()
       .name("resource_import")
-      .desc("Queue asset reimports and edit .import options (WritesFile, no confirmation; editor only). action='reimport' queues one file (path) or several (files) through the editor file system and returns the queued count, not completion — poll the file system status to know when it finishes; action='import_options' writes whitelisted keys into the .import [params] section of an already-imported asset and queues a reimport, returning applied keys with reimport queued. Only safe importer keys are accepted (audio loop/compression and texture filter/mipmap families). Example: {\"action\": \"reimport\", \"path\": \"res://assets/tex.png\"} or {\"action\": \"import_options\", \"path\": \"res://assets/jump.wav\", \"options\": {\"loop\": true}}.")
+      .desc("Queue asset reimports and edit .import options (WritesFile, no confirmation; editor only). action='reimport' queues one file (path) or several (files) through the editor file system and returns the queued count, not completion. Files written after the editor's last scan have no .import sidecar; reimport rejects them with a 'run get_editor_files action=scan first' precondition instead of rescanning on the editor main thread. Then poll import_status until import_state_terminal is true; action='import_options' writes whitelisted keys into the .import [params] section of an already-imported asset and queues a reimport, returning applied keys with reimport queued. Only safe importer keys are accepted (audio loop/compression and texture filter/mipmap families). Example: {\"action\": \"reimport\", \"path\": \"res://assets/tex.png\"} or {\"action\": \"import_options\", \"path\": \"res://assets/jump.wav\", \"options\": {\"loop\": true}}.")
       .category("Resources")
       .tags({"resource", "reimport", "import", "options", "asset", "reimport_resource_files", "set_resource_import_options"})
       .side_effect(SideEffect::WritesFile)
@@ -495,7 +497,7 @@ inline std::vector<std::unique_ptr<::godot_autopilot::ToolBase>> make_tools() {
       .handler(resource_ops::handle_import_action)
       .raw_schema(schema::build_action_schema(
           kResourceImportActions, kResourceImportParams,
-          "reimport: queue reimport of one or more files and report pending import_state; import_status: query import terminal state (imported/pending/missing) for a path; import_options: rewrite whitelisted .import [params] keys and queue a reimport"))
+          "reimport: reject unscanned new files with a scan-first precondition, otherwise queue reimport and report pending import_state; import_status: query import state and terminal flag (imported/missing are terminal), with wait=true for terminal wait semantics; import_options: rewrite whitelisted .import [params] keys and queue a reimport"))
       .aliases({
           resource_alias("reimport_resource_files", "resource_import",
                          "reimport"),
