@@ -36,7 +36,7 @@ Read the envelope `ok`, `error`, and `warnings`, and inside `error` read `code`,
 Exit when the root cause is identified, the remediation has been applied, the same call succeeds once, and state is confirmed by a read-back. Exit codes: zero success, one business failure, two environment failure, three usage error, four confirmation required, five declined confirmation, one hundred thirty interrupted.
 
 ## 6. Failure branches
-If diagnostics report an environment failure, fix connectivity before retrying. If it is a usage error, correct flags and arguments. If confirmation_required was returned, reissue the same call with --confirm after reading the summary; if the user declined, stop. If the result is unknown, inspect the job list and read the target state; do not resend.
+If diagnostics report an environment failure, fix connectivity before retrying. If it is a usage error, correct flags and arguments. If confirmation_required was returned, nothing was sent; reissue the same call with --confirm after reading the summary. If the result is unknown, inspect the job list and read the target state; do not resend.
 
 ## 7. Safety and confirmation points
 Confirmation is a gate, not a blanket approval. When a call returns confirmation_required, review tool, target, risk, and arguments, then reissue with --confirm. In non-interactive sessions, a missing confirmation means stop. Never resend a call whose outcome is unknown. Treat destructive, process, code-execute, or game-runtime signals as a stop-and-review point.
