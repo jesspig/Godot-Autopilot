@@ -3,7 +3,7 @@ import path from "node:path";
 
 import os from "node:os";
 
-type TraceRecord = Record<string, unknown>;
+export type TraceRecord = Record<string, unknown>;
 
 function stringField(record: TraceRecord, key: string): string {
   const value = record[key];
