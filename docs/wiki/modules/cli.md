@@ -72,9 +72,9 @@
 
 | 层 | 命令 | 规模 |
 |---|---|---|
-| CLI 单元与契约 | `ctest --preset debug -R "cli_unit|cli_contract"` | `gda_cli_tests` 216 项 + 契约夹具 |
+| CLI 单元与契约 | `ctest --preset debug -R "cli_unit|cli_contract"` | `gda_cli_tests` 219 项 + 契约夹具 |
 | 黄金对比 | `bun tests/cli/golden_compare.ts --exe build/debug/gda-cpp.exe` | [golden.jsonl](../../../tests/data/cli_golden/golden.jsonl) 280 条逐字节比对 |
-| 守卫 | `ctest --preset debug -L guard` | 36 项，含五个守卫的漂移注入自测；`skills_guard` 与 `cross_language_contract_guard` 消费 CLI 契约块 |
+| 守卫 | `ctest --preset debug -L guard` | 38 项，含五个守卫的漂移注入自测；`skills_guard` 与 `cross_language_contract_guard` 消费 CLI 契约块 |
 | 发布路径 | 本地 `cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DGDA_ENABLE_TESTS=OFF` | 产物 `--version` 与 `VERSION` 一致、打包并生成 `sha256sums.txt` |
 
 写路径黄金（如 `install skills`）需要设置 `GDA_GOLDEN_ROOT` 指到可写目录；CI 与真机默认使用系统临时目录。

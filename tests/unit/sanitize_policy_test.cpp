@@ -102,6 +102,18 @@ TEST(SanitizePolicyTest, ExplicitWhitelistKeepsOnlyNamedSensitiveField) {
   EXPECT_TRUE(sensitive_key_is_allowed("API-Token", {"api_token"}));
 }
 
+TEST(SanitizePolicyTest, EnvironmentOnlyAcceptsExplicitBooleans) {
+  using godot_autopilot::sanitize_policy::resolve_enabled;
+  EXPECT_TRUE(resolve_enabled("1", false));
+  EXPECT_TRUE(resolve_enabled("true", false));
+  EXPECT_TRUE(resolve_enabled("YES", false));
+  EXPECT_FALSE(resolve_enabled("0", true));
+  EXPECT_FALSE(resolve_enabled("off", true));
+  EXPECT_TRUE(resolve_enabled("typo", true));
+  EXPECT_FALSE(resolve_enabled("typo", false));
+  EXPECT_TRUE(resolve_enabled(nullptr, true));
+}
+
 TEST(SanitizePolicyTest, PlainValuesPassThroughUnchanged) {
   const godot_autopilot::util::JsonValue value = parse_json(R"("plain")");
   const auto redacted = redact_sensitive_values(value);

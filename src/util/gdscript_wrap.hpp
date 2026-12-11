@@ -117,6 +117,88 @@ inline std::string strip_extends_lines(const std::string &code) {
   return result;
 }
 
+inline bool is_close_scene_identifier_boundary(char c) {
+  return !(std::isalnum(static_cast<unsigned char>(c)) || c == '_');
+}
+
+inline bool has_dynamic_invocation(const std::string &code_view) {
+  static const char *verbs[] = {"call(", "call_deferred(", "apply("};
+  for (const char *verb : verbs) {
+    if (code_view.find(verb) != std::string::npos) return true;
+  }
+  return false;
+}
+
+inline bool has_unsafe_close_scene_call(const std::string &code) {
+  static const std::string target = "close_scene";
+  std::istringstream stream(code);
+  std::string line;
+  while (std::getline(stream, line)) {
+    bool in_single = false;
+    bool in_double = false;
+    bool escaped = false;
+    std::string code_view;
+    std::string string_view;
+    for (size_t i = 0; i < line.size(); ++i) {
+      char c = line[i];
+      if (escaped) {
+        if (in_single || in_double) {
+          code_view += c;
+          string_view += c;
+        }
+        escaped = false;
+        continue;
+      }
+      if (c == 92 && (in_single || in_double)) {
+        escaped = true;
+        code_view += ' ';
+        string_view += ' ';
+        continue;
+      }
+      if (!in_single && !in_double && c == '#') {
+        code_view.append(line.size() - i, ' ');
+        string_view.append(line.size() - i, ' ');
+        break;
+      }
+      if (!in_double && c == 39) {
+        in_single = !in_single;
+        code_view += 32;
+        string_view += 32;
+        continue;
+      }
+      if (!in_single && c == 34) {
+        in_double = !in_double;
+        code_view += 32;
+        string_view += 32;
+        continue;
+      }
+      code_view += (in_single || in_double) ? 32 : c;
+      string_view += (in_single || in_double) ? c : 32;
+    }
+    const bool dynamic_call = has_dynamic_invocation(code_view);
+    for (size_t i = 0; i + target.size() <= line.size(); ++i) {
+      if (line.compare(i, target.size(), target) != 0) continue;
+      const bool before_ok =
+          i == 0 || is_close_scene_identifier_boundary(line[i - 1]);
+      const bool after_ok = i + target.size() == line.size() ||
+                            is_close_scene_identifier_boundary(line[i + target.size()]);
+      if (!before_ok || !after_ok) continue;
+      const bool in_string = string_view[i] == target[0];
+      if (in_string) {
+        if (dynamic_call) return true;
+        continue;
+      }
+      size_t tail = i + target.size();
+      while (tail < code_view.size() &&
+             std::isspace(static_cast<unsigned char>(code_view[tail]))) {
+        ++tail;
+      }
+      if (tail < code_view.size() && code_view[tail] == '(') return true;
+    }
+  }
+  return false;
+}
+
 inline bool has_top_level_func_def(const std::string &code) {
   std::istringstream stream(code);
   std::string line;
@@ -600,18 +682,6 @@ inline DeadlineTransform inject_deadline_checks(const std::string &source) {
     }
     if (!body.empty()) {
       const std::string body_indent = indent + "    ";
-      const size_t inline_colon = find_top_level_colon(body);
-      if (body.compare(0, 3, "if ") == 0 &&
-          inline_colon != std::string::npos) {
-        out.push_back(current);
-        continue;
-      }
-      if (body.find(';') != std::string::npos ||
-          body.find("else:") != std::string::npos ||
-          body.find("elif ") != std::string::npos) {
-        out.push_back(current);
-        continue;
-      }
       out.push_back(indent + head + ":");
       out.push_back(body_indent + loop_check);
       out.push_back(body_indent + body);

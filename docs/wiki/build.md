@@ -6,7 +6,7 @@ tags:
   - 构建
   - CMake
   - 部署
-timestamp: "2026-12-06T16:34:57+08:00"
+timestamp: "2026-12-11T17:59:12+08:00"
 resource:
   - CMakeLists.txt
   - CMakePresets.json
@@ -63,7 +63,7 @@ resource:
 
 升版：递增规则见 [`AGENTS.md`](../../AGENTS.md)「版本号规则」（固定 `0.y.x`，默认只增 `x`，只有用户明确要求才增 `y`）；只改根 `VERSION`，随后重新 configure（CLI 版本与技能资产均由 C++ 构建/生成管线派生）。去掉 `-dev` 后缀需用户明确许可。
 
-开发期 `VERSION` 可带 `-dev` 后缀（当前开发版 `0.3.8-dev`），`GDA_VERSION`、CLI `CLI_VERSION` 与 `gda status` 原样显示，用于区分开发版与正式版。`.github/workflows/release.yml` 的 validate 校验 tag 与 `VERSION` 完全一致，带后缀无法发布。
+开发期 `VERSION` 可带 `-dev` 后缀（当前正式版 `0.3.8`，无后缀），`GDA_VERSION` 与 `gda --version` 原样显示，用于区分开发版与正式版。`.github/workflows/release.yml` 的 validate 校验 tag 与 `VERSION` 完全一致，带后缀无法发布。
 
 ### 版本与 LTO 的单一事实源与 CI 断言
 
@@ -139,7 +139,7 @@ resource:
 
 | job | 内容 |
 |---|---|
-| validate | 校验 tag 与根 `VERSION` 一致（`v` 前缀可选：`v0.3.7` / `0.3.7` ↔ `0.3.7`，版本号以根 `VERSION` 为准，当前开发版 `0.3.8-dev`，带 `-dev` 后缀无法发布），不一致 fail |
+| validate | 校验 tag 与根 `VERSION` 一致（`v` 前缀可选：`v0.3.7` / `0.3.7` ↔ `0.3.7`，版本号以根 `VERSION` 为准，当前正式版 `0.3.8`，带 `-dev` 后缀无法发布），不一致 fail |
 | test | `Docs guards` 步骤前置（`wiki_guard` 含自测 + `source_manifest_guard` + `install_docs_guard`，排在 Configure/Build 之前），随后五组测试门（`-L guard` / `-L "unit|boundary"` / `-L integration` / `-L gcp_contract` / `-L cli`）+ `test_inventory_guard` + 数值基线核对，任一失败即中止发布 |
 | build | 同 CI 环境（Ninja/sccache/msvc-dev-cmd，ninja 由 `seanmiddleditch/gha-setup-ninja@v5` 提供，故 `resolvePreset` 恒选 `release`；checkout 带 `submodules: true`，缓存同 CI 改为 `key: submodules-release-${{ runner.os }}-${{ steps.submodules.outputs.shas }}`），Release 构建后按精确文件名上传各平台库 artifact（天然排除 pdb） |
 | cli | 5 个目标的 CMake 构建 C++ 独立二进制（`windows-x64` / `linux-x64` / `linux-x64-musl` / `macos-arm64` / `macos-x64`），macOS 产物 ad-hoc 签名（`codesign --force --sign -`），各自打 zip/tar.gz 后上传 artifact；二进制名带根 `VERSION` |
@@ -185,7 +185,7 @@ macOS runner 为 ARM64，preset 设 `CMAKE_OSX_ARCHITECTURES=x86_64;arm64` 编�
 
 - **源清单聚合机制（10-21 引入）**：`add_library` 的源清单拆到 `cmake/sources/` 下的若干清单文件，由根 `CMakeLists.txt` 依次 `include` 拼成目标源列表——`gda_core.cmake`（基础业务源）、`api_core.cmake` / `api_contract.cmake` / `api_storage.cmake` / `api_transport.cmake` / `api_cli.cmake`（各并行分支独占维护新增编译单元；空清单已清理）；`tests/CMakeLists.txt` 侧对应 `gda_unit_sources.cmake` 与 `api_unit_*.cmake`。目的是让并行开发同一插件的分支各自登记新增 `.cpp`，避免在同一文件里产生归并冲突。
 
-- **skill 内容嵌入头**：技能正文存于仓库根 `skills/` 标准目录（1 张入口卡 + 23 篇 references，含 8 个 recipe，共 24 个 .md；`SKILL_COUNT=1` 指技能书册数，**不进 add_library**），`cmake/skill_gen.cmake` 在构建期经 `tools/embed_skills.ts`（Bun 执行）生成 `build/<preset>/generated/skill_content_embedded.h`（gitignore 覆盖）；`add_dependencies(godot-autopilot gda_skill_embed_header)` 保证生成先于编译；
+- **skill 内容嵌入头**：技能正文存于仓库根 `skills/` 标准目录（1 张入口卡 + 4 册领域技能 + 23 篇 references，含 8 个 recipe，共 28 个 .md；`SKILL_COUNT=5` 指技能书册数，**不进 add_library**），`cmake/skill_gen.cmake` 在构建期经 `tools/embed_skills.ts`（Bun 执行）生成 `build/<preset>/generated/skill_content_embedded.h`（gitignore 覆盖）；`add_dependencies(godot-autopilot gda_skill_embed_header)` 保证生成先于编译；
 - 私有头文件目录：`${CMAKE_SOURCE_DIR}/src`；
 - 链接库（PRIVATE）：`godot-cpp` 与 GDA 自研本机协议栈（长度前缀 JSON IPC）；
 - MSVC（含 clang-cl）额外 `target_link_options "/WHOLEARCHIVE:$<TARGET_FILE:godot-cpp>"`（`CMakeLists.txt:100`）—— 强制导出 godot-cpp 全部符号，防止 GDExtension 入口符号被链接器裁剪；

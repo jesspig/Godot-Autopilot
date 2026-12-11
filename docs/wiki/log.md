@@ -1,8 +1,15 @@
 # 维护日志摘要
 
-> 详细记录见 `changelog/<YYYY-MM-DD>-log.md`，每条记录 `<YYYY-MM-DD-HH>` 精确到小时；本摘要仅保留最近 7 天（按有变更的日期段计，最新一段 2026-12-06；更早的批次留档在 changelog 目录，如 [2026-10-10-log.md](changelog/2026-10-10-log.md)）。
+> 详细记录见 `changelog/<YYYY-MM-DD>-log.md`，每条记录 `<YYYY-MM-DD-HH>` 精确到小时；本摘要仅保留最近 7 天（按有变更的日期段计，最新一段 2026-12-11；更早的批次留档在 changelog 目录，如 [2026-10-10-log.md](changelog/2026-10-10-log.md)）。
 >
 > changelog 内的相对链接指向记录当时的源码路径；部分目标已随后续重构删除或迁移，按历史记录阅读，不代表当前文件布局。
+
+## 2026-12-11
+
+- **0.3.8 发布收口**：根 `VERSION` 去 `-dev` 后缀为 `0.3.8`，`generated/version.hpp` 的 `GDA_VERSION` 由重新 configure 派生；README 版本钉同步为 `0.3.8`。新增发布说明 [release-notes/0.3.8.md](../release-notes/0.3.8.md)，汇总 C++ CLI 迁移、技能册拆分、发布签名撤除、CI/Release 三平台矩阵与安全/e2e/工程加固。`build.md` / `tool_surface_report.md` / `modules/ports.md` 的“当前版本”表述与 `timestamp` 同步。本轮只更新版本与文档，发布动作另行执行。详见 [changelog/2026-12-11-log.md](changelog/2026-12-11-log.md)。
+- **别名退役移除虚构版本承诺**：`tool_lifecycle` 的 `0.4.0` / `0.6.0` 版本窗口与「`0.y.x` 默认只递增 `x`」的迭代路线冲突，改为「别名按显式清理流程退役，不绑定具体版本」；两个常量置空，结果在字段为空时不下发版本标记，并同步相关测试、工具面文档与 0.3.8 发布说明。`skill_gen_test` 保留这两个字面量作禁止回流的漂移词；历史发布说明不回溯改写。详见 [changelog/2026-12-11-log.md](changelog/2026-12-11-log.md)。
+- **文档与代码一致性审计**：修正技能书口径（5 册 / 28 个 `.md` / `SKILL_COUNT=5`）、`skill_gen` 用例清单旧名、README 中已失效的 `bunx` 安装入口，并按运行时 `ctest -N` 刷新测试计数（1604）与高风险档位数（24）；核对一致的 CLI 命令面、macOS universal 产物、冻结契约字符串等未改动。四个文档守卫及自测 8/8、技能与契约单测 27/27 通过。详见 [changelog/2026-12-11-log.md](changelog/2026-12-11-log.md)。
+- **遗留测试红灯收口**：删除 `gdscript_wrap.hpp` 的违规 C++ 注释使 `comment_guard` 通过；用当前 CLI 重采 CLI 黄金样本，修复技能摘要 golden 失配；`JobSequenceTest` 12 项系本机 Temp 目录导致 gtest 捕获 stdout 失败，改用项目内可写临时目录后通过，不动源码。全量 ctest 全绿（1 跳过、1 禁用）。详见 [changelog/2026-12-11-log.md](changelog/2026-12-11-log.md)。
 
 ## 2026-12-06
 

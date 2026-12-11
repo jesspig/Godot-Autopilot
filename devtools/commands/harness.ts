@@ -3,7 +3,7 @@ import path from "node:path";
 
 import os from "node:os";
 
-type TraceRecord = Record<string, unknown>;
+export type TraceRecord = Record<string, unknown>;
 
 function stringField(record: TraceRecord, key: string): string {
   const value = record[key];
@@ -224,16 +224,13 @@ export function parseTraceJsonl(text: string): CoverageTraceRecord[] {
   return records;
 }
 
-export function readCliCoverageRecords(
+export function readRoundCoverageRecords(
   records: TraceRecord[],
   startedAtMs?: number,
 ): CoverageTraceRecord[] {
   const scoped: CoverageTraceRecord[] = [];
   for (const record of records) {
-    if (stringField(record, "source") !== "cli") continue;
     if (stringField(record, "kind") !== "tool_call") continue;
-    const started = numberField(record, "wall_start_ms");
-    if (startedAtMs !== undefined && started > 0 && started < startedAtMs) continue;
     scoped.push({
       tool: stringField(record, "tool") || stringField(record, "name"),
       kind: "tool_call",
@@ -244,8 +241,15 @@ export function readCliCoverageRecords(
   return scoped;
 }
 
+export function readCliCoverageRecords(
+  records: TraceRecord[],
+  startedAtMs?: number,
+): CoverageTraceRecord[] {
+  return readRoundCoverageRecords(records, startedAtMs);
+}
+
 export function parseRoundStartMs(roundName: string): number | undefined {
-  const match = /^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})$/.exec(roundName);
+  const match = /^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})(?:-(\d{2}))?$/.exec(roundName);
   if (match === null) return undefined;
   const timestamp = new Date(
     Number(match[1]),
@@ -363,7 +367,7 @@ export function runHarnessCoverage(
     traceText = result.stdout;
     records = parseTraceJsonl(traceText);
   } else {
-    records = readCliCoverageRecords(deps.cliRecords ?? readTraceRecords(), roundStartMs);
+    records = readRoundCoverageRecords(deps.cliRecords ?? readTraceRecords(), roundStartMs);
     traceText = `${records
       .map((record) =>
         JSON.stringify({

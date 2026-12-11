@@ -58,8 +58,6 @@ ToolAlias make_alias(const std::string &name, const std::string &canonical) {
   ToolAlias alias;
   alias.name = name;
   alias.canonical = canonical;
-  alias.deprecated_since = "0.4.0";
-  alias.removal_version = "0.6.0";
   return alias;
 }
 
@@ -189,8 +187,8 @@ TEST_F(AliasResolutionTest, RenameAliasReturnsCanonicalResult) {
   const godot_autopilot::util::JsonValue result = call("old_echo_name", object());
   EXPECT_EQ(string_field(result, "deprecated_alias"), "old_echo_name");
   EXPECT_EQ(string_field(result, "canonical_name"), "alias_target_echo");
-  EXPECT_EQ(string_field(result, "alias_removal_version"), "0.6.0");
-  EXPECT_EQ(string_field(result, "deprecated_since"), "0.4.0");
+  EXPECT_EQ(result.Find("alias_removal_version"), nullptr);
+  EXPECT_EQ(result.Find("deprecated_since"), nullptr);
   const godot_autopilot::util::JsonValue *echo = result.Find("echo");
   ASSERT_NE(echo, nullptr);
   EXPECT_TRUE(echo->IsObject());
@@ -276,7 +274,7 @@ TEST_F(AliasResolutionTest, ToolDetailReportsAliasMetadata) {
   std::cout << "[alias-detail] " << detail.Dump() << "\n";
   EXPECT_EQ(string_field(detail, "deprecated_alias"), "old_echo_name");
   EXPECT_EQ(string_field(detail, "canonical_name"), "alias_target_echo");
-  EXPECT_EQ(string_field(detail, "alias_removal_version"), "0.6.0");
+  EXPECT_EQ(detail.Find("alias_removal_version"), nullptr);
   const godot_autopilot::util::JsonValue *tool = detail.Find("tool");
   ASSERT_NE(tool, nullptr);
   EXPECT_EQ(string_field(*tool, "name"), "alias_target_echo");

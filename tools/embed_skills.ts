@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-const SKILL_COUNT = 1;
+const SKILL_COUNT = 5;
 const NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const MAX_NAME_LEN = 64;
 const MAX_DESCRIPTION_LEN = 1024;
@@ -462,7 +462,7 @@ function chooseDelimiter(entries: EmbeddedSkill[]): string {
 
 function renderHeader(entries: EmbeddedSkill[], delimiter: string): string {
   const lines = [
-    "// 由 tools/embed_skills.py 生成，勿手改。",
+    "// 由 tools/embed_skills.ts 生成，勿手改。",
     "// 源：skills/ 的各册目录（SKILL.md 与 references/、scripts/ 下的文件）",
     "#pragma once",
     "#include <string>",

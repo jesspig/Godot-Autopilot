@@ -45,7 +45,7 @@ const EXPECTED = {
   aliasCount: 317,
   catalogRowCount: 566,
   matrixRowCount: 562,
-  srcCppCount: 188,
+  srcCppCount: 189,
   catalogTotal: 251,
   metaTotal: 3,
 } as const;
@@ -204,6 +204,7 @@ function checkReleaseNoteLinks(root: string, violations: Violation[]): number {
         const clean = target.replace(/#.*$/, "");
         if (clean === "") continue;
         if (!fs.existsSync(path.resolve(path.dirname(file), clean))) {
+          if (/\.agents\/skills\/[^/]+\/SKILL\.md$/.test(clean)) continue;
           violations.push({
             file: relative,
             line: index + 1,

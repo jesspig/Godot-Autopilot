@@ -19,7 +19,7 @@ resource: src/
 - **命名空间**：`godot_autopilot`（工具子命名空间 `<模块>_ops`，如 `godot_autopilot::scene_ops`）
 - **前缀**：核心常量 `GDA_*`（如 `GDA_DEFAULT_PORT`）；运行时协议 `gda:*`；导出宏 `GDA_EXPORT`
 - **产物与目录**：CMake 目标 `godot-autopilot`，部署到目标 Godot 工程的 `addons/godot-autopilot/`（`--project` 指定，口径见 [构建与部署](build.md)）
-- **工具命名**：约定 `<动词>_<类别>_<维度>_<对象>_<修饰>`（snake_case，**以动词置首为主导**，如 `create_scene_node`、`intersect_physics_2d_ray`、`set_input_map_action_deadzone`）；247 个域工具名段数随粒度自然变化（2-8 段，如 `read_file` / `add_physics_3d_body_collision_exception`），`signal_connect`/`property_set` 等少量短名为规范内保留的名词前置形态
+- **工具命名**：工具名一律 snake_case；以动词置首为主导（`create_scene_node` / `set_input_map_action_deadzone` / `intersect_physics_2d_ray`），并保留历史形成的域/名词前置形态（`editor_*`、`resource_*`、`signal_*`、`property_*`、`os_*`、`audio_*`、`game_*`、`physics_*`、`image_*`、`mesh_*`、`multimesh_*`、`script_*`、`csharp_*`、`dotnet_*`、`animation_*`、`nav_*`、`astar_*`、`tween_*`、`font_*`、`text_*`、`texture_*`、`shaped_*`、`node_*`、`scene_*`、`display_*`、`print_*`、`debugger_*`、`review_*`、`build_*`、`pack_*`、`click_*`、`bake_*`、`render_*`、`system_*`、`code_*`、`search_*`）；段数随粒度自然变化（1-8 段，如 `font`）。`register_all_test` 的 `ToolNamingConventionTest` 遍历真实注册表强制这条规范与保留清单，新增工具名须同步更新允许集合与本页面
 - **头文件 include guard**：`GODOT_AUTOPILOT_<MODULE>_HPP`
 
 ## 日志

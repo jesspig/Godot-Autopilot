@@ -2,8 +2,10 @@
 #define GODOT_AUTOPILOT_RID_REGISTRY_HPP
 
 #include <cstdint>
+#include <string>
 
 #include <godot_cpp/variant/rid.hpp>
+#include "util/error_util.hpp"
 #include "util/json_value.hpp"
 #include <unordered_map>
 
@@ -36,6 +38,18 @@ private:
 template <typename Domain> inline RidStore &rid_store() {
   static RidStore store;
   return store;
+}
+
+inline std::string unresolved_rid_hint(const char *key) {
+  return std::string("missing or invalid required parameter: ") + key +
+         " — pass the GDA RID store handle returned by an earlier tool result "
+         "(for example physics_query intersect_ray space_rid or "
+         "get_physics_2d_space_direct_state space_rid), not an engine raw RID "
+         "id from engine_raw_rid or a physics query hit rid";
+}
+
+inline godot_autopilot::util::JsonValue rid_required_error(const char *key) {
+  return util::error_json(unresolved_rid_hint(key));
 }
 
 template <typename Domain>

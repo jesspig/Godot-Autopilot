@@ -47,7 +47,7 @@ Every command prints this envelope: `ok`, `command`, `data`, `error` (with
 `code`, `message`, `retryable`, `request_sent`), `meta` and `warnings`. Use the
 raw option for the business payload alone. Exit codes: 0 success, 1 tool or
 business failure, 2 transport/environment failure, 3 usage error, 4 confirmation
-required, 5 user declined, 130 interrupted.
+required, 130 interrupted.
 
 ## 长任务
 

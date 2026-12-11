@@ -178,7 +178,13 @@ int install_plugin(const CommandContext& context) {
     gda::cli::platform::fs_remove_tree(temp, error);
     return report_failure(context, "install", error, std::string(), 3, false, false);
   }
-  if (options.option_boolean("offline")) source = "cache";
+  const bool offline = options.option_boolean("offline");
+  if (offline && (source == "online" || (source == "auto" && !source_text.empty()))) {
+    gda::cli::platform::fs_remove_tree(temp, error);
+    return report_failure(context, "install", "--offline cannot be combined with --source " + source_text + ".",
+                          std::string(), 3, false, false);
+  }
+  if (offline) source = "cache";
 
   std::string archive_path;
   std::string origin;

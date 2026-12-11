@@ -54,6 +54,7 @@ The plugin listens only on loopback or a local Unix socket; each connection auth
 
 ## Documentation
 
+- Pinned source ref: github:jesspig/Godot-Autopilot#0.3.8 — install the matching `gda` release binary from that tag, or build from source; see [INSTALL.md](INSTALL.md).
 - [INSTALL.md](INSTALL.md) — install, manual release, and source build.
 - [docs/wiki/](docs/wiki/index.md) — architecture, modules, tests, and conventions.
 - [CLI reference](docs/wiki/modules/cli.md) — commands, envelopes, and exit codes.

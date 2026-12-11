@@ -1,7 +1,9 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "app/commands/context.hpp"
@@ -27,8 +29,29 @@ std::string temp_root() {
   std::string current;
   std::string error;
   if (!gda::cli::platform::fs_current_directory(current, error)) return std::string(".");
-  return gda::cli::platform::path_join(current, "gda_test_tmp");
+  return gda::cli::platform::path_join(current, ".t");
 }
+
+class ScopedEnvironment {
+ public:
+  explicit ScopedEnvironment(std::string_view name) : name_(name) {
+    was_set_ = gda::cli::platform::env_get(name_, value_);
+  }
+
+  ~ScopedEnvironment() {
+    std::string error;
+    if (was_set_) {
+      gda::cli::platform::env_set(name_, value_);
+    } else {
+      gda::cli::platform::env_set(name_, std::string_view());
+    }
+  }
+
+ private:
+  std::string name_;
+  std::string value_;
+  bool was_set_ = false;
+};
 
 void put_u16(std::string& out, std::uint16_t value) {
   out.push_back(static_cast<char>(value & 0xFFu));
@@ -121,6 +144,7 @@ std::vector<std::string> list_tree(const std::string& root) {
 class InstallUpdateTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    github_base_guard_ = std::make_unique<ScopedEnvironment>("GDA_GITHUB_BASE");
     root_ = gda::cli::platform::path_join(
         temp_root(), "gda-install-" + std::to_string(gda::cli::platform::process_current_pid()) + "-" +
                          std::to_string(gda::cli::platform::clock_now_millis()));
@@ -132,6 +156,7 @@ class InstallUpdateTest : public ::testing::Test {
   void TearDown() override {
     std::string error;
     gda::cli::platform::fs_remove_tree(root_, error);
+    github_base_guard_.reset();
   }
 
   CommandContext context(std::initializer_list<const char*> argv) {
@@ -203,6 +228,7 @@ class InstallUpdateTest : public ::testing::Test {
   std::string root_;
   std::string project_;
   gda::cli::spec::OptionsView options_;
+  std::unique_ptr<ScopedEnvironment> github_base_guard_;
 };
 
 
@@ -241,8 +267,27 @@ TEST_F(InstallUpdateTest, ReleaseAssetReportsEveryTagFailure) {
   gda::cli::services::archive::ReleaseAsset asset;
   std::string error;
   EXPECT_FALSE(gda::cli::services::archive::download_release_asset("skills.zip", "0.3.8-dev", project_, asset, error));
-  EXPECT_NE(error.find("no source could provide skills.zip v0.3.8-dev"), std::string::npos);
+  EXPECT_NE(error.find("GDA_GITHUB_BASE must use https and point to github.com"), std::string::npos);
   EXPECT_TRUE(asset.path.empty());
+  gda::cli::platform::env_set("GDA_GITHUB_BASE", "");
+}
+
+TEST_F(InstallUpdateTest, ReleaseAssetRejectsRedirectedBaseUrls) {
+  const char* rejected[] = {
+      "https://evil.example/releases",
+      "http://github.com/releases",
+      "https://github.com.evil.example/releases",
+      "https://github.com:8443/releases",
+      "github.com/releases",
+  };
+  for (const char* base : rejected) {
+    ASSERT_TRUE(gda::cli::platform::env_set("GDA_GITHUB_BASE", base));
+    gda::cli::services::archive::ReleaseAsset asset;
+    std::string error;
+    EXPECT_FALSE(gda::cli::services::archive::download_release_asset(
+        "skills.zip", "0.3.8-dev", project_, asset, error)) << base;
+    EXPECT_NE(error.find("GDA_GITHUB_BASE"), std::string::npos) << base;
+  }
   gda::cli::platform::env_set("GDA_GITHUB_BASE", "");
 }
 

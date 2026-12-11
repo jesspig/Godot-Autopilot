@@ -1,11 +1,11 @@
 ---
 name: godot-autopilot
-description: "Entry skill for Godot Autopilot (GDA): probe, discover tools, call with confirmation, change-observe-verify. Use when driving Godot via gda; load only the matching reference."
+description: "Entry point for Godot Autopilot: check the live connection, confirm CLI and tool discovery, route to a domain skill. Use when driving Godot through gda, checking connectivity, or finding the right GDA skill; not for concrete edits, runtime debugging, installation, or repository maintenance."
 ---
 
 # Godot Autopilot
 
-Godot Autopilot (GDA) exposes a running Godot editor through one local `gda` CLI. Every operation is a CLI command that prints a JSON envelope. Load only the reference matching the task; do not load them all.
+Godot Autopilot (GDA) exposes a running Godot editor through one local `gda` CLI. Every operation is a CLI command that prints a JSON envelope. This entry only covers connection, discovery, safety, and routing; domain details live in the matching skill.
 
 ## Start here
 
@@ -15,11 +15,7 @@ gda status --format json
 gda commands --json
 ```
 
-`gda ping` proves the control plane is reachable; `gda status --format json` is the connection record; `gda commands --json` is the authoritative command and flag list. Never invent a command that is not in it.
-
-## Discover tools, never guess
-
-Tool names and counts change with the CLI. Discover first, then read the schema before the first call.
+`gda ping` proves the control plane is reachable; `gda status --format json` is the connection record; `gda commands --json` is the authoritative command and flag list. Never write a command you have not seen in it.
 
 ```bash
 gda tool list
@@ -28,62 +24,25 @@ gda tool describe <tool>
 gda tool call <tool> --args '<json>'
 ```
 
-List the canonical catalog, search by object before adding a verb, and read the schema before the first call. A remembered name may be a legacy alias; resolve it with describe/search and prefer the canonical name. Try synonyms before concluding a tool is missing. Details in `references/tools.md`.
+List the canonical catalog, search by object, and read the schema before the first call. A remembered name may be a legacy alias; resolve it with search/describe and prefer the canonical name. Tool syntax and alias rules belong to `gda-tooling-cli`.
 
 ## Engine documentation
 
-Never write an unfamiliar engine API from memory:
-
-```bash
-gda docs search <query>
-gda docs class <name> --member <text>
-```
-
-`gda docs status` shows the resolved engine and cache; `gda docs sync` refreshes it. Pass `--godot` when the project pin and the binary differ.
+Never write an unfamiliar engine API from memory: `gda docs search <query>` and `gda docs class <name> --member <text>`. `gda docs status` shows the resolved engine and cache; `gda docs sync` refreshes it. Pass `--godot` when the project pin and the binary differ.
 
 ## Confirmation and safety
 
-High-risk effects return `confirmation_required` with a summary instead of executing. Review it, then re-run the same command with `--confirm`. A missing `--confirm` in a non-interactive session stops the command without sending anything.
+High-risk effects return `confirmation_required` with a summary instead of executing. Review the summary, then re-run the same command with `--confirm`. High-risk classes are `destructive`, `process`, `code_execute`, and `game_runtime`. Review each item individually, read the target back after writes, and do not resend a side-effecting call when the result is unknown. Never bypass the gate with an alias or another tool.
 
-```bash
-gda tool call <tool> --args '<json>' --confirm
-```
+When a command fails unexpectedly, run `gda doctor` to check the control plane and diagnose the failure. Long-running work returns a job handle: track it with `gda job` instead of blocking or resending.
 
-- High-risk classes (`destructive`, `process`, `code_execute`, `game_runtime`) are stop-and-review signals.
-- Review the summary, confirm each item individually, read the target back after writes, and do not resend a side-effecting call when the result is unknown. Details in `references/safety.md`.
+## Routing
 
-## Watch the engine and recover
+| Task | Skill |
+| --- | --- |
+| CLI syntax, envelope, args-file, jobs, tool discovery and aliases, offline mode | `gda-tooling-cli` |
+| Plugin setup, scenes, nodes, GDScript, resources, TileMap/animation/audio/UI, C# builds | `gda-scene-script` (setup also in `gda-workflow-safety`) |
+| Running games, input injection, captures, debugging, tests, RID/physics/navigation | `gda-runtime-debug` |
+| Confirmation, error recovery, long-running jobs, safe refactor, skills sync | `gda-workflow-safety` |
 
-```bash
-gda doctor
-gda job
-```
-
-`gda doctor` diagnoses the environment; `gda doctor run --offline --ci` gives a stable machine-readable report. Long calls return a job id: track it with `gda job list`, `gda job wait`, `gda job status` and `gda job cancel`. Read logs with `gda logs editor`, `gda logs game`, `gda logs plugin` or `gda logs cli`. See `references/cli.md` and `references/debugging.md`.
-
-## Change / observe / verify
-
-1. Change the project with a CLI command or tool call.
-2. Observe with a read-back, a capture, or logs.
-3. Diagnose, fix, and observe again until the result matches intent.
-4. Validate with the relevant test, debug or verify command before declaring success.
-
-## Task routing
-
-| Task | Reference | First move |
-|---|---|---|
-| Install, connect, skills, plugin | `references/setup.md` | `gda doctor run --offline --ci` |
-| CLI syntax, envelope, args-file, jobs | `references/cli.md` | `gda commands --json` |
-| Confirmation and error recovery | `references/safety.md` | `gda tool describe <tool>` |
-| Offline and air-gapped use | `references/offline.md` | `gda doctor run --offline` |
-| Tool discovery and aliases | `references/tools.md` | `gda tool search <query>` |
-| Scenes, nodes, properties, signals | `references/scene.md` | `gda scene tree` |
-| GDScript create, patch, run, reload | `references/scripting.md` | `gda script list` |
-| Resources, import, rename, UID | `references/resources.md` | `gda resource inspect --path <path>` |
-| Run game, input, capture, logs | `references/runtime.md` | `gda game status` |
-| Debug, trace, report | `references/debugging.md` | `gda debug status` |
-| Tests and runs | `references/testing.md` | `gda test list` |
-| Long jobs and recovery | `references/workflows.md` | `gda job list` |
-| TileMap, animation, audio, UI | `references/content.md` | `gda tool search <query>` |
-| C# build loop | `references/csharp.md` | `gda doctor run --ci` |
-| Servers, RIDs, physics, navigation | `references/servers.md` | `gda tool search <query>` |
+Load only the skill that matches the task; do not pull every reference into context.

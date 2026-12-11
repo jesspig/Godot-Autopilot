@@ -66,3 +66,6 @@ node_modules/
 gda_test_tmp/
 # Evidence is one-shot task output; never commit (CI writes to tests/engine/out/).
 evidence/
+
+# IPC socket 临时文件
+*.sock

@@ -1,5 +1,5 @@
 ---
-name: gda-game-develop
+name: game-develop
 description: "用工具链自主创作并交付可上架的游戏，含自主生成美术与音频并按评审维度自检。何时用：做个游戏/开发游戏/Game Jam/抽题做游戏/游戏原型/实现主题/做完 demo/写 SUBMISSION.md/长程开发/冲奖；不适用于改工具源码或端到端测试本身。"
 ---
 

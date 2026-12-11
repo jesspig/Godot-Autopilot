@@ -95,8 +95,8 @@ TEST(ToolLifecycleBuilderTest, RejectsDerivedFlagsAndMismatchedRisk) {
 }
 
 TEST(ToolLifecycleVersionTest, ConstantsAreCentralized) {
-  EXPECT_STREQ(godot_autopilot::tool_lifecycle::kDeprecatedSince, "0.4.0");
-  EXPECT_STREQ(godot_autopilot::tool_lifecycle::kRemovalVersion, "0.6.0");
+  EXPECT_STREQ(godot_autopilot::tool_lifecycle::kDeprecatedSince, "");
+  EXPECT_STREQ(godot_autopilot::tool_lifecycle::kRemovalVersion, "");
 }
 
 TEST(ToolPipelineTraitsTest, AttachImageDataTopLevel) {

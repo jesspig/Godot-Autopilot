@@ -79,6 +79,10 @@ interface WhitelistEntry {
 }
 
 const BOOKS = [
+  "gda-runtime-debug",
+  "gda-scene-script",
+  "gda-tooling-cli",
+  "gda-workflow-safety",
   "godot-autopilot",
 ];
 
@@ -477,21 +481,26 @@ function checkEntryCard(file: string, content: string, violations: Violation[]):
       violations.push({ file, line: 1, rule: "entry-cli-only", message: entry.message });
     }
   }
-  const routingRows = content.split(/\r?\n/).filter((line) => /^\s*\|.*references\//.test(line)).length;
+  const routingRows = content.split(/\r?\n/).filter((line) => {
+    if (!/^\s*\|/.test(line)) return false;
+    return BOOKS.some((book) => book !== "godot-autopilot" && line.includes(book));
+  }).length;
   if (routingRows < 3) {
     violations.push({
       file,
       line: 1,
       rule: "entry-routing",
-      message: "entry card must route first-level domains to references in a table",
+      message: "entry card must route first-level domains to domain skills in a table",
     });
   }
 }
 
 function checkRecipes(label: string, files: Tree, violations: Violation[]): void {
   for (const id of RECIPE_IDS) {
-    const relative = `godot-autopilot/references/recipes/${id}.md`;
-    const content = files[relative];
+    const suffix = `references/recipes/${id}.md`;
+    const found = Object.keys(files).find((relative) => relative.endsWith(suffix));
+    const relative = found ?? `godot-autopilot/${suffix}`;
+    const content = found === undefined ? undefined : files[found];
     if (content === undefined) {
       violations.push({
         file: `${label}/${relative}`,

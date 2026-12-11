@@ -89,8 +89,10 @@ const THREAD_CONTEXT_RULES: ReadonlyArray<readonly [string, Context, string]> = 
   ["src/tools/base/tool_catalog.cpp", CTX_MAIN, "工具目录是纯数据索引。"],
   ["src/tools/base/tool_catalog.hpp", CTX_MAIN, "工具目录是纯数据索引。"],
   ["src/tools/base/tool_registry.hpp", CTX_MAIN, "工具注册表只保存静态描述数据。"],
-  ["src/tools/*_ops.cpp", CTX_MAIN, "领域工具 handler 经 dispatch 提交到主线程队列执行。"],
-  ["src/tools/*_ops.hpp", CTX_MAIN, "领域工具头文件，实现随同名 _ops.cpp 同线程。"],
+  ["src/tools/domains/*/*_ops.cpp", CTX_MAIN, "领域工具 handler 经 dispatch 提交到主线程队列执行。"],
+  ["src/tools/domains/*/*_ops.hpp", CTX_MAIN, "领域工具头文件，实现随同名 _ops.cpp 同线程。"],
+  ["src/tools/base/*_ops.cpp", CTX_MAIN, "基础运行时 handler 经主线程队列或调试器回调执行。"],
+  ["src/tools/base/*_ops.hpp", CTX_MAIN, "基础运行时头文件，实现随同名 _ops.cpp 同线程。"],
   ["src/tools/*_tools.hpp", CTX_MAIN, "工具描述头文件，只保存静态描述数据。"],
   ["src/prompts/*", CTX_MAIN, "prompt 构造体经 CommandQueue 提交到主线程执行。"],
   ["src/resources/*", CTX_MAIN, "资源读取体经 CommandQueue 主线程预算提交执行。"],
@@ -114,6 +116,7 @@ const FOREIGN_MAIN_THREAD_SCOPES: ReadonlyMap<string, ReadonlySet<string>> = new
 
 const GODOT_API_PATTERNS: ReadonlyArray<readonly [string, string]> = [
   ["godot::", "\\bgodot::[A-Za-z_]\\w*"],
+  ["using namespace godot", "\\b(?:Engine|OS|FileAccess|DirAccess|ResourceLoader|ResourceSaver|SceneTree|Input|Time|DisplayServer|TranslationServer|ProjectSettings|ClassDB|GDScript|TCPServer|StreamPeerTCP|JSON|RegEx|PackedScene|Node|Control|RefCounted|Object|String|StringName|NodePath|Callable|Signal|Variant|Array|Dictionary)::[A-Za-z_]\\w*"],
 ];
 
 const CROSS_FILE_EXEMPTIONS: ReadonlyArray<readonly [RegExp, string]> = [
@@ -583,6 +586,11 @@ function runSelfTests(): number {
   if (!hits.some((hit) => hit[4].split("::").at(-1) === "f")) {
     const scopes = JSON.stringify([...new Set(hits.map((hit) => hit[4]))].sort());
     console.error(`self-test FAIL: 违规且函数链含 f/${hits.length} 条, 函数链 ${scopes}`);
+    return 1;
+  }
+  const bareCall = "namespace godot_autopilot {\nvoid f() { using namespace godot; auto* e = Engine::get_singleton(); }\n}";
+  if (scanFile(fixtureRel, bareCall).length === 0) {
+    console.error("self-test FAIL: using namespace godot bare Engine:: call not detected");
     return 1;
   }
   const badAtGlobalScope = "auto* o = godot::OS::get_singleton();";

@@ -1,5 +1,6 @@
 #include "core/transport/ipc_framing.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
@@ -78,6 +79,12 @@ bool load_frame_limits(std::size_t unauthenticated_bytes,
   }
   if (resolved_unauthenticated > resolved_authenticated) {
     error = "GDA_IPC_UNAUTH_FRAME_BYTES must not exceed GDA_IPC_AUTH_FRAME_BYTES";
+    return false;
+  }
+  const std::size_t handshake_ceiling =
+      std::min<std::size_t>(64 * 1024, resolved_authenticated / 8);
+  if (resolved_unauthenticated > handshake_ceiling) {
+    error = "GDA_IPC_UNAUTH_FRAME_BYTES must stay below the authenticated frame limit";
     return false;
   }
   g_unauthenticated_frame_bytes = resolved_unauthenticated;

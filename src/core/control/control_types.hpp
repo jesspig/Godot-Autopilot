@@ -127,43 +127,75 @@ inline std::int64_t param_int(const gcp::Params &params, const std::string &key,
   return fallback;
 }
 
+inline bool is_sensitive_text_key(const std::string &key) {
+  static const char *sensitive[] = {"token", "password", "passwd", "secret",
+                                     "credential", "api_key", "apikey"};
+  std::string lowered;
+  lowered.reserve(key.size());
+  for (char c : key) {
+    lowered.push_back(
+        static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+  }
+  for (const char *needle : sensitive) {
+    if (lowered.find(needle) != std::string::npos) {
+      return true;
+    }
+  }
+  return false;
+}
+
+inline bool is_text_key_char(unsigned char c) {
+  return std::isalnum(c) || c == '_' || c == '-';
+}
+
 inline std::string sanitize_text(const std::string &text) {
-  static const char *sensitive[] = {"token", "password", "secret",
-                                    "credential", "api_key", "apikey"};
   std::string out;
   out.reserve(text.size());
   std::size_t index = 0;
   while (index < text.size()) {
-    std::size_t end = index;
-    while (end < text.size() && text[end] != ' ' && text[end] != '\n' &&
-           text[end] != '\t' && text[end] != '&') {
-      ++end;
+    const unsigned char current = static_cast<unsigned char>(text[index]);
+    if (!std::isalpha(current) && current != '_') {
+      out += text[index++];
+      continue;
     }
-    const std::string token = text.substr(index, end - index);
-    const std::size_t equals = token.find('=');
-    if (equals == std::string::npos) {
-      out += token;
-    } else {
-      const std::string key = token.substr(0, equals);
-      std::string lowered;
-      for (char c : key) {
-        lowered.push_back(
-            static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-      }
-      bool masked = false;
-      for (const char *needle : sensitive) {
-        if (lowered.find(needle) != std::string::npos) {
-          masked = true;
-          break;
-        }
-      }
+    std::size_t key_end = index;
+    while (key_end < text.size() &&
+           is_text_key_char(static_cast<unsigned char>(text[key_end]))) {
+      ++key_end;
+    }
+    const std::string key = text.substr(index, key_end - index);
+    std::size_t cursor = key_end;
+    while (cursor < text.size() &&
+           (text[cursor] == ' ' || text[cursor] == '\t' || text[cursor] == '"' ||
+            text[cursor] == '\'')) {
+      ++cursor;
+    }
+    if (cursor < text.size() &&
+        (text[cursor] == '=' || text[cursor] == ':') &&
+        is_sensitive_text_key(key)) {
       out += key;
-      out += masked ? "=[redacted]" : token.substr(equals);
+      while (key_end < cursor) {
+        out += text[key_end++];
+      }
+      out += text[cursor];
+      ++cursor;
+      while (cursor < text.size() &&
+             (text[cursor] == ' ' || text[cursor] == '\t' ||
+              text[cursor] == '"' || text[cursor] == '\'')) {
+        out += text[cursor++];
+      }
+      while (cursor < text.size() && text[cursor] != ' ' && text[cursor] != '\t' &&
+             text[cursor] != '\n' && text[cursor] != '\r' && text[cursor] != '&' &&
+             text[cursor] != ',' && text[cursor] != ';' && text[cursor] != '\\' &&
+             text[cursor] != '"' && text[cursor] != '\'' && text[cursor] != '}') {
+        ++cursor;
+      }
+      out += "[redacted]";
+      index = cursor;
+      continue;
     }
-    if (end < text.size()) {
-      out += text[end];
-    }
-    index = end + 1;
+    out += key;
+    index = key_end;
   }
   return out;
 }
