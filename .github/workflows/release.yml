@@ -328,7 +328,13 @@ jobs:
 
     steps:
       - name: Install toolchain
-        run: apk add --no-cache cmake ninja g++ git make python3
+        run: |
+          apk add --no-cache cmake ninja g++ git make python3 curl unzip
+          curl -fsSL "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64-musl.zip" -o /tmp/bun.zip
+          unzip -q /tmp/bun.zip -d /tmp/bunpkg
+          cp /tmp/bunpkg/*/bun /usr/local/bin/bun
+          chmod +x /usr/local/bin/bun
+          bun --version
 
       - uses: actions/checkout@v4
         with:
