@@ -33,7 +33,7 @@ resource: tests/
 
 **回归属性**不是独立 ctest 目标，而是分布在单元 / 集成 / 脚本项内的基线断言组，钉住注册面、错误面、wire 形状与技能面，防工具集与协议漂移；清单与更新 SOP 见「回归属性清单」。
 
-**Agent e2e**：依赖真实编辑器 / Godot 进程的行为验证（GDScript 编译执行、游戏进程通道、端到端 IPC 往返、编辑器态错误文案）已无仓库内引擎轨，移交 `gda-e2e-loop` 闭环执行（测试→分析→授权修复，根 `.agents/skills/`）；固定沙盒 `examples/e2e` + 固定覆盖任务书，不抽题，以覆盖全部 251 个 canonical 工具为硬验收。程序化测试（单元/集成/守卫）不依赖 `jam` 抽题或 `examples/` 生成物，生成器单测在临时目录自覆盖；仓库测试基建（configure + build + ctest）无 Godot 进程路径。
+**Agent e2e**：依赖真实编辑器 / Godot 进程的行为验证（GDScript 编译执行、游戏进程通道、端到端 IPC 往返、编辑器态错误文案）已无仓库内引擎轨，移交 `e2e-loop` 闭环执行（测试→分析→授权修复，根 `.agents/skills/`）；固定沙盒 `examples/e2e` + 固定覆盖任务书，不抽题，以覆盖全部 251 个 canonical 工具为硬验收。程序化测试（单元/集成/守卫）不依赖 `jam` 抽题或 `examples/` 生成物，生成器单测在临时目录自覆盖；仓库测试基建（configure + build + ctest）无 Godot 进程路径。
 
 ## 构建与运行
 
@@ -273,7 +273,7 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 1. **栈上 godot 对象构造**：handler 在参数校验**前**构造含 `godot::Variant` / `godot::Ref<…>` 的栈对象 → 测试进程 SEH——本仓 godot-cpp 的 `Variant()`/`~Variant()` 无条件调用 gdextension 接口指针，测试进程接口未初始化即成空函数指针调用（实证：`handle_code_execute` 的 `ExecContext`，`.handoff/evidence/T-02/mapping.md` R-01-03）。2026-11-10 起，`VariantJsonStrictTest.*Accepts*` 的 12 个用例按此边界从程序化测试移除（由 e2e 覆盖）。
 2. **引擎单例**：`godot::<Class>::get_singleton()` 同为硬边界（`ProjectSettings`/`EditorInterface`/`InputMap` 等，生成 getter 走同一接口指针；`.handoff/evidence/T-04/mapping-12-16-17-39.md` R-04-01、`T-05/mapping-23-24-35-37-40.md` R-01-02）。依赖上述两条路径的断言不可迁集成层，已划回 e2e（对照表各 R-01 条目）。
 3. **运行期通道错误文案**：通道错误依赖编辑器插件实例（`DebugCapturePlugin::s_instance` 仅编辑器入口置位），进程内恒为 `debugger capture plugin not initialized`——以 `game not running: …` 等编辑器态精确全串为 expect 的断言不可迁（进程内无法复现）；JSON 仅声明 error 非空的步骤可迁（通道错误满足声明）。
-4. **IPC 传输层**：传输栈为 GCP 原生 IPC（Windows loopback TCP / POSIX AF_UNIX，4 字节大端长度前缀 JSON 帧），进程内不做真实监听——协议信封/帧解析/路由的纯逻辑面由单元测试与集成层分担，端到端 IPC 往返随 `gda-e2e-loop` 自然发生。
+4. **IPC 传输层**：传输栈为 GCP 原生 IPC（Windows loopback TCP / POSIX AF_UNIX，4 字节大端长度前缀 JSON 帧），进程内不做真实监听——协议信封/帧解析/路由的纯逻辑面由单元测试与集成层分担，端到端 IPC 往返随 `e2e-loop` 自然发生。
 5. **`tests/runner/` 残留口径**：仅保留 `config_loader.{cpp,hpp}`（单元与边界业务源，`gda_unit_sources.cmake:41` 登记、`config_loader_strict_test` 8 项测之；偏离登记见 `.handoff/evidence/T-08/manifest.md`），其余 runner 文件已随引擎轨删除。
 
 ## 回归属性清单

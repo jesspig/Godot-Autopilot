@@ -17,11 +17,11 @@ resource:
 
 # Game Jam 抽题与项目收集
 
-服务两类流程：比赛开发用 `gda-game-develop` 抽题、命名、创建并保留项目；端到端测试用 `gda-e2e-loop` 在固定沙盒 `examples/e2e` 中按固定覆盖任务书做真实开发与组合测试，串起测试—分析—授权修复闭环，以覆盖全部 251 个 canonical 工具为硬验收。
+服务两类流程：比赛开发用 `game-develop` 抽题、命名、创建并保留项目；端到端测试用 `e2e-loop` 在固定沙盒 `examples/e2e` 中按固定覆盖任务书做真实开发与组合测试，串起测试—分析—授权修复闭环，以覆盖全部 251 个 canonical 工具为硬验收。
 
 程序化测试（ctest、`bun test`、单元/集成/守卫）不依赖抽题或 `examples/` 生成物；只有生成器自身的单测在临时目录覆盖它。
 
-> 审计日期：2026-11-24。本轮同步 `gda-e2e-loop` 技能改动：共享改进库为运行时数据、固定沙盒 setup 序列统一绑定 `--project`。程序化测试数值以 [tests.md](./tests.md)「数值核算总表」为准。
+> 审计日期：2026-11-24。本轮同步 `e2e-loop` 技能改动：共享改进库为运行时数据、固定沙盒 setup 序列统一绑定 `--project`。程序化测试数值以 [tests.md](./tests.md)「数值核算总表」为准。
 
 ## 题库
 
@@ -126,7 +126,7 @@ bun run gda-dev-tools jam index [--json]
 
 `used` 判定基于比赛最终项目：某个主题下至少存在一个 `kind=project` 才计入“已用”；intake 与 `kind=e2e` 都不算。
 
-## 比赛开发流程（gda-game-develop）
+## 比赛开发流程（game-develop）
 
 1. `jam --json` 抽题，得到 `theme_id`、`intake_path`、`draw_id`。
 2. 读 `intake_path/GAMEJAM.md` 与 `jam.json`；不要在 intake 中开发或打开 Godot。
@@ -137,9 +137,9 @@ bun run gda-dev-tools jam index [--json]
 7. 开发中遵守 `GAMEJAM.md` 的「创意约束」；它与模板建议冲突时以创意约束为准。
 8. 收尾执行 `jam index`，刷新 `examples/INDEX.md`。
 
-详细流程见 [gda-game-develop 技能](../../.agents/skills/gda-game-develop/SKILL.md)。
+详细流程见 [game-develop 技能](../../.agents/skills/game-develop/SKILL.md)。
 
-## 端到端测试流程（gda-e2e-loop）
+## 端到端测试流程（e2e-loop）
 
 1. 每个新轮次先重置：`bun run gda-dev-tools jam e2e --reset --json`；只有用户明确要求续跑时才跳过。
 2. 取返回的 `path` 作为 `<project-dir>`，用固定覆盖任务书（技能内 `assets/fixed-task-brief.md`）覆盖 `GAMEJAM.md`；不抽题。
@@ -149,7 +149,7 @@ bun run gda-dev-tools jam index [--json]
 6. 共享改进库为**运行时数据** `.handoff/library/HARNESS_LIBRARY.md`（被 git 忽略，与 `report.md` / `analysis.md` 同生命周期）；技能册中的 `HARNESS_LIBRARY.md` 只保留字段与合并规则模板，分析阶段按 id 增量合并、不重写整库。
 7. 覆盖统计默认经 `gda trace export --format jsonl` 读取 `tool_call` 轨迹；`harness digest --round` 会把 `evidence_rows` / `suspected_gaming` 回写 `coverage.json`。
 
-详细流程见 [gda-e2e-loop 技能](../../.agents/skills/gda-e2e-loop/SKILL.md)。
+详细流程见 [e2e-loop 技能](../../.agents/skills/e2e-loop/SKILL.md)。
 
 ## 本地收藏
 
