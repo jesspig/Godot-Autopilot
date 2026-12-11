@@ -4,8 +4,8 @@
 namespace godot_autopilot {
 namespace tool_lifecycle {
 
-inline constexpr const char *kDeprecatedSince = "0.4.0";
-inline constexpr const char *kRemovalVersion = "0.6.0";
+inline constexpr const char *kDeprecatedSince = "";
+inline constexpr const char *kRemovalVersion = "";
 
 } // namespace tool_lifecycle
 } // namespace godot_autopilot

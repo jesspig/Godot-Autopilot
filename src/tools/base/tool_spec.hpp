@@ -730,7 +730,9 @@ inline godot_autopilot::util::JsonValue annotate_alias_result(const ToolAlias &a
   }
   result["deprecated_alias"] = godot_autopilot::util::JsonValue(alias.name);
   result["canonical_name"] = godot_autopilot::util::JsonValue(alias.canonical);
-  result["alias_removal_version"] = godot_autopilot::util::JsonValue(alias.removal_version);
+  if (!alias.removal_version.empty()) {
+    result["alias_removal_version"] = godot_autopilot::util::JsonValue(alias.removal_version);
+  }
   if (!alias.deprecated_since.empty()) {
     result["deprecated_since"] = godot_autopilot::util::JsonValue(alias.deprecated_since);
   }

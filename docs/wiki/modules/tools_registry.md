@@ -60,8 +60,8 @@ flowchart TD
 ## 生产别名（317）
 
 - 别名由 `ToolSpec.aliases` 随工具进入 `ToolRegistry::aliases_`；不占 catalog、不进 `search_tools` 的 BM25 索引，也不改变 `tool_count`。
-- 解析入口是 `dispatch::resolve_alias_canonical(name)` 与 `ToolSurface` 的别名视图：按 canonical 名查找 handler；`apply_alias_args` 适配参数并保留 `confirm=true`，`apply_alias_result` 投影结果并在顶层追加 `deprecated_alias` / `canonical_name` / `alias_removal_version` / `deprecated_since`。
-- `get_tool_detail(alias)` 返回 canonical 工具详情，并在顶层附同样的弃用字段；命中别名写一条 `Warning` 级 Tools 日志。
+- 解析入口是 `dispatch::resolve_alias_canonical(name)` 与 `ToolSurface` 的别名视图：按 canonical 名查找 handler；`apply_alias_args` 适配参数并保留 `confirm=true`，`apply_alias_result` 投影结果并在顶层追加 `deprecated_alias` / `canonical_name`（版本标记字段当前为空、不下发）。
+- `get_tool_detail(alias)` 返回 canonical 工具详情，并在顶层附同样的别名字段；命中别名写一条 `Warning` 级 Tools 日志。
 - 契约见 [工具面别名约定](../tool_surface_conventions.md)；数值以 [测试体系](../tests.md)「数值核算总表」为准。
 
 ## GCP 原生请求面
