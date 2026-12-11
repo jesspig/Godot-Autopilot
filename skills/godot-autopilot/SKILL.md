@@ -1,6 +1,6 @@
 ---
 name: godot-autopilot
-description: "Entry skill for Godot Autopilot (GDA): probe the connection, discover commands and tools, enforce the confirmation gate, and route to a domain skill. Use when driving Godot through gda, checking connectivity, discovering commands or tools, installing skills/plugins, or confirming high-risk calls; not for scene/script authoring, runtime debugging, or the end-to-end loop (use gda-scene-script, gda-runtime-debug, e2e-loop)."
+description: "Entry point for Godot Autopilot: check the live connection, confirm CLI and tool discovery, route to a domain skill. Use when driving Godot through gda, checking connectivity, or finding the right GDA skill; not for concrete edits, runtime debugging, installation, or repository maintenance."
 ---
 
 # Godot Autopilot
@@ -42,7 +42,5 @@ High-risk effects return `confirmation_required` with a summary instead of execu
 | Plugin setup, scenes, nodes, GDScript, resources, TileMap/animation/audio/UI, C# builds | `gda-scene-script` (setup also in `gda-workflow-safety`) |
 | Running games, input injection, captures, debugging, tests, RID/physics/navigation | `gda-runtime-debug` |
 | Confirmation, error recovery, long-running jobs, safe refactor, skills sync | `gda-workflow-safety` |
-| Full end-to-end loop | `e2e-loop` |
-| Creating and shipping a game | `game-develop` |
 
 Load only the skill that matches the task; do not pull every reference into context.

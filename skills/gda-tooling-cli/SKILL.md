@@ -1,6 +1,6 @@
 ---
 name: gda-tooling-cli
-description: "GDA CLI and tool discovery: command manifest, JSON envelope, exit codes, args-file, jobs, offline catalogs, tool search/describe/aliases. Use when working with gda command syntax, envelope checks, argument files, long jobs, discovering tool names or aliases, or offline/air-gapped use; not for scene/script authoring, runtime debugging, or the end-to-end loop."
+description: "GDA command, tool, job and offline discovery: manifest, JSON envelope, exit codes, args-file, aliases, docs and cache. Use when writing gda commands, checking envelopes or exit codes, finding tools, running long jobs, or working offline; not for scene edits, runtime debugging, or installation."
 ---
 
 # GDA Tooling and CLI
@@ -15,7 +15,7 @@ This skill owns the command surface and tool surface. It never hard-codes names,
 
 ## Verdicts
 
-Check the JSON envelope fields `ok`, `command`, `data`, `error`, `meta`, and `warnings`, then classify the outcome by exit code: success, tool/business failure, transport/environment failure, usage error, confirmation required (nothing sent), user declined, or interrupted. The last two are not tool failures. `request_sent=false` means nothing reached the editor; when the result is unknown, read state back instead of resending a side-effecting call.
+Check the JSON envelope fields `ok`, `command`, `data`, `error`, `meta`, and `warnings`, then classify the outcome by exit code: success, tool/business failure, transport/environment failure, usage error, confirmation required (nothing sent), or interrupted. `request_sent=false` means nothing reached the editor; when the result is unknown, read state back instead of resending a side-effecting call.
 
 ## References
 

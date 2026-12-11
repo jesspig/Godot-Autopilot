@@ -2,7 +2,7 @@
 
 ## 项目概述
 
-Godot Autopilot（GDA）是运行在 Godot 编辑器内的 GDExtension 插件 + 本地 `gda` CLI，供 AI agent 在引擎层操作运行中的 Godot 工程。用户文档见 `README.md` / `INSTALL.md`；项目事实见 `docs/wiki/`；仓库改造指南在 `.agents/skills/`；`skills/` 是交付技能书。
+Godot Autopilot（GDA）是运行在 Godot 编辑器内的 GDExtension 插件 + 本地 `gda` CLI，供 AI agent 在引擎层操作运行中的 Godot 工程。用户文档见 `README.md` / `INSTALL.md`；项目事实见 `docs/wiki/`。技能目录职责严格隔离：`.agents/skills/` 只用于维护本仓库，是内部维护 Skills；`skills/` 只用于全局安装，是面向用户的通用 Skills。两套 Skills 不互相引用、不互相包含、不相互同步。
 
 ## 常用命令
 

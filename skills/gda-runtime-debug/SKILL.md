@@ -1,6 +1,6 @@
 ---
 name: gda-runtime-debug
-description: "GDA runtime, debugging, and testing: start/stop games, inject input, capture screenshots, read debugger streams and error watermarks, run suites and jobs, and call RID/physics/navigation/rendering servers. Use when running a Godot game, injecting input, capturing evidence, locating errors, running tests, or making low-level server calls; not for scene/script authoring, the end-to-end loop, or toolchain source changes."
+description: "GDA runtime driving, debugging and testing: start/stop games, inject input, capture evidence, read debugger streams and errors, run tests, inspect traces and call low-level servers. Use when a Godot game is running, misbehaves, or needs verification; not for scene/script edits or GDA source changes."
 ---
 
 # GDA Runtime, Debugging, and Testing

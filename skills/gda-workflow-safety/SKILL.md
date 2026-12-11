@@ -1,6 +1,6 @@
 ---
 name: gda-workflow-safety
-description: "GDA workflow and safety: high-risk confirmation gates, error recovery, jobs and shell long tasks, plugin/skill installation, offline setup, safe rename, and skills sync. Use when handling gda confirmation or redaction, failure recovery, long-running jobs, installation and updates, safe refactors, or bundled skill sync; not for scene/script authoring, runtime debugging itself, or the end-to-end loop."
+description: "GDA safety, installation and recovery: confirmation gates, failure handling, long tasks, plugin/skill install, offline setup and safe refactors. Use when a gda call needs confirmation, fails, runs long, installs components, or changes installed skills; not for concrete scene edits or runtime debugging."
 ---
 
 # GDA Workflow and Safety

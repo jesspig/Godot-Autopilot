@@ -1,6 +1,6 @@
 ---
 name: gda-scene-script
-description: "GDA scene and script authoring: scene trees, nodes, properties, signals, GDScript create/patch/attach, resource import and rename, TileMap/animation/audio/UI, C# build loop, and reusable recipes. Use when editing Godot scenes, writing or patching scripts, importing resources, building tilemaps/animation/audio/UI, or working on C# projects; not for runtime driving/debugging, the end-to-end loop, or toolchain source changes."
+description: "GDA scene, script and content authoring: nodes, properties, signals, GDScript, resources, TileMap, animation, audio, UI and C#. Use when editing a Godot scene, writing or patching a script, importing resources, or building game content; not for running/debugging games or changing GDA source."
 ---
 
 # GDA Scene and Script Authoring
@@ -27,4 +27,4 @@ Change project content only, never toolchain source. Discover tools and schemas,
 | Resource import/edit/re-save workflow | `references/recipes/asset-pipeline.md` |
 | New-session connection and discovery prerequisites | `references/recipes/bootstrap.md` |
 
-High-risk confirmation belongs to `gda-workflow-safety`; running games and debugging tests belong to `gda-runtime-debug`.
+This skill changes project content only. Use `godot-autopilot` for connection and discovery, `gda-workflow-safety` for confirmation, and `gda-runtime-debug` for running or debugging games.
