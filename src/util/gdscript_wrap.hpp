@@ -151,9 +151,16 @@ inline bool has_unsafe_close_scene_call(const std::string &code) {
       }
       if (c == 92 && (in_single || in_double)) {
         escaped = true;
+        code_view += ' ';
+        string_view += ' ';
         continue;
       }
-      if (!in_single && !in_double && c == '#') break;
+      if (!in_single && !in_double && c == '#') {
+        // Keep the views aligned with `line`, but blank out the comment tail.
+        code_view.append(line.size() - i, ' ');
+        string_view.append(line.size() - i, ' ');
+        break;
+      }
       if (!in_double && c == 39) {
         in_single = !in_single;
         code_view += 32;
