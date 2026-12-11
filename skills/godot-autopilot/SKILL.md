@@ -34,6 +34,8 @@ Never write an unfamiliar engine API from memory: `gda docs search <query>` and 
 
 High-risk effects return `confirmation_required` with a summary instead of executing. Review the summary, then re-run the same command with `--confirm`. High-risk classes are `destructive`, `process`, `code_execute`, and `game_runtime`. Review each item individually, read the target back after writes, and do not resend a side-effecting call when the result is unknown. Never bypass the gate with an alias or another tool.
 
+When a command fails unexpectedly, run `gda doctor` to check the control plane and diagnose the failure. Long-running work returns a job handle: track it with `gda job` instead of blocking or resending.
+
 ## Routing
 
 | Task | Skill |

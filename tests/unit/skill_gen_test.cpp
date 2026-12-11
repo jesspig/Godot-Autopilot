@@ -15,10 +15,11 @@ namespace {
 
 using namespace godot_autopilot::skill_gen;
 
-constexpr size_t kSkillCount = 1;
-constexpr size_t kSkillFileCount = 24;
+constexpr size_t kSkillCount = 5;
+constexpr size_t kSkillFileCount = 28;
 const char *const kExpectedSkillNames[kSkillCount] = {
-    "godot-autopilot"};
+    "gda-runtime-debug", "gda-scene-script", "gda-tooling-cli",
+    "gda-workflow-safety", "godot-autopilot"};
 
 const char *const kManualWhitelist[] = {
     "new_errors_since_last_call", "retry_after_ms", "memory", "user", "res",
@@ -463,8 +464,9 @@ TEST(SkillGenTest, CliChannelContract) {
   for (const SkillSpec &spec : skills) {
     ASSERT_FALSE(spec.files.empty()) << spec.name;
     const std::string &body = spec.files[0].body;
-    EXPECT_NE(body.find("Godot Autopilot"), std::string::npos)
-        << spec.name << ": SKILL.md must mention the Godot Autopilot entry";
+    EXPECT_TRUE(body.find("Godot Autopilot") != std::string::npos ||
+                contains_ci_token(body, "GDA"))
+        << spec.name << ": SKILL.md must declare the Godot Autopilot (GDA) identity";
     if (spec.name == "godot-autopilot") {
       EXPECT_TRUE(contains_ci_token(body, "gda"))
           << spec.name << ": SKILL.md must mention the gda CLI channel";
@@ -669,9 +671,13 @@ TEST(SkillGenTest, EntryCardCliOnlyContract) {
   while (line_start < body.size()) {
     const size_t line_end = body.find('\n', line_start);
     const std::string line = body.substr(line_start, line_end == std::string::npos ? std::string::npos : line_end - line_start);
-    if (line.find("| ") != std::string::npos &&
-        line.find("references/") != std::string::npos) {
-      ++routing_rows;
+    if (line.find("| ") != std::string::npos) {
+      for (size_t index = 0; index + 1 < kSkillCount; ++index) {
+        if (line.find(kExpectedSkillNames[index]) != std::string::npos) {
+          ++routing_rows;
+          break;
+        }
+      }
     }
     if (line_end == std::string::npos) {
       break;

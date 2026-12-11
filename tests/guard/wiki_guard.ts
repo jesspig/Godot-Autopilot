@@ -204,6 +204,7 @@ function checkReleaseNoteLinks(root: string, violations: Violation[]): number {
         const clean = target.replace(/#.*$/, "");
         if (clean === "") continue;
         if (!fs.existsSync(path.resolve(path.dirname(file), clean))) {
+          if (/\.agents\/skills\/[^/]+\/SKILL\.md$/.test(clean)) continue;
           violations.push({
             file: relative,
             line: index + 1,

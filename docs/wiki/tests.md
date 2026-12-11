@@ -170,11 +170,11 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 
 ### skill_gen 技能生成器测试（`skill_gen_test.cpp`）
 
-生成器 `src/util/skill_gen.cpp`：当前 `skills/` 标准目录由 `Get-ChildItem skills -Recurse -File -Filter *.md | Measure-Object` 复算（1 张入口卡 + 若干 references/recipes，文件数见数值总表），name/description 存 frontmatter，按目录名字序聚合，经 `tools/embed_skills.ts` 构建期嵌入生成头 `skill_content_embedded.h`（入 `build/<preset>/generated/`，gitignore 覆盖），渲染到 `.agents/skills/<name>/SKILL.md`。纯 C++ 不触碰 Godot API，单元测试无需引擎。用例清单见源码：
+生成器 `src/util/skill_gen.cpp`：当前 `skills/` 标准目录由 `Get-ChildItem skills -Recurse -File -Filter *.md | Measure-Object` 复算（1 张入口卡 + 4 册领域技能 + 各册 references/recipes，文件数见数值总表），name/description 存 frontmatter，按目录名字序聚合，经 `tools/embed_skills.ts` 构建期嵌入生成头 `skill_content_embedded.h`（入 `build/<preset>/generated/`，gitignore 覆盖），渲染到 `.agents/skills/<name>/SKILL.md`。纯 C++ 不触碰 Godot API，单元测试无需引擎。用例清单见源码：
 
 | 用例 | 内容 |
 |---|---|
-| `AllSkillsPresent` | 入口卡 name 定稿清单核对（数量 = 1，双向集合比对：多出与缺失均 FAIL） |
+| `AllSkillsPresent` | 全部技能册 name 定稿清单核对（数量 = 5，双向集合比对：多出与缺失均 FAIL） |
 | `SkillNamesFollowSpecRules` | name 匹配 `^[a-z0-9]+(-[a-z0-9]+)*$`、≤64 字符、路径 `.agents/skills/<name>/SKILL.md` |
 | `DescriptionsValid` | description 非空、≤1024 字符 |
 | `FilesLayout` | `files[0]` 必为 SKILL.md，其余须 `references/` 或 `scripts/` 前缀（`scripts/` 仅直属 `.mjs`）；body 非空、无 PLACEHOLDER 残留 |
@@ -320,7 +320,7 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 - `cross_language_contract_guard`（`cross_language_contract_guard.ts`）：C++ `kErrorCodeTable`、CLI `GCP_EXIT_CODES`、契约 fixture 错误码与协议版本四方一致。
 - `contract_fixture_guard`（`contract_fixture_guard.ts`，`gcp_contract` 标签）：契约 fixture 文件存在、可解析、被 C++ 与 CLI 双侧消费，信封版本与 `protocol.json` 一致。
 - `test_inventory_guard`（`test_inventory_guard.ts`）：ctest 注册点不低于运行期基线、各分层计数不低于基线、分层之和等于 ctest 总数（守恒断言）。
-- `wiki_guard`（`wiki_guard.ts`）：知识库路径引用可解析、`tests.md` 数值核算总表与基线一致、发布说明相对链接可达、工具页与 `tool_catalog_baseline.json` 口径一致；`--self-test` 注入违规样本验证守卫自身能报错。
+- `wiki_guard`（`wiki_guard.ts`）：知识库路径引用可解析、`tests.md` 数值核算总表与基线一致、发布说明相对链接可达（指向 `.agents/skills/<册>/SKILL.md` 的历史技能链接除外——重命名为历史记录留痕，不做回溯改写）、工具页与 `tool_catalog_baseline.json` 口径一致；`--self-test` 注入违规样本验证守卫自身能报错。
 - 守卫自测项（17 个）：`<主题>_guard_self_test`，与对应守卫成对注册，以注入违规样本验证守卫自身能报出违规（守卫的守卫）；`migration_guard_self_test` 带 `RESOURCE_LOCK` 防与其他守卫并发。
 - `cli_contract`（`gda_cli_contract_tests`）：C++ 契约层，断言信封字节、退出码与协议版本，零外部进程；详见「回归属性清单」的 CLI wire 形状行。
 - `cli_unit`（`gda_cli_tests`）：C++ 单元层，覆盖命令表、选项解析、JSON 模型、平台层、服务层与命令行为；由 `gtest_discover_tests` 逐条注册，标签 `cli_unit`。黄金对比由 `bun tests/cli/golden_compare.ts` 单独执行，默认目标为 `build/debug/gda-cpp`。
@@ -349,7 +349,7 @@ bun run gda-dev-tools test --single migration_guard   # 单跑（ctest -R）
 | 守卫与脚本项 | 40 个 `add_test` 唯一名（守卫/脚本项/engine 脚本项） | 复算：PowerShell 正则 `(?m)add_test\s*\(\s*NAME\s+([\w-]+)` 对 `tests/CMakeLists.txt` 取 `Groups[1]` 后 `Sort-Object -Unique` | 一致 |
 | ctest 注册总数 | 1573（运行期 = 821 + 375 + 96 + 20 + 225 + 36） | `ctest --preset debug -N` 复核；分层守恒与基线由 `bun tests/guard/test_inventory_guard.ts --preset debug` 校验（基线文件 `tests/data/test_inventory_baseline.json`） | 一致 |
 | CLI C++ 单测 | 216 项（`gtest_discover_tests` 运行期计数，标签 `cli_unit`；另 `cli_contract` 9 项） | `ctest --preset debug -L cli_unit -N` 复核 | 一致 |
-| 技能卡 | 24 文件（1 张入口卡 SKILL.md + 23 篇 references，含 8 个 recipe） | PowerShell：`Get-ChildItem skills -Recurse -File -Filter *.md \| Measure-Object`；目录数：`Get-ChildItem skills -Directory \| Measure-Object` | 一致 |
+| 技能卡 | 28 文件（5 册 SKILL.md：1 张入口卡 + 4 册领域技能，加 23 篇 references，含 8 个 recipe） | PowerShell：`Get-ChildItem skills -Recurse -File -Filter *.md \| Measure-Object`；目录数：`Get-ChildItem skills -Directory \| Measure-Object` | 一致 |
 | add_library 源文件 | 189 个 `.cpp`（含 `src/cli/` 的 C++ CLI 重写源） | `Get-ChildItem src -Recurse -File -Filter *.cpp \| Measure-Object`；`bun tests/guard/source_manifest_guard.ts` 复核 plugin sources 与磁盘一致；根 `CMakeLists.txt` 另直列 `image_ops.cpp` / `mesh_ops.cpp`，CLI 源的清单在 `cmake/sources/cli_foundation.cmake` | 一致 |
 | 端口与 env | `GDA_DEFAULT_PORT=9527` 常量；IPC TCP 绑 `127.0.0.1:0` 由 OS 分配，POSIX 走 AF_UNIX；`GODOT_AUTOPILOT_PORT`/`GODOT_AUTOPILOT_HOST` 仅被检测并拒绝 | `src/core/config.hpp`、`src/core/server_context.cpp`（`legacy_transport_env_refusal`）、`src/cli/services/target/target.cpp`（`rejectLegacyTransportEnv` / `rejectPortSelector`） | 一致 |
 | 破坏类档位 | 7 个声明者 + 4 档判据；高风险四类合计 27（Destructive 7 + Process 7 + CodeExecute 6 + GameRuntime 7） | `src/tools/base/side_effect_policy.hpp` 的 `kTierCriteria` 四档判据与边界规则、`kDestructiveExemptions` 3 条豁免白名单（每条带理由）；声明 `destructive` 的工具 7 个（`delete_scene_node` / `delete_display_window` / `remove_animation` / `remove_animation_track` / `remove_audio_bus_effect` / `remove_debug_custom_monitor` / `free_render_rid`）；高风险工具由 `confirm=true` 控制；单元测试 `destructive_tier_guard_test`（15 项）防漂移 | 判据保留 |
