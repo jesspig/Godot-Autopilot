@@ -75,7 +75,7 @@ jobs:
         run: cmake --preset debug
 
       - name: Build test targets
-        run: cmake --build --preset debug --target gda_unit_tests gda_boundary_tests gda_integration_tests gda_gcp_contract_tests gda_contract_server
+        run: cmake --build --preset debug --target gda_unit_tests gda_boundary_tests gda_integration_tests gda_gcp_contract_tests gda_contract_server gda_cli gda_cli_tests gda_cli_contract_tests
 
       - name: Guards
         run: ctest --preset debug -L guard --output-on-failure
@@ -328,7 +328,7 @@ jobs:
 
     steps:
       - name: Install toolchain
-        run: apk add --no-cache cmake ninja g++ git make
+        run: apk add --no-cache cmake ninja g++ git make python3
 
       - uses: actions/checkout@v4
         with:
