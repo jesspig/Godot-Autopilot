@@ -462,7 +462,7 @@ function chooseDelimiter(entries: EmbeddedSkill[]): string {
 
 function renderHeader(entries: EmbeddedSkill[], delimiter: string): string {
   const lines = [
-    "// 由 tools/embed_skills.py 生成，勿手改。",
+    "// 由 tools/embed_skills.ts 生成，勿手改。",
     "// 源：skills/ 的各册目录（SKILL.md 与 references/、scripts/ 下的文件）",
     "#pragma once",
     "#include <string>",

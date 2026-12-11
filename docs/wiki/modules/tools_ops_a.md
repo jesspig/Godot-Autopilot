@@ -18,14 +18,14 @@ resource: src/tools/domains/
 ## 口径与别名窗口
 
 - **canonical 工具**是本页表格第一列的真实工具名，也是 `search_tools`、`get_tool_detail`、`ToolCatalog` 唯一呈现的名字。
-- **旧工具名**只存在于“旧名（别名）”列。它们不占 catalog、不进 BM25 索引，由 `dispatch::resolve_alias_canonical` 与 `ToolSurface` 解析到 canonical；调用成功时结果顶层附 `deprecated_alias`、`canonical_name`、`alias_removal_version`、`deprecated_since`。契约见 [tool_surface_conventions.md](../tool_surface_conventions.md)。
+- **旧工具名**只存在于“旧名（别名）”列。它们不占 catalog、不进 BM25 索引，由 `dispatch::resolve_alias_canonical` 与 `ToolSurface` 解析到 canonical；调用成功时结果顶层附 `deprecated_alias`、`canonical_name`，版本标记字段当前为空、不下发。契约见 [tool_surface_conventions.md](../tool_surface_conventions.md)。
 - 当前生产别名 317 个；数值与弃用窗口以 [测试体系](../tests.md)「数值核算总表」及 [tool_surface_conventions.md](../tool_surface_conventions.md) 为准，本页不固化版本窗口。
 - action 工具的单工具 action 上限 8 个；action 专用参数在 schema 中为可选，handler 按 action 校验必填。每个工具至少一条示例存于 `ToolSpec.examples`，经 `get_tool_detail` 的 `tool.examples` 查看。
 - 本页只列 canonical 行为；handler 级细节见 [tool_surface_report.md](../tool_surface_report.md)，历史沿革见 [changelog/2026-11-16-log.md](../changelog/2026-11-16-log.md)。
 
 ## Scene（7）
 
-| 工具 | action / mode | 说明 | 副作用 | 旧名（别名，0.4.0 弃用 → 0.6.0 移除） |
+| 工具 | action / mode | 说明 | 副作用 | 旧名（别名，按显式退役流程清理） |
 |---|---|---|---|---|
 | `create_scene_node` | mode: node / scene / spec / bundle / path | 一次完成建节点、实例化场景、声明式建树、节点+属性+脚本+分组+信号原子捆绑、建路径节点 | WritesScene | `instantiate_scene`（scene）、`build_nodes_from_spec`（spec）、`spawn_node_bundle`（bundle）、`create_path_node`（path） |
 | `edit_scene_node` | rename / reparent / advance_path / duplicate / reorder / replace | 改名、改父级、推进 PathFollow、复制子树、替换节点、调整同级顺序（单 undo 步）；reparent 撤销按固定顺序登记（脱离新父 → 挂回旧父 → 复位索引 → 按需还原变换 → 还原 owner） | WritesScene | `rename_scene_node`、`reparent_node`、`advance_path_follow` |

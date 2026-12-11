@@ -1,14 +1,14 @@
 ---
 type: 模块文档
 title: 技能卡与 references
-description: CLI-only 技能书目录（24 个 .md：1 张入口卡 + 23 篇 references）、入口卡契约、8 个 recipe 的八段结构、加载预算、构建管线与守卫规则
+description: CLI-only 技能书目录（28 个 .md：1 张入口卡 + 4 册领域技能 + 23 篇 references）、入口卡契约、8 个 recipe 的八段结构、加载预算、构建管线与守卫规则
 tags:
   - 模块
   - 技能
   - references
   - CLI
   - 守卫
-timestamp: "2026-12-03T12:00:00+08:00"
+timestamp: "2026-12-11T18:30:36+08:00"
 resource:
   - skills/
   - tools/embed_skills.ts
@@ -21,16 +21,16 @@ resource:
 
 ## 目录结构
 
-一本技能书 = `godot-autopilot/SKILL.md` + `references/**/*.md`。
+当前 `skills/` 含 5 册：`godot-autopilot` 入口卡 + 4 册领域技能（`gda-workflow-safety` / `gda-scene-script` / `gda-tooling-cli` / `gda-runtime-debug`）；每册 = `<name>/SKILL.md` + 该册的 `references/**/*.md`，合计 28 个 `.md`（5 份 `SKILL.md` + 23 篇 references，其中 8 篇为 recipe）。
 
 - `SKILL.md` frontmatter 只允许 `name` 与 `description`；`references/` 不带 frontmatter，首行为 `#` 标题。
 - 守卫拒绝除 `SKILL.md` 与 `references/*.md`（含 `references/recipes/*.md`）之外的任何路径。
-- 当前结构：`SKILL.md`；`references/` 下 15 篇正文；`references/recipes/` 下 8 个 recipe。
-- 入口卡承担 CLI-only 启动、动态发现、确认、错误恢复与一级指令路由；领域细节下沉到 references。
+- 入口卡无 `references/`，承担 CLI-only 启动、动态发现、确认、错误恢复与到 4 册领域技能的一级路由；领域细节下沉到各领域册的 references。
+- 15 篇正文 references 与 8 个 recipe 分布在 4 册领域技能下，recipe 分属 `gda-workflow-safety`（3）、`gda-scene-script`（3）、`gda-runtime-debug`（2）。
 
 ## 入口卡 CLI-only 契约
 
-`SKILL.md` 必须同时满足：
+入口卡 `godot-autopilot/SKILL.md` 必须同时满足：
 
 - CLI-only 词表（守卫 token 表见 `tests/guard/skills_guard.ts`）：不出现旧协议词、旧端点配置 token 与旧协议方法名、旧任务字段名，以及 `--direct`、`--transport`、`--no-fallback`、`--input`、`--async` 等退役 flag；工具名与命令一律以现役 CLI 契约为准。
 - CLI-only 健康探测：`gda ping`（或 `gda tool ping`），只描述为健康探测；底层为 GCP 原生 `hello` 请求。
@@ -41,7 +41,7 @@ resource:
 
 ## Recipe 契约
 
-固定 8 个 recipe，路径 `references/recipes/<id>.md`，id 为 `bootstrap`、`scene-script`、`asset-pipeline`、`playtest-debug`、`safe-refactor`、`error-recovery`、`skills-sync`、`long-task`。
+固定 8 个 recipe，路径 `<册名>/references/recipes/<id>.md`，id 为 `bootstrap`、`scene-script`、`asset-pipeline`、`playtest-debug`、`safe-refactor`、`error-recovery`、`skills-sync`、`long-task`。
 
 - 每个 recipe 首行标题必须是 `# <id>`，与文件名同构。
 - 每个 recipe 必须按序包含 `## 1.` 到 `## 8.` 八个编号小节，依次对应：触发条件与输入、前置检查、可复制的 CLI 命令、每步观察字段、验证与退出条件、失败分支、安全与确认点、明确不做什么。
@@ -68,7 +68,7 @@ resource:
 
 ## 构建管线
 
-- 构建期 [`cmake/skill_gen.cmake`](../../../cmake/skill_gen.cmake) 调用 [`tools/embed_skills.ts`](../../../tools/embed_skills.ts)，把 `skills/` 嵌入 `build/generated/skill_content_embedded.h`；`SKILL_COUNT=1` 指技能书册数（1 张入口卡），当前 `skills/` 下共 24 个 `.md`（1 + 23 篇 references，含 8 个 recipe）。
+- 构建期 [`cmake/skill_gen.cmake`](../../../cmake/skill_gen.cmake) 调用 [`tools/embed_skills.ts`](../../../tools/embed_skills.ts)，把 `skills/` 嵌入 `build/generated/skill_content_embedded.h`；`SKILL_COUNT=5` 指技能书册数（1 张入口卡 + 4 册领域技能），当前 `skills/` 下共 28 个 `.md`（5 份 `SKILL.md` + 23 篇 references，含 8 个 recipe）。
 - 嵌入头由生成器产出，禁止手工编辑；改内容后重新 configure 或重新构建以刷新嵌入头。
 
 ## 安装、升级同步与回滚

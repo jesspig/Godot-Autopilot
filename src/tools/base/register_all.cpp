@@ -449,7 +449,9 @@ godot_autopilot::util::JsonValue tool_detail_for(const std::string &name,
     if (alias) {
         j["deprecated_alias"] = godot_autopilot::util::JsonValue(name);
         j["canonical_name"] = godot_autopilot::util::JsonValue(canonical);
-        j["alias_removal_version"] = godot_autopilot::util::JsonValue(alias->removal_version);
+        if (!alias->removal_version.empty()) {
+            j["alias_removal_version"] = godot_autopilot::util::JsonValue(alias->removal_version);
+        }
         if (!alias->deprecated_since.empty()) {
             j["deprecated_since"] = godot_autopilot::util::JsonValue(alias->deprecated_since);
         }

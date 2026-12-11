@@ -156,7 +156,6 @@ inline bool has_unsafe_close_scene_call(const std::string &code) {
         continue;
       }
       if (!in_single && !in_double && c == '#') {
-        // Keep the views aligned with `line`, but blank out the comment tail.
         code_view.append(line.size() - i, ' ');
         string_view.append(line.size() - i, ' ');
         break;

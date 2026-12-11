@@ -134,7 +134,7 @@ Godot-Autopilot/
 │   └── util/                   # 通用编译单元：variant_json、bm25_index、error_util、readback_util、scene_verify、
 │   │                           #   skill_gen、skill_content_generated（构建期嵌入薄胶水）；共 30 个文件（7 cpp + 23 hpp）
 │   │                           #   本轮新增 header-only helper：hash_util（摘要/哈希）、input_guards（取参与输入校验公共守卫）、string_util（大小写与字符串公共函数）；另有 core/path_util 提供原子写与路径工具
-├── skills/                     # 插件技能卡源（1 张入口卡 + 23 篇 references，含 8 个 recipe；共 24 个 .md；SKILL_COUNT=1 指技能书册数）
+├── skills/                     # 插件技能卡源（1 张入口卡 + 4 册领域技能 + 23 篇 references，含 8 个 recipe；共 28 个 .md；SKILL_COUNT=5 指技能书册数）
 ├── src/cli/                    # CLI 载体（C++17 单二进制，零运行时依赖）：main.cpp + spec/ + model/ + platform/ + services/ + app/（分层见 modules/cli.md）
 ├── tests/                      # 单元/边界/集成 gtest 目标 + support/ 夹具 + guard/ 源码守卫（含 no_python_guard）+ gcp_contract 目标（数值见 tests.md 数值核算总表）
 ├── docs/                       # 本知识库（docs/wiki/，含 modules/、plans/、changelog/）
